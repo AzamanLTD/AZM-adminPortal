@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+    OWNER_RESOLVED_VALUE,
+    SUPERSEDED_HEADLINE_MODES,
+    MONEY_SETTING_META,
+    refusalCopyForCode,
+    refusalIsPreSave,
+    normaliseHistoryResponse,
+    canViewMoneySettings,
     MONEY_SETTING_BOUNDS,
     MONEY_SETTING_KEYS,
     LEGACY_KEY_ALIASES,
@@ -102,11 +109,14 @@ describe('FX spreads are 0–10% inclusive, held as 0–1000 basis points', () =
 
 // ── 3. step-up threshold ────────────────────────────────────────────────────
 describe('stepUpThresholdGhs allows any non-negative amount at two decimals', () => {
-    it('accepts 0.00, positive amounts and no invented ceiling', () => {
+    it('accepts 0.00 and positive amounts up to the backend ceiling', () => {
         expect(validateSettingValue('stepUpThresholdGhs', '0.00')).toEqual({ ok: true, value: '0.00', error: null });
         expect(validateSettingValue('stepUpThresholdGhs', '2500.50').ok).toBe(true);
         expect(validateSettingValue('stepUpThresholdGhs', '5000000.00').ok).toBe(true);
-        expect(MONEY_SETTING_BOUNDS.stepUpThresholdGhs.max).toBeNull();
+        // The ceiling is the backend's (PR #405): '1000000000.00', inclusive.
+        expect(MONEY_SETTING_BOUNDS.stepUpThresholdGhs.max).toBe('1000000000.00');
+        expect(validateSettingValue('stepUpThresholdGhs', '1000000000.00').ok).toBe(true);
+        expect(validateSettingValue('stepUpThresholdGhs', '1000000000.01').ok).toBe(false);
     });
 
     it('normalises a whole number to two decimals', () => {
@@ -224,14 +234,17 @@ describe('permission gating fails closed', () => {
         expect(model.settings.every((s) => s.editable === false)).toBe(true);
     });
 
-    it('a writer sees every bounded row editable, headline mode included', async () => {
+    it('a writer sees bounded rows editable, but never the owner-resolved key', async () => {
         const gateway = createMockMoneySettingsGateway();
         const snapshot = await gateway.get();
         const model = buildMoneySettingsModel({ admin: WRITER, snapshot, mode: 'live', error: null });
         const headline = model.settings.find((s) => s.key === 'balanceHeadlineMode');
-        expect(headline.editable).toBe(true);
-        expect(headline.ownerDecision).toBe('COMBINED_ESTIMATE');
-        expect(model.settings.every((s) => s.editable)).toBe(true);
+        expect(headline.editable).toBe(false);
+        expect(headline.reason).toMatch(/owner/i);
+        expect(headline.ownerDecision).toBe('NATIVE_ONLY');
+        // Every other bounded row stays editable for a writer.
+        const others = model.settings.filter((s) => s.key !== 'balanceHeadlineMode');
+        expect(others.every((s) => s.editable)).toBe(true);
     });
 });
 
@@ -267,12 +280,20 @@ describe('balanceHeadlineMode records the resolved owner decision', () => {
         expect(HEADLINE_MODES).not.toContain('GHS_LEDGER');
     });
 
-    it('carries an enum bound and is editable once permission allows', () => {
+    it('carries an enum bound whose default is the owner-resolved value, and is not editable through this API', () => {
         const bound = MONEY_SETTING_BOUNDS.balanceHeadlineMode;
         expect(bound.kind).toBe('enum');
         expect(bound.values).toEqual(['COMBINED_ESTIMATE', 'NATIVE_ONLY']);
-        expect(bound.default).toBe('COMBINED_ESTIMATE');
-        expect(editableState('balanceHeadlineMode').editable).toBe(true);
+        // Backend truth (PR #405): the owner-resolved value is NATIVE_ONLY.
+        expect(bound.default).toBe('NATIVE_ONLY');
+        expect(editableState('balanceHeadlineMode').editable).toBe(false);
+        expect(editableState('balanceHeadlineMode').reason).toMatch(/MONEY_SETTING_OWNER_RESOLVED/);
+    });
+
+    it('reports NATIVE_ONLY as the owner decision and marks COMBINED_ESTIMATE superseded', () => {
+        expect(OWNER_RESOLVED_VALUE).toBe('NATIVE_ONLY');
+        expect(SUPERSEDED_HEADLINE_MODES.COMBINED_ESTIMATE).toMatch(/Superseded/);
+        expect(MONEY_SETTING_META.balanceHeadlineMode.ownerDecision).toBe('NATIVE_ONLY');
     });
 
     it('accepts both agreed modes and refuses anything else', () => {
@@ -283,10 +304,47 @@ describe('balanceHeadlineMode records the resolved owner decision', () => {
         });
     });
 
-    it('mock fixtures never present a third mode', async () => {
+    it('mock fixtures present the owner-selected mode', async () => {
         const snapshot = await createMockMoneySettingsGateway().get();
         const entry = snapshot.settings.find((s) => s.key === 'balanceHeadlineMode');
-        expect(entry.value === null || HEADLINE_MODES.includes(entry.value)).toBe(true);
+        expect(entry.value).toBe('NATIVE_ONLY');
+    });
+
+    it('typed backend refusal codes map to operator copy, and pre-save codes are retryable', () => {
+        expect(refusalCopyForCode('MONEY_SETTING_OWNER_RESOLVED')).toMatch(/owner/i);
+        expect(refusalCopyForCode('MONEY_SETTING_OUT_OF_BOUNDS')).toMatch(/bounds/);
+        expect(refusalCopyForCode('SOMETHING_ELSE')).toBeNull();
+        expect(refusalIsPreSave('MONEY_SETTING_OUT_OF_BOUNDS')).toBe(true);
+        expect(refusalIsPreSave('MONEY_SETTING_STORE_UNAVAILABLE')).toBe(false);
+    });
+
+    it('unwraps the history envelope the backend actually returns', () => {
+        const raw = {
+            success: true,
+            key: 'stepUpThresholdGhs',
+            history: [
+                { key: 'stepUpThresholdGhs', value: '250.00', effectiveFrom: '2026-11-01T00:00:00.000Z', status: 'active', reason: 'tune' },
+                { key: 'stepUpThresholdGhs', value: '100.00', effectiveAt: '2026-10-01T00:00:00.000Z', status: 'superseded' },
+            ],
+            data: { key: 'stepUpThresholdGhs', history: [] },
+        };
+        const rows = normaliseHistoryResponse(raw);
+        expect(rows).toHaveLength(2);
+        expect(rows[0].status).toBe('active');
+        expect(rows[1].effectiveFrom).toBe('2026-10-01T00:00:00.000Z');
+        // A bare array is tolerated, an empty/garbage payload is not invented.
+        expect(normaliseHistoryResponse([{ key: 'x' }])).toHaveLength(1);
+        expect(normaliseHistoryResponse(null)).toEqual([]);
+    });
+
+    it('view permission fails closed, and write implies view', () => {
+        expect(canViewMoneySettings(null)).toBe(false);
+        expect(canViewMoneySettings({ permissions: [] })).toBe(false);
+        expect(canViewMoneySettings({ permissions: ['money.settings.view'] })).toBe(true);
+        expect(canViewMoneySettings({ permissions: ['money.settings.write'] })).toBe(true);
+        const model = buildMoneySettingsModel({ admin: { permissions: [] }, snapshot: { settings: [], flags: {} }, mode: 'live', error: null });
+        expect(model.denied).toBe(true);
+        expect(model.canView).toBe(false);
     });
 });
 
@@ -355,11 +413,12 @@ describe('owner resolved D1 to COMBINED_ESTIMATE', () => {
     it('mock fixture presents the owner-selected mode', async () => {
         const doc = await createMockMoneySettingsGateway().get();
         const row = doc.settings.find((s) => s.key === 'balanceHeadlineMode');
-        expect(row.value).toBe('COMBINED_ESTIMATE');
+        expect(row.value).toBe('NATIVE_ONLY');
     });
 
-    it('still exposes NATIVE_ONLY as the supported alternative', () => {
+    it('still recognises the superseded mode as a wire value, never as the decision', () => {
         expect(HEADLINE_MODES).toEqual(['COMBINED_ESTIMATE', 'NATIVE_ONLY']);
+        expect(SUPERSEDED_HEADLINE_MODES.COMBINED_ESTIMATE).toMatch(/Superseded/);
     });
 });
 
@@ -370,7 +429,17 @@ describe('headline mode respects permission and availability', () => {
         const model = buildMoneySettingsModel({ admin: { permissions: [] }, snapshot, mode: 'live', error: null });
         const row = model.settings.find((s) => s.key === 'balanceHeadlineMode');
         expect(row.editable).toBe(false);
-        expect(row.reason).toMatch(/money\.settings\.write/);
+        // Owner-resolved protection applies first: even a writer cannot edit it,
+        // and the reason names the backend refusal rather than the permission.
+        expect(row.reason).toMatch(/owner|money\.settings\.write/i);
+    });
+
+    it('a writer still cannot edit the owner-resolved key (backend refuses with MONEY_SETTING_OWNER_RESOLVED)', async () => {
+        const snapshot = await createMockMoneySettingsGateway().get();
+        const model = buildMoneySettingsModel({ admin: WRITER, snapshot, mode: 'live', error: null });
+        const row = model.settings.find((s) => s.key === 'balanceHeadlineMode');
+        expect(row.editable).toBe(false);
+        expect(row.reason).toMatch(/MONEY_SETTING_OWNER_RESOLVED/);
     });
 
     it('is not editable when the live API is unavailable', () => {

@@ -297,9 +297,10 @@ export default function MoneySettings() {
                                     <li key={`${row.key}-${i}`} className="border-t border-border pt-2">
                                         <div>{displayValue(row.key, row.value)}</div>
                                         <div className="text-xs text-muted-foreground">
-                                            effective {row.effectiveFrom || 'not stated'} · source {row.source || 'not stated'}
+                                            {row.status || 'superseded'} · effective {row.effectiveFrom || 'not stated'}
+                                            {row.updatedBy?.adminName ? ` · by ${row.updatedBy.adminName}` : ''}
                                         </div>
-                                        {row.note && <div className="text-xs text-muted-foreground">note: {row.note}</div>}
+                                        {row.reason && <div className="text-xs text-muted-foreground">reason: {row.reason}</div>}
                                     </li>
                                 ))}
                             </ul>

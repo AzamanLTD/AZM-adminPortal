@@ -1,6 +1,9 @@
 import {
     moneySettingsResponseSchema,
     canonicalKey,
+    normaliseHistoryResponse,
+    refusalCopyForCode,
+    OWNER_RESOLVED_VALUE,
     MONEY_SETTING_KEYS,
     QUOTE_TTL_DEFAULTS,
 } from './moneySettingsContract';
@@ -38,7 +41,7 @@ function mockSnapshot() {
         settings: MONEY_SETTING_KEYS.map((key) => ({
             key,
             value: key === 'balanceHeadlineMode'
-                ? 'COMBINED_ESTIMATE'
+                ? OWNER_RESOLVED_VALUE
                 : (QUOTE_TTL_DEFAULTS[key] ?? (key === 'stepUpThresholdGhs' ? '0.00' : null)),
             effectiveFrom: null,
             source: 'mock',
@@ -82,10 +85,31 @@ export function createLiveMoneySettingsGateway(client) {
             }
             const body = { value, note: String(note).trim() };
             if (effectiveFrom) body.effectiveFrom = effectiveFrom;
-            return client.update(canonicalKey(key), body);
+            try {
+                return await client.update(canonicalKey(key), body);
+            } catch (err) {
+                // Typed backend refusal: keep the code, render the mapped copy.
+                const code = err?.code;
+                const mapped = refusalCopyForCode(code);
+                if (mapped) {
+                    const rejected = new MoneySettingsRejected(mapped);
+                    rejected.code = code;
+                    rejected.statusCode = err?.statusCode;
+                    throw rejected;
+                }
+                // No typed code: the change may or may not have landed. Never
+                // claim it was refused outright — say it is unconfirmed.
+                const unconfirmed = new MoneySettingsRejected(
+                    'The change could not be confirmed. Nothing is claimed either way — check History before retrying.'
+                );
+                unconfirmed.code = 'MONEY_SETTINGS_UNCONFIRMED';
+                unconfirmed.statusCode = err?.statusCode;
+                throw unconfirmed;
+            }
         },
         async history(key) {
-            return client.history(canonicalKey(key));
+            const raw = await client.history(canonicalKey(key));
+            return normaliseHistoryResponse(raw);
         },
     };
 }

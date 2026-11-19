@@ -112,6 +112,10 @@ async function request(path, options = {}) {
     /** @type {Error & { statusCode?: number, violations?: unknown, tier?: unknown, stakedBalance?: unknown }} */
     const error = new Error(data.message || data.error || 'Request failed');
     error.statusCode = res.status;
+    // Typed refusal codes (e.g. MONEY_SETTING_*): the backend's contract says
+    // callers must branch on the code, never parse the prose. Carry it through.
+    if (typeof data.code === 'string' && data.code) error.code = data.code;
+    if (data.detail !== undefined) error.detail = data.detail;
     if (res.status === 402) {
       error.violations = data.violations;
       error.tier = data.tier;

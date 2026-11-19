@@ -33,6 +33,8 @@ export const LEGACY_KEY_ALIASES = {
 };
 
 export const MONEY_SETTINGS_WRITE_PERMISSION = 'money.settings.write';
+/** The backend requires this for GET /api/admin/money-settings. */
+export const MONEY_SETTINGS_VIEW_PERMISSION = 'money.settings.view';
 
 // ── Bounds ───────────────────────────────────────────────────────────────────
 /**
@@ -45,10 +47,33 @@ export const QUOTE_TTL_DEFAULTS = { 'quoteTtl.payment_topup': 45, 'quoteTtl.buck
 /** Spreads are held as integer basis points; 0–10% inclusive is 0–1000 bps. */
 export const FX_SPREAD = { min: 0, max: 1000, unit: 'basis points' };
 
-/** GHS threshold: 0.00 is meaningful (always step up), so the floor is zero. */
-export const STEP_UP_THRESHOLD = { min: '0.00', max: null, unit: 'GHS' };
+/**
+ * GHS threshold: 0.00 is meaningful (always step up), so the floor is zero.
+ * The ceiling is the BACKEND's (src/lib/moneySettingsContract.js, PR #405):
+ * '1000000000.00', inclusive. An unbounded client would let an operator type a
+ * value the backend then refuses — and a portal that accepts what the server
+ * rejects is a lie about what was saved.
+ */
+export const STEP_UP_THRESHOLD = { min: '0.00', max: '1000000000.00', maxInclusive: true, unit: 'GHS' };
 
 export const HEADLINE_MODES = ['COMBINED_ESTIMATE', 'NATIVE_ONLY'];
+
+export const OWNER_RESOLVED_KEY = 'balanceHeadlineMode';
+
+/**
+ * Owner decision D1, as the BACKEND now implements it (PR #405 + the GHS-first
+ * valuation contract, backend PR #369). The value is NATIVE_ONLY: the headline
+ * is the authoritative native-GHS balance only, and any USDC figure is an
+ * estimate beneath it — never folded in. COMBINED_ESTIMATE is superseded.
+ * The key stays protected: money.settings.write cannot change it, and the
+ * backend refuses with MONEY_SETTING_OWNER_RESOLVED.
+ */
+export const OWNER_RESOLVED_VALUE = 'NATIVE_ONLY';
+export const SUPERSEDED_HEADLINE_MODES = {
+    COMBINED_ESTIMATE:
+        'Superseded by the GHS-first valuation contract (backend PR #369): the headline is the native GHS balance only, and the USDC figure is an estimate displayed beneath it, never folded into the headline.',
+};
+
 
 export const MONEY_SETTING_BOUNDS = {
     'quoteTtl.payment_topup': { kind: 'int', ...QUOTE_TTL },
@@ -57,11 +82,58 @@ export const MONEY_SETTING_BOUNDS = {
     'fxSpread.CONVERT_USDC_TO_GHS': { kind: 'bps', ...FX_SPREAD },
     'fxSpread.PAYMENT_TOPUP_GHS_FROM_USDC': { kind: 'bps', ...FX_SPREAD },
     'fxSpread.PAYMENT_TOPUP_USDC_FROM_GHS': { kind: 'bps', ...FX_SPREAD },
-    balanceHeadlineMode: { kind: 'enum', values: HEADLINE_MODES, default: 'COMBINED_ESTIMATE', unit: '' },
+    balanceHeadlineMode: { kind: 'enum', values: HEADLINE_MODES, default: OWNER_RESOLVED_VALUE, unit: '' },
     stepUpThresholdGhs: { kind: 'ghs', ...STEP_UP_THRESHOLD },
 };
 
-export const OWNER_RESOLVED_KEY = 'balanceHeadlineMode';
+/** Backend refusal codes (src/lib/moneySettingsContract.js CODES). */
+export const MONEY_SETTING_CODES = {
+    UNKNOWN_KEY: 'MONEY_SETTING_UNKNOWN_KEY',
+    INVALID_VALUE: 'MONEY_SETTING_INVALID_VALUE',
+    OUT_OF_BOUNDS: 'MONEY_SETTING_OUT_OF_BOUNDS',
+    REASON_REQUIRED: 'MONEY_SETTING_REASON_REQUIRED',
+    OWNER_RESOLVED: 'MONEY_SETTING_OWNER_RESOLVED',
+    UNKNOWN_ROLLOUT_FLAG: 'MONEY_SETTING_UNKNOWN_ROLLOUT_FLAG',
+    STORE_UNAVAILABLE: 'MONEY_SETTING_STORE_UNAVAILABLE',
+    INTERNAL_ERROR: 'MONEY_SETTING_INTERNAL_ERROR',
+};
+
+/**
+ * Operator copy for a typed backend refusal. Branching on the CODE (never the
+ * message) is the backend contract; this map is the only place the portal turns
+ * a code into a sentence.
+ */
+export function refusalCopyForCode(code) {
+    switch (code) {
+        case MONEY_SETTING_CODES.OWNER_RESOLVED:
+            return 'This setting is an owner-resolved decision and cannot be changed here. It requires the separate owner procedure.';
+        case MONEY_SETTING_CODES.OUT_OF_BOUNDS:
+            return 'That value is outside the bounds the backend enforces. The change was not saved.';
+        case MONEY_SETTING_CODES.INVALID_VALUE:
+            return 'The backend refused this value as invalid. The change was not saved.';
+        case MONEY_SETTING_CODES.REASON_REQUIRED:
+            return 'The backend requires a reason for every money-settings change. The change was not saved.';
+        case MONEY_SETTING_CODES.UNKNOWN_KEY:
+            return 'The backend does not recognise this setting key. The change was not saved.';
+        case MONEY_SETTING_CODES.STORE_UNAVAILABLE:
+            return 'The settings store is unreachable, so nothing was saved. Try again when the service is back.';
+        case MONEY_SETTING_CODES.INTERNAL_ERROR:
+            return 'The backend could not complete the change. Nothing was saved — check History before retrying.';
+        default:
+            return null;
+    }
+}
+
+/** True when the change provably did not happen (safe to retry as a fresh edit). */
+export function refusalIsPreSave(code) {
+    return (
+        code === MONEY_SETTING_CODES.OUT_OF_BOUNDS ||
+        code === MONEY_SETTING_CODES.INVALID_VALUE ||
+        code === MONEY_SETTING_CODES.REASON_REQUIRED ||
+        code === MONEY_SETTING_CODES.UNKNOWN_KEY ||
+        code === MONEY_SETTING_CODES.OWNER_RESOLVED
+    );
+}
 
 export const MONEY_SETTING_META = {
     'quoteTtl.payment_topup': {
@@ -102,8 +174,8 @@ export const MONEY_SETTING_META = {
     'balanceHeadlineMode': {
         group: 'Headline',
         label: 'Balance headline mode',
-        description: 'Owner decision D1 resolved: COMBINED_ESTIMATE is selected; NATIVE_ONLY remains a supported alternative. GHS stays the canonical displayed balance in both modes, and the USDC figure is an indicative equivalent, never spendable GHS.',
-        ownerDecision: 'COMBINED_ESTIMATE',
+        description: 'Owner decision D1 (protected): the headline is the authoritative native-GHS balance only. Any USDC figure is an estimate displayed beneath it, never spendable GHS and never folded into the headline.',
+        ownerDecision: OWNER_RESOLVED_VALUE,
     },
 };
 
@@ -210,6 +282,9 @@ export function validateSettingValue(rawKey, rawValue) {
         if (compareGhs(normalised, bound.min) < 0) {
             return { ok: false, value: null, error: `Minimum is ${bound.min} ${bound.unit}.` };
         }
+        if (bound.max !== null && bound.max !== undefined && compareGhs(normalised, bound.max) > 0) {
+            return { ok: false, value: null, error: `Maximum is ${bound.max} ${bound.unit}.` };
+        }
         return { ok: true, value: normalised, error: null };
     }
 
@@ -270,7 +345,39 @@ export function editableState(key) {
     if (!MONEY_SETTING_BOUNDS[key]) {
         return { editable: false, reason: 'Not an editable money setting.' };
     }
+    if (key === OWNER_RESOLVED_KEY) {
+        return {
+            editable: false,
+            reason:
+                'Owner-resolved decision (protected). The backend refuses changes with MONEY_SETTING_OWNER_RESOLVED; a change requires the separate owner procedure.',
+        };
+    }
     return { editable: true, reason: null };
+}
+
+/** Fail closed: an admin without the view permission gets no settings surface. */
+export function canViewMoneySettings(admin) {
+    if (!admin) return false;
+    const perms = admin.permissions ?? admin.permission_ids ?? [];
+    if (!Array.isArray(perms)) return false;
+    return perms.includes(MONEY_SETTINGS_VIEW_PERMISSION) || canWriteMoneySettings(admin);
+}
+
+/**
+ * Unwrap GET /api/admin/money-settings/:key/history.
+ * Backend shape: { success, key, history: [...], data: { key, history } }.
+ * Each row: { key, kind, value, effectiveFrom, effectiveAt, createdAt,
+ *             updatedBy, reason, revisionId, status: active|scheduled|superseded }.
+ * Reading `rows` as a bare array (the old gateway) always produced [].
+ */
+export function normaliseHistoryResponse(raw) {
+    if (!raw) return [];
+    const rows = Array.isArray(raw) ? raw : Array.isArray(raw.history) ? raw.history : Array.isArray(raw.data?.history) ? raw.data.history : [];
+    return rows.map((row) => ({
+        ...row,
+        status: row.status || 'superseded',
+        effectiveFrom: row.effectiveFrom ?? row.effectiveAt ?? null,
+    }));
 }
 
 /** Fail closed: an admin without the explicit permission gets no write controls. */
@@ -303,6 +410,7 @@ export function buildConfirmation(key, rawValue, effectiveAt, note = '') {
  */
 export function buildMoneySettingsModel({ admin, snapshot, mode, error }) {
     const canWrite = canWriteMoneySettings(admin);
+    const canView = canViewMoneySettings(admin);
     const unavailable = Boolean(error) || !snapshot;
     const settings = (snapshot?.settings || []).map((entry) => {
         const { editable, reason } = editableState(entry.key);
@@ -324,7 +432,11 @@ export function buildMoneySettingsModel({ admin, snapshot, mode, error }) {
     return {
         mode,
         canWrite,
+        canView,
         unavailable,
+        // Fail closed: without money.settings.view the surface renders nothing
+        // actionable, because the backend would refuse the read anyway.
+        denied: !canView,
         errorText: error ? String(error) : null,
         settings,
         groups: [...new Set(settings.map((s) => s.group))],
@@ -333,6 +445,6 @@ export function buildMoneySettingsModel({ admin, snapshot, mode, error }) {
             value: snapshot?.flags ? snapshot.flags[flag.key] ?? null : null,
         })),
         flagWritesAllowed: false,
-        headlineModeDecision: 'COMBINED_ESTIMATE',
+        headlineModeDecision: OWNER_RESOLVED_VALUE,
     };
 }
