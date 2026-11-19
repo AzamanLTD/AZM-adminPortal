@@ -70,6 +70,23 @@ export async function logoutAdminSession() {
   }
 }
 
+/**
+ * A failed API request.
+ *
+ * `statusCode` is the HTTP status. `code` is the backend's typed refusal code
+ * (e.g. MONEY_SETTING_OUT_OF_BOUNDS) when one was sent — the money-settings
+ * contract requires callers to branch on the code, never on the message text.
+ *
+ * @typedef {Error & {
+ *   statusCode?: number,
+ *   code?: string,
+ *   detail?: unknown,
+ *   violations?: unknown,
+ *   tier?: unknown,
+ *   stakedBalance?: unknown
+ * }} ApiRequestError
+ */
+
 async function request(path, options = {}) {
   const isLoginCall = path === '/api/auth/admin-session/login';
   const isSessionCall = path.startsWith('/api/auth/admin-session');
@@ -109,7 +126,7 @@ async function request(path, options = {}) {
       }
       throw new Error('Session expired. Please log in again.');
     }
-    /** @type {Error & { statusCode?: number, violations?: unknown, tier?: unknown, stakedBalance?: unknown }} */
+    /** @type {ApiRequestError} */
     const error = new Error(data.message || data.error || 'Request failed');
     error.statusCode = res.status;
     // Typed refusal codes (e.g. MONEY_SETTING_*): the backend's contract says

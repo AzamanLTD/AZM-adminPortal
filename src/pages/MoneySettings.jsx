@@ -6,6 +6,7 @@ import {
     MONEY_SETTING_META,
     buildConfirmation,
     buildMoneySettingsModel,
+    canViewMoneySettings,
     describeBound,
     displayValue,
     editableState,
@@ -25,9 +26,25 @@ import {
  * when a development preview selects it explicitly.
  */
 
+/** Value for a `datetime-local` control (browser local wall clock, no zone). */
 function nowLocalInput() {
     const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
     return d.toISOString().slice(0, 16);
+}
+
+/**
+ * Convert a `datetime-local` value into an ISO-8601 instant carrying an
+ * explicit offset. A timezone-less string would let the server decide which
+ * instant the administrator meant; `new Date('2026-11-19T14:30')` is parsed in
+ * the browser's own zone, and toISOString() then records that instant in UTC.
+ * Returns undefined for an empty input so the backend uses "now".
+ */
+function localInputToIso(value) {
+    const text = String(value || '').trim();
+    if (!text) return undefined;
+    const when = new Date(text);
+    if (Number.isNaN(when.getTime())) return undefined;
+    return when.toISOString();
 }
 
 export default function MoneySettings() {
@@ -61,7 +78,18 @@ export default function MoneySettings() {
     const [historyRows, setHistoryRows] = useState(null);
     const [historyError, setHistoryError] = useState(null);
 
+    // The backend requires money.settings.view for the read. Fail closed here
+    // too: without a user, or without the permission, no GET is issued at all —
+    // a 403 is then never mistaken for an empty settings list.
+    const permitted = canViewMoneySettings(user);
+
     const load = useCallback(async () => {
+        if (!permitted) {
+            setSnapshot(null);
+            setError(null);
+            setLoading(false);
+            return;
+        }
         setLoading(true);
         setError(null);
         try {
@@ -69,11 +97,16 @@ export default function MoneySettings() {
             setSnapshot(data);
         } catch (err) {
             setSnapshot(null);
-            setError(err?.message || 'Money settings are unavailable.');
+            // A 403 stays an authorization failure, not an empty snapshot.
+            setError(
+                err?.statusCode === 403
+                    ? 'You do not have permission to view money settings.'
+                    : err?.message || 'Money settings are unavailable.',
+            );
         } finally {
             setLoading(false);
         }
-    }, [gateway]);
+    }, [gateway, permitted]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -110,14 +143,27 @@ export default function MoneySettings() {
         try {
             await gateway.update(confirmation.key, {
                 value: validated.value,
-                effectiveFrom: confirmation.effectiveFrom || undefined,
+                effectiveFrom: localInputToIso(confirmation.effectiveFrom),
                 note: confirmation.note.trim(),
             });
             setEditing(null);
             setConfirmation(null);
             await load();
         } catch (err) {
-            setSaveError(err?.message || 'The change was not saved.');
+            // A confirmed refusal closes the loop; an UNCONFIRMED outcome keeps
+            // the dialog and the last authoritative snapshot visible, because
+            // claiming "not saved" would be as false as claiming "saved".
+            const unconfirmed = err?.code === 'MONEY_SETTINGS_UNCONFIRMED';
+            setSaveError(
+                err?.message
+                    || (unconfirmed
+                        ? 'The change could not be confirmed. Check History before retrying.'
+                        : 'The change was not saved.'),
+            );
+            if (!unconfirmed) {
+                // Refused before storage: nothing changed, so the snapshot holds.
+                setSnapshot((prev) => prev);
+            }
         } finally {
             setSaving(false);
         }
@@ -145,13 +191,25 @@ export default function MoneySettings() {
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
-                    {model.mode === MONEY_SETTINGS_MODE.MOCK && <Tag tone="warn">Mock data — not a live integration</Tag>}
-                    {!model.canWrite && <Tag tone="neutral">Read only — money.settings.write not granted</Tag>}
-                    <Button variant="ghost" onClick={load} disabled={loading}>Refresh</Button>
+                    {!model.denied && model.mode === MONEY_SETTINGS_MODE.MOCK && <Tag tone="warn">Mock data — not a live integration</Tag>}
+                    {!model.denied && !model.canWrite && <Tag tone="neutral">Read only — money.settings.write not granted</Tag>}
+                    {!model.denied && <Button variant="ghost" onClick={load} disabled={loading}>Refresh</Button>}
                 </div>
             </header>
 
-            {model.unavailable && (
+            {model.denied && (
+                <Card>
+                    <CardBody>
+                        <p className="font-medium">Money settings are not available to this account.</p>
+                        <p className="text-sm text-muted-foreground">
+                            Viewing money settings requires the money.settings.view permission. No settings were
+                            requested and none are shown.
+                        </p>
+                    </CardBody>
+                </Card>
+            )}
+
+            {!model.denied && model.unavailable && (
                 <Card>
                     <CardBody>
                         <p className="font-medium">Money settings are unavailable.</p>
@@ -165,7 +223,7 @@ export default function MoneySettings() {
                 </Card>
             )}
 
-            {!model.unavailable && model.groups.map((group) => (
+            {!model.denied && !model.unavailable && model.groups.map((group) => (
                 <Card key={group}>
                     <CardHead><CardTitle>{group}</CardTitle></CardHead>
                     <CardBody>
@@ -282,7 +340,7 @@ export default function MoneySettings() {
                 </Card>
             )}
 
-            {historyFor && (
+            {!model.denied && historyFor && (
                 <Card>
                     <CardHead><CardTitle>History — {historyFor}</CardTitle></CardHead>
                     <CardBody>

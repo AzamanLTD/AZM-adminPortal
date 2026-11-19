@@ -28,10 +28,14 @@ export class MoneySettingsUnavailable extends Error {
 }
 
 export class MoneySettingsRejected extends Error {
+    /** @param {string} message */
     constructor(message) {
         super(message);
         this.name = 'MoneySettingsRejected';
+        /** @type {string} */
         this.code = 'MONEY_SETTINGS_REJECTED';
+        /** @type {number | undefined} */
+        this.statusCode = undefined;
     }
 }
 
@@ -89,12 +93,15 @@ export function createLiveMoneySettingsGateway(client) {
                 return await client.update(canonicalKey(key), body);
             } catch (err) {
                 // Typed backend refusal: keep the code, render the mapped copy.
-                const code = err?.code;
-                const mapped = refusalCopyForCode(code);
+                const code = /** @type {{ code?: string, statusCode?: number }} */ (err)?.code;
+                const statusCode = /** @type {{ code?: string, statusCode?: number }} */ (err)?.statusCode;
+                const mapped = refusalCopyForCode(code ?? null);
                 if (mapped) {
                     const rejected = new MoneySettingsRejected(mapped);
-                    rejected.code = code;
-                    rejected.statusCode = err?.statusCode;
+                    // Preserve the backend's exact code and status so callers can
+                    // branch on them; the message is only the operator sentence.
+                    rejected.code = code || 'MONEY_SETTINGS_REJECTED';
+                    rejected.statusCode = statusCode;
                     throw rejected;
                 }
                 // No typed code: the change may or may not have landed. Never
@@ -103,7 +110,7 @@ export function createLiveMoneySettingsGateway(client) {
                     'The change could not be confirmed. Nothing is claimed either way — check History before retrying.'
                 );
                 unconfirmed.code = 'MONEY_SETTINGS_UNCONFIRMED';
-                unconfirmed.statusCode = err?.statusCode;
+                unconfirmed.statusCode = statusCode;
                 throw unconfirmed;
             }
         },

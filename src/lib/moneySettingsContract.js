@@ -389,7 +389,7 @@ export function canWriteMoneySettings(admin) {
 }
 
 /** Confirmation copy: selected value, when it takes effect and why. */
-export function buildConfirmation(key, rawValue, effectiveAt, note = '') {
+export function buildConfirmation(key, rawValue, effectiveFrom, note = '') {
     const meta = MONEY_SETTING_META[canonicalKey(key)];
     const validated = validateSettingValue(key, rawValue);
     return {
@@ -399,7 +399,10 @@ export function buildConfirmation(key, rawValue, effectiveAt, note = '') {
         valid: validated.ok,
         error: validated.error,
         displayValue: validated.ok ? displayValue(key, validated.value) : String(rawValue ?? ''),
-        effectiveAt: effectiveAt || '',
+        // ONE name for this instant across the local model. The backend accepts
+        // `effectiveFrom` (and its `effectiveAt` alias) on write, and returns
+        // both on read; the portal standardises on effectiveFrom.
+        effectiveFrom: effectiveFrom || '',
         note,
     };
 }

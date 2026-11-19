@@ -145,7 +145,7 @@ describe('confirmation shows value, effective time and reason', () => {
         const c = buildConfirmation('fxSpread.CONVERT_GHS_TO_USDC', '250', '2026-11-09T09:00');
         expect(c.valid).toBe(true);
         expect(c.displayValue).toBe('2.50% (250 bps)');
-        expect(c.effectiveAt).toBe('2026-11-09T09:00');
+        expect(c.effectiveFrom).toBe('2026-11-09T09:00');
     });
 
     it('carries validation errors rather than hiding them', () => {
