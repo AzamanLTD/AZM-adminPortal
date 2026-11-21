@@ -356,8 +356,23 @@ export function editableState(key) {
 }
 
 /** Fail closed: an admin without the view permission gets no settings surface. */
+/**
+ * Wildcard holders. The backend's checkAdminPermission() grants SUPER_ADMIN's
+ * '*' and the legacy full-ADMIN role every permission; the portal must agree,
+ * or the only accounts that can administer money settings would be locked out
+ * of the page (and no GET would even be issued).
+ */
+function holdsWildcard(admin) {
+    if (!admin) return false;
+    const role = String(admin.role ?? '').toUpperCase();
+    if (role === 'ADMIN' || role === 'SUPER_ADMIN') return true;
+    const perms = admin.permissions ?? admin.permission_ids ?? [];
+    return Array.isArray(perms) && perms.includes('*');
+}
+
 export function canViewMoneySettings(admin) {
     if (!admin) return false;
+    if (holdsWildcard(admin)) return true;
     const perms = admin.permissions ?? admin.permission_ids ?? [];
     if (!Array.isArray(perms)) return false;
     return perms.includes(MONEY_SETTINGS_VIEW_PERMISSION) || canWriteMoneySettings(admin);
@@ -383,6 +398,7 @@ export function normaliseHistoryResponse(raw) {
 /** Fail closed: an admin without the explicit permission gets no write controls. */
 export function canWriteMoneySettings(admin) {
     if (!admin) return false;
+    if (holdsWildcard(admin)) return true;
     const perms = admin.permissions ?? admin.permission_ids ?? [];
     if (!Array.isArray(perms)) return false;
     return perms.includes(MONEY_SETTINGS_WRITE_PERMISSION);

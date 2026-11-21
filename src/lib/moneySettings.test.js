@@ -32,8 +32,11 @@ import {
     resolveMoneySettingsGateway,
 } from './moneySettingsGateway';
 
-const WRITER = { role: 'ADMIN', permissions: ['money.settings.write'] };
-const READER = { role: 'ADMIN', permissions: [] };
+// Role names must be REAL catalogue roles. 'ADMIN' is the legacy full-admin
+// that the backend's checkAdminPermission() grants everything, so using it as a
+// neutral label made these fixtures model a permission set that cannot exist.
+const WRITER = { role: 'FINANCE_ADMIN', permissions: ['money.settings.view', 'money.settings.write'] };
+const READER = { role: 'READ_ONLY_ADMIN', permissions: ['money.settings.view'] };
 
 // ── 1. quote TTL bounds ──────────────────────────────────────────────────────
 describe('quote TTL bounds are [10, 900] whole seconds', () => {
@@ -222,7 +225,11 @@ describe('permission gating fails closed', () => {
     it('requires the explicit permission', () => {
         expect(canWriteMoneySettings(WRITER)).toBe(true);
         expect(canWriteMoneySettings(READER)).toBe(false);
-        expect(canWriteMoneySettings({ role: 'ADMIN' })).toBe(false);
+        // Backend parity: role 'ADMIN' is the legacy full admin and holds every
+        // permission (checkAdminPermission returns true for it). Asserting
+        // false here would encode a contract the backend does not have.
+        expect(canWriteMoneySettings({ role: 'ADMIN' })).toBe(true);
+        expect(canWriteMoneySettings({ role: 'SUPPORT_ADMIN', permissions: ['users.view'] })).toBe(false);
         expect(canWriteMoneySettings(null)).toBe(false);
     });
 

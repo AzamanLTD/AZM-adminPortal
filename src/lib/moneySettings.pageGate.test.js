@@ -87,3 +87,38 @@ describe('effective time and money validation', () => {
         expect(validateSettingValue('fxSpread.CONVERT_GHS_TO_USDC', 1001).ok).toBe(false);
     });
 });
+
+// ── Role-catalogue parity: the portal must agree with the backend ────────────
+// Backend checkAdminPermission(): role 'ADMIN' → true; ADMIN_ROLES entry with
+// permissions ['*'] (SUPER_ADMIN) → true. The portal previously denied both,
+// which would have locked the platform's own administrators out of the page.
+describe('wildcard and legacy roles match the backend catalogue', () => {
+    it('SUPER_ADMIN by role name is allowed', () => {
+        const superAdmin = { role: 'SUPER_ADMIN', permissions: ['*'] };
+        expect(canViewMoneySettings(superAdmin)).toBe(true);
+        expect(canWriteMoneySettings(superAdmin)).toBe(true);
+    });
+
+    it("a bare '*' permission is allowed even without the role label", () => {
+        expect(canViewMoneySettings({ permissions: ['*'] })).toBe(true);
+        expect(canWriteMoneySettings({ permissions: ['*'] })).toBe(true);
+    });
+
+    it('the legacy full-ADMIN role is allowed', () => {
+        expect(canViewMoneySettings({ role: 'ADMIN', permissions: [] })).toBe(true);
+    });
+
+    it('the shipped catalogue roles still behave: Finance Admin both, Read-Only view only', () => {
+        const finance = { role: 'FINANCE_ADMIN', permissions: ['money.settings.view', 'money.settings.write'] };
+        const auditor = { role: 'READ_ONLY_ADMIN', permissions: ['money.settings.view'] };
+        expect(canWriteMoneySettings(finance)).toBe(true);
+        expect(canViewMoneySettings(auditor)).toBe(true);
+        expect(canWriteMoneySettings(auditor)).toBe(false);
+    });
+
+    it('a support admin with neither permission is still denied', () => {
+        const support = { role: 'SUPPORT_ADMIN', permissions: ['users.view'] };
+        expect(canViewMoneySettings(support)).toBe(false);
+        expect(canWriteMoneySettings(support)).toBe(false);
+    });
+});
