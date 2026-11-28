@@ -87,20 +87,36 @@ export async function logoutAdminSession() {
  * }} ApiRequestError
  */
 
+// The backend's second-factor refusals (middleware/require2FA.js). Their
+// bodies are pinned for the apps, so they are recognised here as they are.
+const FACTOR_CODES = new Set(['2FA_REQUIRED', 'PASSWORD_REQUIRED']);
+const FACTOR_MESSAGES = new Set(['Invalid 2FA token.', 'Invalid password.']);
+
+/**
+ * @param {string} path
+ * @param {RequestInit & { factorBearing?: boolean }} [options]
+ *   factorBearing: the body carries a second factor (totpToken / password).
+ *   Such a request is never resent: a 401 is either the factor refused
+ *   (code FACTOR_REJECTED, 2FA_REQUIRED or PASSWORD_REQUIRED) or an expired
+ *   session, which is renewed WITHOUT resending the factor (code
+ *   SESSION_RENEWED, or SESSION_EXPIRED if renewal failed). Nothing is
+ *   redirected, so the page keeps the admin's work.
+ */
 async function request(path, options = {}) {
+  const { factorBearing = false, ...fetchOptions } = options;
   const isLoginCall = path === '/api/auth/admin-session/login';
   const isSessionCall = path.startsWith('/api/auth/admin-session');
 
   async function send(token) {
     // Caller headers remain available for non-security concerns. Authentication
     // is computed last so stale caller input can never replace the live session.
-    const headers = new Headers(options.headers || {});
+    const headers = new Headers(fetchOptions.headers || {});
     headers.set('Content-Type', 'application/json');
     if (token) headers.set('Authorization', `Bearer ${token}`);
     else headers.delete('Authorization');
 
     return fetchWithTimeout(path, {
-      ...options,
+      ...fetchOptions,
       credentials: 'include',
       headers,
     });
@@ -108,7 +124,7 @@ async function request(path, options = {}) {
 
   let res = await send(accessToken);
 
-  if (res.status === 401 && !isLoginCall && !isSessionCall) {
+  if (res.status === 401 && !isLoginCall && !isSessionCall && !factorBearing) {
     try {
       await refreshSession();
       res = await send(accessToken);
@@ -119,6 +135,23 @@ async function request(path, options = {}) {
 
   const data = await res.json().catch(() => ({ message: res.statusText }));
   if (!res.ok) {
+    if (res.status === 401 && factorBearing) {
+      /** @type {ApiRequestError} */
+      const error = new Error(data.message || 'Not authorised.');
+      error.statusCode = 401;
+      if (FACTOR_CODES.has(data.code) || FACTOR_MESSAGES.has(data.message)) {
+        error.code = data.code || 'FACTOR_REJECTED';
+        throw error;
+      }
+      try {
+        await refreshSession();
+        error.code = 'SESSION_RENEWED';
+      } catch (_) {
+        clearAccessToken();
+        error.code = 'SESSION_EXPIRED';
+      }
+      throw error;
+    }
     if (res.status === 401 && !isLoginCall && !isSessionCall) {
       clearAccessToken();
       if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
@@ -189,7 +222,7 @@ export const feeLab = {
   get: (period = '30d') => request(`/api/admin/fee-lab?period=${encodeURIComponent(period)}`),
   history: () => request('/api/admin/fee-lab/history'),
   /** body: { changes: [{key, from, to}], reason, totpToken? | password? } */
-  publish: (body) => request('/api/admin/fee-lab/publish', { method: 'POST', body: JSON.stringify(body) }),
+  publish: (body) => request('/api/admin/fee-lab/publish', { method: 'POST', body: JSON.stringify(body), factorBearing: true }),
 };
 
 // ── Fee Profiles ──────────────────────────────────────────────────────────────

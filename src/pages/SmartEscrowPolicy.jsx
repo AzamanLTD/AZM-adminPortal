@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Clock3, History, Lock, Save, ShieldCheck, RotateCcw } from 'lucide-react';
@@ -160,7 +161,8 @@ export default function SmartEscrowPolicy() {
         <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-3">
           <p className="text-xs uppercase tracking-wide text-ink-3">Escrow fee</p>
           <div className="flex items-center gap-2">
-            <Input type="number" min="0" max="100" step="0.01" value={form.feePct} onChange={(e) => setField('feePct', e.target.value)} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-lg font-semibold" />
+            <Input type="number" min="0" max="100" step="0.01" value={form.feePct} disabled onChange={(e) => setField('feePct', e.target.value)} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-lg font-semibold" />
+            <p className="text-xs text-ink-3 mt-1">Published from the Fee Lab (second factor, audited). <Link to="/fee-lab" className="underline">Change it in the Fee Lab</Link></p>
             <span className="text-sm text-ink-2">%</span>
           </div>
           <p className="text-xs text-ink-3">Charged to the payer when the escrow is funded.</p>

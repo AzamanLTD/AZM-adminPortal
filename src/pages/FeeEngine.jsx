@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useGlobalSettings, useUpdateSettings, useStats } from '@/lib/useAdminData';
@@ -13,12 +14,16 @@ import { Calculator, Save, AlertTriangle, TrendingUp, RotateCcw, History, BarCha
 function pct(v) { return (parseFloat(String(v)) * 100).toFixed(2); }
 function asPct(v) { return parseFloat(v) / 100; }
 
-function SettingRow({ label, description, value, onChange, min = 0, max = 100, unit = '%', warning = '' }) {
+// P2P methods whose rate the Fee Lab publishes (backend src/lib/feeLabCatalog.js).
+const FEE_LAB_P2P_METHODS = new Set(['ZELLE', 'CASHAPP', 'APPLE_PAY', 'GOOGLE_PAY', 'VENMO', 'PAYPAL', 'WISE', 'REVOLUT', 'WESTERN_UNION', 'WIRE_TRANSFER']);
+
+function SettingRow({ label, description, value, onChange, min = 0, max = 100, unit = '%', warning = '', feeLab = false }) {
   return (
     <div className="flex items-start gap-4 py-4 border-b border-line last:border-0">
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-ink-primary">{label}</p>
         <p className="text-xs text-ink-3 mt-0.5">{description}</p>
+        {feeLab && <p className="text-xs text-ink-3 mt-1">Published from the Fee Lab (second factor, audited). <Link to="/fee-lab" className="underline">Change it in the Fee Lab</Link></p>}
         {warning && <p className="text-xs text-[var(--f-warn)] mt-1">⚠ {warning}</p>}
       </div>
       <div className="flex items-center gap-2 w-32 flex-shrink-0">
@@ -28,6 +33,7 @@ function SettingRow({ label, description, value, onChange, min = 0, max = 100, u
           max={max}
           step="0.01"
           value={value}
+          disabled={feeLab}
           onChange={(e) => onChange(e.target.value)}
           className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-sm text-right"
         />
@@ -522,6 +528,7 @@ export default function FeeEngine() {
               label="Base P2P Fee"
               description="Percentage of trade amount collected as platform fee"
               value={form.p2pFeePct || ''} onChange={(v) => set('p2pFeePct', v)}
+              feeLab
               warning={parseFloat(form.p2pFeePct) > 5 ? 'High fee may discourage trades' : undefined}
             />
           </div>
@@ -643,7 +650,9 @@ function PaymentMethodsManager({ settings, onSave }) {
     const key = removeKey;
     const updated = methods.filter(m => m.key !== key);
     const updatedFees = { ...fees };
-    delete updatedFees[key];
+    // A Fee Lab method's rate stays (it is published from the Fee Lab and
+    // harmless without the method); other rates go with their method.
+    if (!FEE_LAB_P2P_METHODS.has(key)) delete updatedFees[key];
     setMethods(updated);
     setFees(updatedFees);
     saveAll(updated, updatedFees);
@@ -670,7 +679,7 @@ function PaymentMethodsManager({ settings, onSave }) {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-cyan-400 uppercase tracking-wide">Payment Methods & Per-Method Fees</h2>
-          <p className="text-xs text-ink-3 mt-1">Define which payment methods vendors can use and set individual fee rates for each.</p>
+          <p className="text-xs text-ink-3 mt-1">Define which payment methods vendors can use. Rates for the main methods are published from the <Link to="/fee-lab" className="underline">Fee Lab</Link>; a new method's rate can be set here.</p>
         </div>
         <Button size="sm" onClick={handleAddMethod} className="bg-cyan-600 hover:bg-cyan-500 text-[var(--f-text)] h-8">
           + Add Method
@@ -696,6 +705,8 @@ function PaymentMethodsManager({ settings, onSave }) {
                 min="0"
                 max="100"
                 value={((fees[m.key] || 0) * 100).toFixed(1)}
+                disabled={FEE_LAB_P2P_METHODS.has(m.key)}
+                title={FEE_LAB_P2P_METHODS.has(m.key) ? 'Published from the Fee Lab' : undefined}
                 onChange={(e) => handleFeeChange(m.key, e.target.value)}
                 className="bg-line border-line-bright text-[var(--f-text)] text-sm text-right h-8"
               />

@@ -347,6 +347,14 @@ export function publishErrorCopy(err) {
             return { title: 'Authenticator code needed', body: 'Enter the 6-digit code from your authenticator app.', reload: false, askFactor: true };
         case 'PASSWORD_REQUIRED':
             return { title: 'Password needed', body: 'Your account has no authenticator, so confirm with your password.', reload: false, askFactor: true };
+        case 'FACTOR_REJECTED':
+            return { title: 'Not accepted', body: 'That code or password was not accepted. Nothing was published.', reload: false, askFactor: true };
+        case 'TOTP_REPLAYED':
+            return { title: 'Code already used', body: 'That code was already used. Wait for the next one, then publish. Nothing was published.', reload: false, askFactor: true };
+        case 'SESSION_RENEWED':
+            return { title: 'Session renewed', body: 'Your session had expired and was renewed. Enter a new code, then publish. Nothing was published.', reload: false, askFactor: true };
+        case 'SESSION_EXPIRED':
+            return { title: 'Signed out', body: 'Your session has ended. Export your scenario to keep your draft, then sign in again. Nothing was published.', reload: false, askFactor: false };
         case 'FEE_NOT_PUBLISHABLE':
             return { title: 'Modelled only', body: 'One of these fees is not charged by the app yet, so it cannot be published.', reload: false, askFactor: false };
         case 'FEE_LAB_OUT_OF_BOUNDS':

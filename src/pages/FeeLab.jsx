@@ -397,7 +397,7 @@ function ParamInput({ param, value, liveValue, changed, error, onChange }) {
     const [text, setText] = useState(/** @type {string|null} */ (null));
     const shown = text ?? (param.unit === UNITS.BPS ? bpsToPercent(value) : (value ?? ''));
     const hint = [
-        `Live: ${liveValue == null ? 'not set' : formatValue(param.unit, liveValue)}`,
+        `Live: ${liveValue == null ? 'not set' : formatValue(param.unit, liveValue)}${param.liveSource === 'fallback' && param.fallsBackTo ? ` (no own rate: uses ${param.fallsBackTo})` : ''}`,
         param.publishable ? `Publishes to ${param.writesTo}` : `Modelled only: ${param.notPublishableReason}`,
         param.caveat,
     ].filter(Boolean).join(' · ');
@@ -547,8 +547,8 @@ function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
         try {
             const res = await feeLabClient.publish(payload);
             toast.success(publishable.length === 1
-                ? 'Published 1 change. The app uses it now.'
-                : `Published ${publishable.length} changes. The app uses them now.`);
+                ? 'Published 1 change. New payments use it now.'
+                : `Published ${publishable.length} changes. New payments use them now.`);
             setReason('');
             onPublished(res?.data);
         } catch (e) {
@@ -616,7 +616,7 @@ function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
                 )}
             </CardBody>
             <Modal open={confirming} onClose={() => !busy && setConfirming(false)} title="Publish these fees now?"
-                   description="The app uses the new values from the moment this succeeds."
+                   description="New payments use the new values from the moment this succeeds. Payments already started keep the price they were quoted."
                    footer={(
                        <div className="flex justify-end gap-2">
                            <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
@@ -217,10 +218,12 @@ export default function Config() {
               min="0"
               max="1"
               value={gsData.susuProfitPct ?? 0.03}
+              disabled
               onChange={(e) => setGsForm((f) => ({ ...f, susuProfitPct: parseFloat(e.target.value) }))}
               className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]"
               placeholder="0.03"
             />
+            <p className="text-xs text-ink-3 mt-1">Published from the Fee Lab (second factor, audited). <Link to="/fee-lab" className="underline">Change it in the Fee Lab</Link></p>
           </div>
           <div className="flex items-end">
             <div className="bg-[var(--f-warn-bg)] border border-[var(--f-warn-bg)] rounded-lg p-3 w-full">
