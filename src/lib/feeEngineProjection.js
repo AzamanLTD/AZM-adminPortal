@@ -47,7 +47,6 @@ const NO_REVENUE_EFFECT = {
   bankMargin: 'Payment rail margins price the vendor\'s ad; the vendor keeps the spread, so it is not Azaman revenue.',
   thirdPartyMargin: 'Payment rail margins price the vendor\'s ad; the vendor keeps the spread, so it is not Azaman revenue.',
   cryptoWithdrawalFeePct: 'The crypto network charge is set in code from the network price; the app does not read this setting.',
-  cryptoPlatformFeePct: 'Not booked as revenue: there is no profit source for it, and above 0% it breaks wallet withdrawals today.',
   baseExitFeePct: 'Only used when the fiat withdrawal fee is empty, which it never is from this page.',
   vendorMinCollateral: 'A requirement for vendors, not a fee.',
 };
