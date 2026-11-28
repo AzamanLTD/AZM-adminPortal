@@ -4,8 +4,7 @@
 import {
   LayoutDashboard, Swords, Lock, FileCheck, Users, Home, Bell,
   TrendingUp, Wallet, Database, Sliders, Zap, PiggyBank, Siren,
-  Building2, Store, Bot, QrCode, FileText, Settings, ShieldCheck,
-} from 'lucide-react';
+  Building2, Store, Bot, QrCode, FileText, Settings, ShieldCheck, FlaskConical } from 'lucide-react';
 
 export const DOMAINS = [
   { id:'ops', label:'Operations', icon:LayoutDashboard, verticals:null, groups:[{ label:'Operations', items:[
@@ -15,7 +14,7 @@ export const DOMAINS = [
     { to:'/business-kyb', label:'Business KYB', icon:FileCheck, count:'biz_kyb' }, { to:'/users', label:'Users & KYC', icon:Users, count:'kyc' }, { to:'/residency-queue', label:'Residency Queue', icon:Home }, { to:'/notifications', label:'Notifications', icon:Bell },
   ]}] },
   { id:'finance', label:'Finance', icon:Wallet, verticals:null, groups:[{ label:'Finance', items:[
-    { to:'/profits', label:'Revenue', icon:TrendingUp }, { to:'/withdrawals', label:'Withdrawals', icon:Wallet, count:'withdrawals' }, { to:'/pools', label:'Pool Monitor', icon:Database }, { to:'/fee-engine', label:'Fee Engine', icon:Sliders }, { to:'/fee-profiles', label:'Fee Profiles', icon:Zap }, { to:'/money-settings', label:'Money Settings', icon:PiggyBank }, { to:'/smart-escrow', label:'Smart Escrow', icon:ShieldCheck },
+    { to:'/profits', label:'Revenue', icon:TrendingUp }, { to:'/withdrawals', label:'Withdrawals', icon:Wallet, count:'withdrawals' }, { to:'/pools', label:'Pool Monitor', icon:Database }, { to:'/fee-lab', label:'Fee Lab', icon:FlaskConical }, { to:'/fee-engine', label:'Fee Engine', icon:Sliders }, { to:'/fee-profiles', label:'Fee Profiles', icon:Zap }, { to:'/money-settings', label:'Money Settings', icon:PiggyBank }, { to:'/smart-escrow', label:'Smart Escrow', icon:ShieldCheck },
   ]}] },
   { id:'susu', label:'Susu', icon:PiggyBank, verticals:null, groups:[{ label:'Susu', items:[
     { to:'/susu', label:'Susu Groups', icon:PiggyBank }, { to:'/susu-incidents', label:'Susu Incidents', icon:Siren },

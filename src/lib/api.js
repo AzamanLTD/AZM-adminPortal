@@ -184,6 +184,14 @@ export const moneySettings = {
   history: (key) => request(`/api/admin/money-settings/${encodeURIComponent(key)}/history`),
 };
 
+// ── Fee Lab (every charge point; publish changes the live app) ───────────────
+export const feeLab = {
+  get: (period = '30d') => request(`/api/admin/fee-lab?period=${encodeURIComponent(period)}`),
+  history: () => request('/api/admin/fee-lab/history'),
+  /** body: { changes: [{key, from, to}], reason, totpToken? | password? } */
+  publish: (body) => request('/api/admin/fee-lab/publish', { method: 'POST', body: JSON.stringify(body) }),
+};
+
 // ── Fee Profiles ──────────────────────────────────────────────────────────────
 export const feeProfiles = {
   list: () => request('/api/admin/fee-profiles'),
