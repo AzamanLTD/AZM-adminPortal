@@ -577,9 +577,10 @@ export default function FeeEngine() {
             <SettingRow label="Fiat Withdrawal Fee" description="Fee on GHS withdrawals via MTN MoMo" value={form.fiatWithdrawalFeePct || ''} onChange={(v) => set('fiatWithdrawalFeePct', v)} />
             <SettingRow label="Crypto Gas Fee (network cost)" description="Covers blockchain gas — goes to SystemProfitFees" value={form.cryptoWithdrawalFeePct || ''} onChange={(v) => set('cryptoWithdrawalFeePct', v)} />
             <SettingRow
-              label="Crypto Platform Fee (additional)"
-              description="Extra platform revenue on crypto withdrawals, on top of gas. Set to 0 to charge only gas."
+              label="Wallet withdrawal platform fee"
+              description="A percentage on every wallet withdrawal (MoMo, Binance ID or an external wallet), on top of any gas. A rejected withdrawal gets it back."
               value={form.cryptoPlatformFeePct || ''} onChange={(v) => set('cryptoPlatformFeePct', v)}
+              feeLab
             />
             <SettingRow label="Exit Fee (P2P trade exit)" description="Charged when a user exits an active trade early" value={form.baseExitFeePct || ''} onChange={(v) => set('baseExitFeePct', v)} />
           </div>
