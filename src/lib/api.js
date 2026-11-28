@@ -346,7 +346,9 @@ export const aiOps = {
 };
 
 export const twoFactor = {
-  status: () => request('/api/security/2fa/status'),
+  // The customer security routes have no status endpoint; the admin one
+  // reads the same column (isTwoFactorEnabled) and answers { enabled, hasSecret }.
+  status: () => request('/api/admin/2fa/status'),
   setup: () => request('/api/security/2fa/setup', { method: 'POST' }),
   verify: (token) => request('/api/security/2fa/verify', { method: 'POST', body: JSON.stringify({ token }) }),
   disable: (token) => request('/api/security/2fa/disable', { method: 'POST', body: JSON.stringify({ token }) }),
