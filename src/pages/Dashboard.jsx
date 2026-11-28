@@ -335,7 +335,9 @@ export default function Dashboard() {
   const periodVolume = useMemo(() => chartData.reduce((sum, row) => sum + row.volume, 0), [chartData]);
 
   const isSystemHealthy = health?.status === 'ok' || health?.healthy;
-  const showProfitEmpty = !profitLoading && !profitError && chartData.length === 0;
+  // The backend returns every day of the period, zeros included; "empty" means
+  // no day had any profit or volume.
+  const showProfitEmpty = !profitLoading && !profitError && chartData.every((row) => row.profit === 0 && row.volume === 0);
 
   return (
     <div className="space-y-5">

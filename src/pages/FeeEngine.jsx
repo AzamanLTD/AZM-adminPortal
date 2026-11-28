@@ -1,11 +1,14 @@
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useGlobalSettings, useUpdateSettings, useStats } from '@/lib/useAdminData';
+import { useGlobalSettings, useUpdateSettings, useProfitBreakdown } from '@/lib/useAdminData';
 import { Button, ConfirmDestructive } from '@/components/forge';
 import { Input } from '@/components/forge';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { readRevenueBreakdown } from '@/lib/revenueBreakdown';
+import { projectFeeEngineRevenue } from '@/lib/feeEngineProjection';
+import { readSettingsChange, SETTINGS_CHANGE_ACTION } from '@/lib/feeChangeHistory';
 import { Calculator, Save, AlertTriangle, TrendingUp, RotateCcw, History, BarChart3, Clock, ArrowUp, ArrowDown } from 'lucide-react';
 
 /** @typedef {import('@/types/adminSettings').AdminSettings} AdminSettings */
@@ -13,6 +16,54 @@ import { Calculator, Save, AlertTriangle, TrendingUp, RotateCcw, History, BarCha
 
 function pct(v) { return (parseFloat(String(v)) * 100).toFixed(2); }
 function asPct(v) { return parseFloat(v) / 100; }
+
+/** The form's text values for the saved settings (what Reset goes back to). @param {AdminSettings} s @returns {FeeForm} */
+function formFromSettings(s) {
+  return {
+    p2pFeePct: pct(s.p2pFeePct),
+    bankMargin: pct(s.bankMargin),
+    thirdPartyMargin: pct(s.thirdPartyMargin),
+    vendorShareUnder1k: pct(s.vendorShareUnder1k),
+    vendorShareOver1k: pct(s.vendorShareOver1k),
+    tierThreshold: String(s.tierThreshold),
+    vendorMinCollateral: String(s.vendorMinCollateral),
+    baseExitFeePct: pct(s.baseExitFeePct),
+    fiatWithdrawalFeePct: pct(s.fiatWithdrawalFeePct),
+    cryptoWithdrawalFeePct: pct(s.cryptoWithdrawalFeePct),
+    cryptoPlatformFeePct: pct(s.cryptoPlatformFeePct),
+  };
+}
+
+/** The form's values as the backend stores them (fractions; amounts as numbers). @param {FeeForm} f */
+function formToFractions(f) {
+  return {
+    bankMargin: asPct(f.bankMargin),
+    thirdPartyMargin: asPct(f.thirdPartyMargin),
+    vendorShareUnder1k: asPct(f.vendorShareUnder1k),
+    vendorShareOver1k: asPct(f.vendorShareOver1k),
+    tierThreshold: parseFloat(f.tierThreshold),
+    vendorMinCollateral: parseFloat(f.vendorMinCollateral),
+    baseExitFeePct: asPct(f.baseExitFeePct),
+    fiatWithdrawalFeePct: asPct(f.fiatWithdrawalFeePct),
+    cryptoWithdrawalFeePct: asPct(f.cryptoWithdrawalFeePct),
+    cryptoPlatformFeePct: asPct(f.cryptoPlatformFeePct),
+  };
+}
+
+/** $1.2M / $3.4K / $12.50 @param {number} n */
+function fmtUSD(n) {
+  const v = Number(n) || 0;
+  const sign = v < 0 ? '−' : '';
+  const a = Math.abs(v);
+  if (a >= 1000000) return `${sign}$${(a / 1000000).toFixed(2)}M`;
+  if (a >= 1000) return `${sign}$${(a / 1000).toFixed(1)}K`;
+  return `${sign}$${a.toFixed(2)}`;
+}
+
+/** One amount, or a range when the low and high ends differ. @param {number} low @param {number} high */
+function fmtRange(low, high) {
+  return Math.abs(high - low) < 0.005 ? fmtUSD(low) : `${fmtUSD(low)} – ${fmtUSD(high)}`;
+}
 
 // P2P methods whose rate the Fee Lab publishes (backend src/lib/feeLabCatalog.js).
 const FEE_LAB_P2P_METHODS = new Set(['ZELLE', 'CASHAPP', 'APPLE_PAY', 'GOOGLE_PAY', 'VENMO', 'PAYPAL', 'WISE', 'REVOLUT', 'WESTERN_UNION', 'WIRE_TRANSFER']);
@@ -109,7 +160,7 @@ function P2PCalculator({ settings, rate }) {
           <div key={label} className="bg-[var(--f-surface-sunken)] rounded-lg p-3">
             <p className="text-xs text-ink-3">{label}</p>
             <p className={`text-lg font-bold mt-1 ${color}`}>${usd.toFixed(2)}</p>
-            <p className="text-xs text-ink-3">GHS {(usd * rate).toFixed(2)}</p>
+            {rate && <p className="text-xs text-ink-3">GHS {(usd * rate).toFixed(2)}</p>}
           </div>
         ))}
       </div>
@@ -118,7 +169,7 @@ function P2PCalculator({ settings, rate }) {
         <span className="text-sm font-medium text-emerald-300">Total Platform Revenue</span>
         <div className="text-right">
           <p className="text-xl font-bold text-[var(--f-ok)]">${totalPlatform.toFixed(2)}</p>
-          <p className="text-xs text-ink-3">GHS {(totalPlatform * rate).toFixed(2)}</p>
+          {rate && <p className="text-xs text-ink-3">GHS {(totalPlatform * rate).toFixed(2)}</p>}
         </div>
       </div>
     </div>
@@ -175,7 +226,7 @@ function WithdrawalCalculator({ settings, rate }) {
           <div key={label} className="bg-[var(--f-surface-sunken)] rounded-lg p-3">
             <p className="text-xs text-ink-3">{label}</p>
             <p className={`text-base font-bold mt-1 ${color}`}>{value || `$${usd?.toFixed(2)}`}</p>
-            {usd !== undefined && <p className="text-xs text-ink-3">GHS {(usd * rate).toFixed(2)}</p>}
+            {usd !== undefined && rate && <p className="text-xs text-ink-3">GHS {(usd * rate).toFixed(2)}</p>}
           </div>
         ))}
       </div>
@@ -188,127 +239,126 @@ function WithdrawalCalculator({ settings, rate }) {
 
 
 // ─── PROJECTED REVENUE IMPACT ────────────────────────────────────────────────
-/** @param {{ form: Record<string, string | number>, dirty: boolean, liveSettings: { p2pFeePct: number, bankMargin: number, thirdPartyMargin: number, vendorShareUnder1k: number, vendorShareOver1k: number, tierThreshold: string | number, fiatWithdrawalFeePct: number, cryptoWithdrawalFeePct: number, cryptoPlatformFeePct: number } }} props */
-function ProjectedRevenue({ form, dirty, liveSettings }) {
-  const { data: profitData, isLoading } = useQuery({
-    queryKey: ['admin', 'profit-breakdown'],
-    queryFn: () => api.admin.profitBreakdown(),
-    staleTime: 30000,
-  });
+/**
+ * Booked revenue (last 30 days, from the profit breakdown) and what the values
+ * on this page would do to it at the same volume (lib/feeEngineProjection).
+ * @param {{ saved: AdminSettings | undefined, draft: Record<string, number> }} props
+ */
+function ProjectedRevenue({ saved, draft }) {
+  const { data, isLoading, isError, refetch } = useProfitBreakdown('30d');
 
-  if (isLoading) {
+  if (isLoading || isError) {
     return (
       <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-6">
         <h2 className="text-sm font-semibold text-[var(--f-ok)] uppercase tracking-wide mb-3">Projected Revenue Impact</h2>
-        <p className="text-ink-3 text-sm">Loading revenue data…</p>
+        {isLoading
+          ? <p className="text-ink-3 text-sm">Loading revenue data…</p>
+          : <p className="text-ink-3 text-sm">Revenue data could not load. <button type="button" className="underline" onClick={() => refetch()}>Try again</button></p>}
       </div>
     );
   }
 
-  const sourceBreakdown = profitData?.data?.sourceBreakdown || {};
-  const dailyPnl = profitData?.data?.dailyPnl || [];
-  const totalProfit30d = profitData?.data?.totalProfitLast30Days || 0;
-  const totalTxns30d = profitData?.data?.totalTransactionsLast30Days || 0;
+  const revenue = readRevenueBreakdown(data, '30d');
+  const p = projectFeeEngineRevenue({ breakdown: revenue, saved, draft });
+  const days = revenue.periodDays;
+  const deltaUp = p.deltaHighUsdc > 0.005;
+  const deltaDown = p.deltaLowUsdc < -0.005;
+  const deltaTone = deltaUp && !deltaDown ? 'text-[var(--f-ok)]' : deltaDown && !deltaUp ? 'text-[var(--f-bad)]' : 'text-[var(--f-text)]';
 
-  // Calculate current daily average revenue
-  const dailyAvgRevenue = totalProfit30d / 30;
-  const monthlyProjected = dailyAvgRevenue * 30;
-
-  // Calculate projected revenue with new fees
-  // Current p2p fee vs new p2p fee — impact on trade fee revenue
-  const currentP2pFee = liveSettings.p2pFeePct;
-  const oldP2pFee = parseFloat(String(form.p2pFeePct || 2)) / 100;
-  const feeDelta = currentP2pFee - oldP2pFee;
-
-  // Estimate trade fee revenue portion
-  const tradeFeeRevenue = (sourceBreakdown.TRADE_FEE?.totalUsdc || sourceBreakdown.P2P_FEE?.totalUsdc || dailyAvgRevenue * 0.6);
-  const tradeFeeDaily = tradeFeeRevenue / 30;
-
-  // Projected daily revenue with new fees
-  const projectedTradeFeeDaily = tradeFeeDaily * (currentP2pFee / Math.max(oldP2pFee, 0.001));
-  const projectedDailyTotal = dailyAvgRevenue - tradeFeeDaily + projectedTradeFeeDaily;
-  const projectedMonthly = projectedDailyTotal * 30;
-  const monthlyDelta = projectedMonthly - monthlyProjected;
-  const pctChange = monthlyProjected > 0 ? ((monthlyDelta / monthlyProjected) * 100) : 0;
-
-  // Recent daily PnL for sparkline
-  const recentDays = dailyPnl.slice(-14);
-  const maxProfit = Math.max(...recentDays.map(d => d.profit || 0), 1);
-
-  function fmtUSD(n) {
-    if (n >= 1000000) return `$${(n / 1000000).toFixed(2)}M`;
-    if (n >= 1000) return `$${(n / 1000).toFixed(1)}K`;
-    return `$${Number(n).toFixed(2)}`;
-  }
+  // Recent daily revenue for the sparkline (below zero on a day refunds outweigh fees).
+  const recentDays = revenue.daily.slice(-14);
+  const maxProfit = Math.max(...recentDays.map((d) => Math.abs(d.profitUsdc)), 0.01);
 
   return (
     <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-6 space-y-4">
       <div className="flex items-center gap-2">
         <BarChart3 className="w-4 h-4 text-[var(--f-ok)]" />
         <h2 className="text-sm font-semibold text-[var(--f-ok)] uppercase tracking-wide">Projected Revenue Impact</h2>
+        <Link to="/profits" className="ml-auto text-xs text-ink-3 underline">Revenue details</Link>
       </div>
 
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-3">
         <div className="bg-[var(--f-surface-sunken)] rounded-xl p-3 border border-line/50">
-          <p className="text-[10px] uppercase tracking-wide text-ink-3">Current Monthly</p>
-          <p className="text-lg font-bold text-[var(--f-text)] mt-1">{fmtUSD(monthlyProjected)}</p>
-          <p className="text-[10px] text-ink-3 mt-0.5">{fmtUSD(dailyAvgRevenue)}/day avg</p>
+          <p className="text-[10px] uppercase tracking-wide text-ink-3">Booked, last {days} days</p>
+          <p className="text-lg font-bold text-[var(--f-text)] mt-1">{fmtUSD(revenue.totalUsdc)}</p>
+          <p className="text-[10px] text-ink-3 mt-0.5">{fmtUSD(revenue.avgDailyUsdc)}/day avg</p>
         </div>
         <div className="bg-[var(--f-surface-sunken)] rounded-xl p-3 border border-line/50">
-          <p className="text-[10px] uppercase tracking-wide text-ink-3">Projected Monthly</p>
-          <p className={`text-lg font-bold mt-1 ${dirty ? (monthlyDelta >= 0 ? 'text-[var(--f-ok)]' : 'text-[var(--f-bad)]') : 'text-[var(--f-text)]'}`}>
-            {fmtUSD(projectedMonthly)}
-          </p>
-          {dirty && (
-            <p className={`text-[10px] mt-0.5 flex items-center gap-1 ${monthlyDelta >= 0 ? 'text-[var(--f-ok)]' : 'text-[var(--f-bad)]'}`}>
-              {monthlyDelta >= 0 ? <ArrowUp className="w-2.5 h-2.5" /> : <ArrowDown className="w-2.5 h-2.5" />}
-              {Math.abs(pctChange).toFixed(1)}% ({monthlyDelta >= 0 ? '+' : ''}{fmtUSD(monthlyDelta)})
+          <p className="text-[10px] uppercase tracking-wide text-ink-3">With these values, per month</p>
+          <p className={`text-lg font-bold mt-1 ${deltaTone}`}>{fmtRange(p.projectedLowUsdc, p.projectedHighUsdc)}</p>
+          {deltaUp || deltaDown ? (
+            <p className={`text-[10px] mt-0.5 flex items-center gap-1 ${deltaTone}`}>
+              {deltaUp && !deltaDown ? <ArrowUp className="w-2.5 h-2.5" /> : deltaDown && !deltaUp ? <ArrowDown className="w-2.5 h-2.5" /> : null}
+              {fmtRange(p.deltaLowUsdc, p.deltaHighUsdc)} vs {fmtUSD(p.currentMonthlyUsdc)} today
             </p>
+          ) : (
+            <p className="text-[10px] text-ink-3 mt-0.5">{p.changed ? 'These changes do not move booked revenue' : 'Change a value to see its impact'}</p>
           )}
-          {!dirty && <p className="text-[10px] text-ink-3 mt-0.5">Save to see impact</p>}
         </div>
         <div className="bg-[var(--f-surface-sunken)] rounded-xl p-3 border border-line/50">
-          <p className="text-[10px] uppercase tracking-wide text-ink-3">30d Transactions</p>
-          <p className="text-lg font-bold text-[var(--f-text)] mt-1">{totalTxns30d.toLocaleString()}</p>
-          <p className="text-[10px] text-ink-3 mt-0.5">{(totalTxns30d / 30).toFixed(0)}/day avg</p>
+          <p className="text-[10px] uppercase tracking-wide text-ink-3">Charges, last {days} days</p>
+          <p className="text-lg font-bold text-[var(--f-text)] mt-1">{revenue.transactions.toLocaleString()}</p>
+          <p className="text-[10px] text-ink-3 mt-0.5">{(revenue.transactions / days).toFixed(revenue.transactions / days < 10 ? 1 : 0)}/day avg</p>
         </div>
       </div>
 
+      {(p.levers.length > 0 || p.unaffected.length > 0) && (
+        <div className="space-y-2">
+          {p.levers.map((l) => (
+            <div key={l.source} className="bg-[var(--f-surface-sunken)] rounded-lg p-3 border border-line/30">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-[var(--f-text)]">{l.label}</span>
+                <span className="text-xs text-ink-2 font-mono">{fmtUSD(l.bookedMonthlyUsdc)} → {fmtRange(l.lowUsdc, l.highUsdc)} /month</span>
+              </div>
+              <p className="text-[10px] text-ink-3 mt-1">{l.note}</p>
+            </div>
+          ))}
+          {p.unaffected.map((u) => (
+            <p key={u.key} className="text-[10px] text-ink-3"><span className="text-ink-2">{u.key}:</span> {u.why}</p>
+          ))}
+        </div>
+      )}
+
       {/* Revenue by source */}
       <div>
-        <h3 className="text-xs text-ink-2 mb-2">Revenue by Source (30d)</h3>
+        <h3 className="text-xs text-ink-2 mb-2">Revenue by Source ({days}d)</h3>
         <div className="space-y-1.5">
-          {Object.entries(sourceBreakdown).map(([source, data]) => {
-            const pct = totalProfit30d > 0 ? ((data.totalUsdc / totalProfit30d) * 100) : 0;
+          {revenue.sources.map((src) => {
+            const share = revenue.totalUsdc > 0 ? ((src.totalUsdc / revenue.totalUsdc) * 100) : 0;
             return (
-              <div key={source} className="flex items-center gap-3">
-                <span className="text-xs text-ink-2 w-32 truncate">{source.replace(/_/g, ' ')}</span>
+              <div key={src.source} className="flex items-center gap-3">
+                <span className="text-xs text-ink-2 w-40 truncate" title={src.source}>{src.label}</span>
                 <div className="flex-1 h-2 bg-[var(--f-surface-sunken)] rounded-full overflow-hidden">
-                  <div className="h-full bg-[var(--f-ok)]/60 rounded-full" style={{ width: `${Math.max(pct, 2)}%` }} />
+                  <div className="h-full bg-[var(--f-ok)]/60 rounded-full" style={{ width: `${Math.min(100, Math.max(share, src.totalUsdc > 0 ? 2 : 0))}%` }} />
                 </div>
-                <span className="text-xs text-[var(--f-text)] font-mono w-20 text-right">{fmtUSD(data.totalUsdc)}</span>
-                <span className="text-[10px] text-ink-3 w-10 text-right">{pct.toFixed(0)}%</span>
+                <span className="text-xs text-[var(--f-text)] font-mono w-20 text-right">{fmtUSD(src.totalUsdc)}</span>
+                <span className="text-[10px] text-ink-3 w-10 text-right">{share.toFixed(0)}%</span>
               </div>
             );
           })}
-          {Object.keys(sourceBreakdown).length === 0 && (
-            <p className="text-xs text-ink-3 text-center py-2">No revenue data for this period</p>
+          {revenue.sources.length === 0 && (
+            <p className="text-xs text-ink-3 text-center py-2">No revenue in this period</p>
           )}
         </div>
+        {revenue.excluded.count > 0 && (
+          <p className="text-[10px] text-ink-3 mt-2">
+            Not counted: {fmtUSD(revenue.excluded.totalUsdc)} that passed through ({revenue.excluded.items.map((i) => i.label.toLowerCase()).join(', ')}).
+          </p>
+        )}
       </div>
 
       {/* 14-day sparkline */}
       {recentDays.length > 0 && (
         <div>
-          <h3 className="text-xs text-ink-2 mb-2">Daily Profit (last {recentDays.length} days)</h3>
+          <h3 className="text-xs text-ink-2 mb-2">Daily Revenue (last {recentDays.length} days)</h3>
           <div className="flex items-end gap-1 h-16">
-            {recentDays.map((d, i) => {
-              const height = Math.max((d.profit / maxProfit) * 100, 2);
+            {recentDays.map((d) => {
+              const height = Math.max((Math.abs(d.profitUsdc) / maxProfit) * 100, 2);
               return (
-                <div key={i} className="flex-1 bg-[var(--f-ok)]/40 hover:bg-[var(--f-ok)]/70 rounded-t transition-colors group relative" style={{ height: `${height}%` }}>
+                <div key={d.date} className={`flex-1 ${d.profitUsdc < 0 ? 'bg-[var(--f-bad)]/40' : 'bg-[var(--f-ok)]/40 hover:bg-[var(--f-ok)]/70'} rounded-t transition-colors group relative`} style={{ height: `${height}%` }}>
                   <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-[var(--f-surface-sunken)] border border-line rounded px-1.5 py-0.5 text-[10px] text-[var(--f-text)] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
-                    {fmtUSD(d.profit || 0)}
+                    {d.date}: {fmtUSD(d.profitUsdc)}
                   </div>
                 </div>
               );
@@ -317,11 +367,11 @@ function ProjectedRevenue({ form, dirty, liveSettings }) {
         </div>
       )}
 
-      {dirty && (
-        <div className={`rounded-lg p-3 flex items-center gap-2 ${monthlyDelta >= 0 ? 'bg-[var(--f-ok-bg)] border border-[var(--f-ok)]' : 'bg-[var(--f-bad-bg)] border border-[var(--f-bad)]'}`}>
-          <AlertTriangle className={`w-4 h-4 flex-shrink-0 ${monthlyDelta >= 0 ? 'text-[var(--f-ok)]' : 'text-[var(--f-bad)]'}`} />
-          <p className={`text-xs ${monthlyDelta >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
-            Your pending changes are projected to {monthlyDelta >= 0 ? 'increase' : 'decrease'} monthly revenue by {fmtUSD(Math.abs(monthlyDelta))} ({Math.abs(pctChange).toFixed(1)}%)
+      {(deltaUp || deltaDown) && (
+        <div className={`rounded-lg p-3 flex items-center gap-2 ${deltaDown && !deltaUp ? 'bg-[var(--f-bad-bg)] border border-[var(--f-bad)]' : 'bg-[var(--f-ok-bg)] border border-[var(--f-ok)]'}`}>
+          <AlertTriangle className={`w-4 h-4 flex-shrink-0 ${deltaTone}`} />
+          <p className="text-xs text-ink-2">
+            At the same volume, these values would change monthly revenue by {fmtRange(p.deltaLowUsdc, p.deltaHighUsdc)}. Save to apply them.
           </p>
         </div>
       )}
@@ -330,39 +380,40 @@ function ProjectedRevenue({ form, dirty, liveSettings }) {
 }
 
 // ─── CHANGE HISTORY ──────────────────────────────────────────────────────────
+/** @param {unknown} key @param {unknown} v */
+function fmtValue(key, v) {
+  if (v === undefined || v === null || v === '') return '?';
+  const n = typeof v === 'number' || typeof v === 'string' ? parseFloat(String(v)) : NaN;
+  if (isNaN(n)) return String(v);
+  const k = String(key).toLowerCase();
+  if (k.includes('pct') || k.includes('margin') || k.includes('share')) return `${(n * 100).toFixed(2)}%`;
+  return String(n);
+}
+
+/** @param {string | null} d */
+function timeAgo(d) {
+  if (!d) return '—';
+  const diff = Date.now() - new Date(d).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(d).toLocaleDateString();
+}
+
 function ChangeHistory() {
-  const { data, isLoading } = useQuery({
+  // Every settings change (this page, a Fee Lab publish, money settings) is
+  // logged as UPDATE_SETTINGS; lib/feeChangeHistory reads each origin's shape.
+  const { data, isLoading, isError } = useQuery({
     queryKey: ['admin', 'audit-log', 'fee-changes'],
-    queryFn: () => api.auditLog.list(1, { action: 'UPDATE_GLOBAL_SETTINGS' }),
+    queryFn: () => api.auditLog.list(1, { action: SETTINGS_CHANGE_ACTION }),
     staleTime: 30000,
   });
 
-  const logs = data?.logs || [];
-
-  function timeAgo(d) {
-    if (!d) return '—';
-    const diff = Date.now() - new Date(d).getTime();
-    const mins = Math.floor(diff / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs}h ago`;
-    const days = Math.floor(hrs / 24);
-    if (days < 30) return `${days}d ago`;
-    return new Date(d).toLocaleDateString();
-  }
-
-  function fmtChange(key, oldVal, newVal) {
-    const numFmt = (v) => {
-      const n = parseFloat(v);
-      if (isNaN(n)) return String(v);
-      if (key.toLowerCase().includes('pct') || key.toLowerCase().includes('margin') || key.toLowerCase().includes('share')) {
-        return `${(n * 100).toFixed(2)}%`;
-      }
-      return n.toFixed(2);
-    };
-    return `${key}: ${numFmt(oldVal)} → ${numFmt(newVal)}`;
-  }
+  const entries = (Array.isArray(data?.logs) ? data.logs : []).map(readSettingsChange);
 
   return (
     <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-6 space-y-3">
@@ -372,48 +423,43 @@ function ChangeHistory() {
       </div>
 
       {isLoading && <p className="text-ink-3 text-sm">Loading…</p>}
+      {isError && <p className="text-ink-3 text-sm">The change history could not load.</p>}
 
-      {!isLoading && logs.length === 0 && (
+      {!isLoading && !isError && entries.length === 0 && (
         <p className="text-ink-3 text-sm text-center py-3">No fee changes logged</p>
       )}
 
-      {!isLoading && logs.length > 0 && (
+      {!isLoading && entries.length > 0 && (
         <div className="space-y-2">
-          {logs.slice(0, 10).map((log) => {
-            const changes = log.changes || {};
-            const changedKeys = Object.keys(changes).filter(k => k !== 'updatedBy' && k !== 'reason');
-            return (
-              <div key={log.id} className="bg-[var(--f-surface-sunken)] rounded-lg p-3 border border-line/30">
-                <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-3 h-3 text-ink-3" />
-                    <span className="text-xs text-ink-2">{log.adminName || 'Admin'}</span>
-                    <span className="text-[10px] text-ink-3">{timeAgo(log.createdAt)}</span>
-                  </div>
-                  <span className="text-[10px] text-ink-3">{changedKeys.length} field{changedKeys.length !== 1 ? 's' : ''} changed</span>
+          {entries.slice(0, 10).map((entry) => (
+            <div key={entry.id} className="bg-[var(--f-surface-sunken)] rounded-lg p-3 border border-line/30">
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-2">
+                  <Clock className="w-3 h-3 text-ink-3" />
+                  <span className="text-xs text-ink-2">{entry.who}</span>
+                  <span className="text-[10px] text-ink-3">{timeAgo(entry.at)}</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-line/50 text-ink-3">{entry.origin}</span>
                 </div>
-                <div className="flex flex-wrap gap-1.5 mt-1.5">
-                  {changedKeys.slice(0, 5).map(key => {
-                    const change = changes[key];
-                    const oldVal = change?.old ?? change?.oldValue ?? '?';
-                    const newVal = change?.new ?? change?.newValue ?? change ?? '?';
-                    const isIncrease = parseFloat(newVal) > parseFloat(oldVal);
-                    return (
-                      <span key={key} className="text-[10px] px-2 py-0.5 rounded-full bg-line/50 text-ink-2 inline-flex items-center gap-1">
-                        {key}
-                        {isIncrease ? <ArrowUp className="w-2.5 h-2.5 text-[var(--f-ok)]" /> : <ArrowDown className="w-2.5 h-2.5 text-[var(--f-bad)]" />}
-                      </span>
-                    );
-                  })}
-                  {changedKeys.length > 5 && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-line/50 text-ink-3">
-                      +{changedKeys.length - 5} more
-                    </span>
-                  )}
-                </div>
+                <span className="text-[10px] text-ink-3">{entry.items.length} field{entry.items.length !== 1 ? 's' : ''} changed</span>
               </div>
-            );
-          })}
+              {entry.reason && <p className="text-[10px] text-ink-3 mt-0.5">“{entry.reason}”</p>}
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {entry.items.slice(0, 5).map((item) => (
+                  <span key={item.key} title={`${fmtValue(item.key, item.old)} → ${fmtValue(item.key, item.new)}`}
+                    className="text-[10px] px-2 py-0.5 rounded-full bg-line/50 text-ink-2 inline-flex items-center gap-1">
+                    {item.key}
+                    {item.direction === 'up' && <ArrowUp className="w-2.5 h-2.5 text-[var(--f-ok)]" />}
+                    {item.direction === 'down' && <ArrowDown className="w-2.5 h-2.5 text-[var(--f-bad)]" />}
+                  </span>
+                ))}
+                {entry.items.length > 5 && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-line/50 text-ink-3">
+                    +{entry.items.length - 5} more
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -426,27 +472,16 @@ export default function FeeEngine() {
   /** @type {AdminSettings | undefined} */
   const serverSettings = globalSettings.data;
   const { mutate: updateSettings, isPending } = useUpdateSettings();
-  const { data: stats = {} } = useStats();
-  const rate = stats.ghsRate || 12.5;
+  // Cedi amounts use the live rate from settings, never a made-up default.
+  const liveRate = Number(serverSettings?.liveUsdToGhs);
+  const rate = Number.isFinite(liveRate) && liveRate > 0 ? liveRate : null;
 
   const [form, setForm] = useState(/** @type {FeeForm} */ ({}));
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     if (serverSettings && Object.keys(form).length === 0) {
-      setForm({
-        p2pFeePct: pct(serverSettings.p2pFeePct),
-        bankMargin: pct(serverSettings.bankMargin),
-        thirdPartyMargin: pct(serverSettings.thirdPartyMargin),
-        vendorShareUnder1k: pct(serverSettings.vendorShareUnder1k),
-        vendorShareOver1k: pct(serverSettings.vendorShareOver1k),
-        tierThreshold: String(serverSettings.tierThreshold),
-        vendorMinCollateral: String(serverSettings.vendorMinCollateral),
-        baseExitFeePct: pct(serverSettings.baseExitFeePct),
-        fiatWithdrawalFeePct: pct(serverSettings.fiatWithdrawalFeePct),
-        cryptoWithdrawalFeePct: pct(serverSettings.cryptoWithdrawalFeePct),
-        cryptoPlatformFeePct: pct(serverSettings.cryptoPlatformFeePct),
-      });
+      setForm(formFromSettings(serverSettings));
     }
   }, [serverSettings]);
 
@@ -500,7 +535,7 @@ export default function FeeEngine() {
           <p className="text-sm text-ink-2 mt-1">Every value is fully adjustable. Changes apply to the very next transaction — no restart needed.</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => { setForm({}); setDirty(false); }} className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
+          <Button variant="outline" size="sm" onClick={() => { if (serverSettings) setForm(formFromSettings(serverSettings)); setDirty(false); }} className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
             <RotateCcw className="w-3.5 h-3.5 mr-2" /> Reset
           </Button>
           {dirty && (
@@ -575,11 +610,13 @@ export default function FeeEngine() {
             <h2 className="text-sm font-semibold text-[var(--f-warn)] uppercase tracking-wide mb-1">Withdrawal and Exit Fees</h2>
             <p className="text-xs text-ink-3 mb-4">Charged when users or vendors withdraw from the platform. All can be set to zero.</p>
             <SettingRow label="Fiat Withdrawal Fee" description="Fee on GHS withdrawals via MTN MoMo" value={form.fiatWithdrawalFeePct || ''} onChange={(v) => set('fiatWithdrawalFeePct', v)} />
-            <SettingRow label="Crypto Gas Fee (network cost)" description="Covers blockchain gas — goes to SystemProfitFees" value={form.cryptoWithdrawalFeePct || ''} onChange={(v) => set('cryptoWithdrawalFeePct', v)} />
+            <SettingRow label="Crypto Gas Fee (network cost)" description="Covers blockchain gas — goes to SystemProfitFees" value={form.cryptoWithdrawalFeePct || ''} onChange={(v) => set('cryptoWithdrawalFeePct', v)}
+              warning="The app does not read this value: the network charge is set in code from the network price (see the Fee Lab)." />
             <SettingRow
               label="Crypto Platform Fee (additional)"
               description="Extra platform revenue on crypto withdrawals, on top of gas. Set to 0 to charge only gas."
               value={form.cryptoPlatformFeePct || ''} onChange={(v) => set('cryptoPlatformFeePct', v)}
+              warning={parseFloat(form.cryptoPlatformFeePct) > 0 ? 'Above 0% this breaks wallet withdrawals today: the profit log has no source for it. Keep it at 0% until that is fixed.' : undefined}
             />
             <SettingRow label="Exit Fee (P2P trade exit)" description="Charged when a user exits an active trade early" value={form.baseExitFeePct || ''} onChange={(v) => set('baseExitFeePct', v)} />
           </div>
@@ -596,7 +633,7 @@ export default function FeeEngine() {
       <PaymentMethodsManager settings={serverSettings} onSave={(data) => updateSettings(data, { onSuccess: () => toast.success('Payment methods updated'), onError: (e) => toast.error(e.message) })} />
 
       {/* Projected Revenue Impact */}
-      <ProjectedRevenue form={form} dirty={dirty} liveSettings={liveSettings} />
+      <ProjectedRevenue saved={serverSettings} draft={formToFractions(form)} />
 
       {/* Change History */}
       <ChangeHistory />

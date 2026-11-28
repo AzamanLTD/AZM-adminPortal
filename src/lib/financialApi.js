@@ -24,7 +24,8 @@ const parse = (schema, value) => schema.parse(value);
  */
 export const financialApi = {
   stats: () => admin.stats(),
-  profitBreakdown: () => admin.profitBreakdown(),
+  /** @param {'24h' | '7d' | '30d' | '90d'} [period] */
+  profitBreakdown: (period = '30d') => admin.profitBreakdown(period),
 
   settings: {
     get: /** @returns {Promise<import('./settingsTypes').AdminSettingsResponse>} */ async () => parse(adminSettingsResponseSchema, await settings.get()),
