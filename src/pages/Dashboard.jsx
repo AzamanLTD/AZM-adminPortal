@@ -38,7 +38,8 @@ function useTokenVar(name, fallback) {
     };
     update();
     const obs = new MutationObserver(update);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    // the look writes its colours on the style attribute; light and dark is the class
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
     return () => obs.disconnect();
   }, [name]);
   return val;

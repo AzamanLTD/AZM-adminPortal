@@ -13,8 +13,6 @@ export { DataTable } from './DataTable';
 export { KpiCard, Sparkline } from './KpiCard';
 export { Modal } from './Modal';
 export { ConfirmDestructive } from './ConfirmDestructive';
-export { Shell } from './Shell';
-export { CommandPalette } from './CommandPalette';
 export { ToastProvider, useToast, notify } from './toast';
 export * from './chartTheme';
 export { ForgeLayout } from './ForgeLayout';

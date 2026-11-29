@@ -34,7 +34,8 @@ function decodeJwtPayload(token) {
  * checkUserAuth: () => Promise<void>,
  * checkAppState: () => Promise<void>
  * }} AuthContextValue */
-const AuthContext = createContext(/** @type {AuthContextValue | null} */ (null));
+// Exported so a harness can stand in a signed-in admin without a server.
+export const AuthContext = createContext(/** @type {AuthContextValue | null} */ (null));
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);

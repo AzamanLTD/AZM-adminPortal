@@ -1,12 +1,13 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
 import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, memo } from 'react';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { ForgeLayout } from '@/components/forge/ForgeLayout';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import Login from '@/pages/Login';
 import { Toaster } from 'sonner';
+import { ThemeProvider, useTheme } from '@/lib/theme';
 import { useAdminRealtime } from '@/hooks/useAdminRealtime';
 
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
@@ -36,10 +37,59 @@ const EscrowDisputes = lazy(() => import('@/pages/EscrowDisputes'));
 const Businesses = lazy(() => import('@/pages/Businesses'));
 const Storefronts = lazy(() => import('@/pages/Storefronts'));
 const BusinessDetail = lazy(() => import('@/pages/BusinessDetail'));
+const Appearance = lazy(() => import('@/pages/Appearance'));
 
 function RouteLoader() {
   return <div className="p-6 space-y-4"><div className="h-7 w-48 rounded-md bg-surface-sunken animate-pulse" /><div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">{[0,1,2,3].map(i => <div key={i} className="h-24 rounded-lg bg-surface-sunken animate-pulse" />)}</div><div className="h-64 rounded-lg bg-surface-sunken animate-pulse" /></div>;
 }
+
+/** A page: a crash in it stays in it, and it holds up only its own sheet while its code arrives. */
+function Page({ children }) {
+  return <ErrorBoundary><Suspense fallback={<RouteLoader />}>{children}</Suspense></ErrorBoundary>;
+}
+
+/**
+ * Every page of the portal, for one address. The desk draws this once for
+ * each open sheet, each with that sheet's own address (components/desk), so
+ * a page folded to its spine keeps what was on it.
+ */
+const AdminPages = memo(function AdminPages({ location }) {
+  return (
+    <Routes location={location}>
+        <Route path="/" element={<Page><Dashboard /></Page>} />
+        <Route path="/control-plane" element={<Page><ControlPlane /></Page>} />
+        <Route path="/control-plane/executive" element={<Page><ExecutiveControlPlane /></Page>} />
+        <Route path="/control-plane/workforce" element={<Page><Workforce /></Page>} />
+        <Route path="/profits" element={<Page><Profits /></Page>} />
+        <Route path="/pools" element={<Page><Pools /></Page>} />
+        <Route path="/fee-engine" element={<Page><FeeEngine /></Page>} />
+        <Route path="/money-settings" element={<Page><MoneySettings /></Page>} />
+        <Route path="/fee-lab" element={<Page><FeeLab /></Page>} />
+        <Route path="/fee-profiles" element={<Page><FeeProfiles /></Page>} />
+        <Route path="/smart-escrow" element={<Page><SmartEscrowPolicy /></Page>} />
+        <Route path="/war-room" element={<Page><WarRoom /></Page>} />
+        <Route path="/escrow-disputes" element={<Page><EscrowDisputes /></Page>} />
+        <Route path="/susu" element={<Page><SusuGroups /></Page>} />
+        <Route path="/susu-incidents" element={<Page><SusuIncidents /></Page>} />
+        <Route path="/residency-queue" element={<Page><ResidencyQueue /></Page>} />
+        <Route path="/business-kyb" element={<Page><BusinessKYB /></Page>} />
+        <Route path="/storefronts" element={<Page><Storefronts /></Page>} />
+        <Route path="/businesses" element={<Page><Businesses /></Page>} />
+        <Route path="/businesses/:bizId" element={<Page><BusinessDetail /></Page>} />
+        <Route path="/notifications" element={<Page><Notifications /></Page>} />
+        <Route path="/users" element={<Page><Users /></Page>} />
+        <Route path="/withdrawals" element={<Page><Withdrawals /></Page>} />
+        <Route path="/audit-log" element={<Page><AuditLog /></Page>} />
+        <Route path="/config" element={<Page><Config /></Page>} />
+        <Route path="/ai-ops" element={<Page><AiOps /></Page>} />
+        <Route path="/qr-forge" element={<Page><QrForge /></Page>} />
+        <Route path="/appearance" element={<Page><Appearance /></Page>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+});
+
+export const renderAdminPage = (location) => <AdminPages location={location} />;
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isAuthenticated } = useAuth();
@@ -48,25 +98,13 @@ const AuthenticatedApp = () => {
   if (isLoadingAuth) return <div className="fixed inset-0 flex items-center justify-center bg-bg"><div className="text-center"><div className="h-8 w-8 rounded-md bg-surface-sunken animate-pulse mx-auto" /><p className="text-sm text-ink-3 mt-4">Verifying credentials</p></div></div>;
   if (!isAuthenticated) return <Routes><Route path="/login" element={<Login />} /><Route path="*" element={<Navigate to="/login" replace />} /></Routes>;
 
-  const Page = ({ children }) => <ErrorBoundary><Suspense fallback={<RouteLoader />}>{children}</Suspense></ErrorBoundary>;
-  return <Routes><Route element={<ForgeLayout />}>
-    <Route path="/" element={<Page><Dashboard /></Page>} />
-    <Route path="/control-plane" element={<Page><ControlPlane /></Page>} />
-    <Route path="/control-plane/executive" element={<Page><ExecutiveControlPlane /></Page>} />
-    <Route path="/control-plane/workforce" element={<Page><Workforce /></Page>} />
-    <Route path="/profits" element={<Page><Profits /></Page>} /><Route path="/pools" element={<Page><Pools /></Page>} />
-    <Route path="/fee-engine" element={<Page><FeeEngine /></Page>} /><Route path="/money-settings" element={<Page><MoneySettings /></Page>} /><Route path="/fee-lab" element={<Page><FeeLab /></Page>} />
-          <Route path="/fee-profiles" element={<Page><FeeProfiles /></Page>} />
-    <Route path="/smart-escrow" element={<Page><SmartEscrowPolicy /></Page>} /><Route path="/war-room" element={<Page><WarRoom /></Page>} />
-    <Route path="/escrow-disputes" element={<Page><EscrowDisputes /></Page>} /><Route path="/susu" element={<Page><SusuGroups /></Page>} />
-    <Route path="/susu-incidents" element={<Page><SusuIncidents /></Page>} /><Route path="/residency-queue" element={<Page><ResidencyQueue /></Page>} />
-    <Route path="/business-kyb" element={<Page><BusinessKYB /></Page>} /><Route path="/storefronts" element={<Page><Storefronts /></Page>} />
-    <Route path="/businesses" element={<Page><Businesses /></Page>} /><Route path="/businesses/:bizId" element={<Page><BusinessDetail /></Page>} />
-    <Route path="/notifications" element={<Page><Notifications /></Page>} /><Route path="/users" element={<Page><Users /></Page>} />
-    <Route path="/withdrawals" element={<Page><Withdrawals /></Page>} /><Route path="/audit-log" element={<Page><AuditLog /></Page>} />
-    <Route path="/config" element={<Page><Config /></Page>} /><Route path="/ai-ops" element={<Page><AiOps /></Page>} /><Route path="/qr-forge" element={<Page><QrForge /></Page>} />
-  </Route><Route path="/login" element={<Navigate to="/" replace />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes>;
+  return <ForgeLayout renderPage={renderAdminPage} />;
 };
 
-function App() { return <AuthProvider><QueryClientProvider client={queryClientInstance}><Router><AuthenticatedApp /></Router><Toaster position="top-center" theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'} toastOptions={{ className: 'sentry-toast', style: { background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)', color: 'var(--f-text)', backdropFilter: 'blur(12px)', boxShadow: '0 4px 20px rgba(17,17,17,0.08)' } }} /></QueryClientProvider></AuthProvider> }
+function Toasts() {
+  const { theme } = useTheme();
+  return <Toaster position="top-center" theme={theme === 'dark' ? 'dark' : 'light'} toastOptions={{ className: 'sentry-toast', style: { background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)', color: 'var(--f-text)', backdropFilter: 'blur(12px)', boxShadow: '0 4px 20px rgba(17,17,17,0.08)' } }} />;
+}
+
+function App() { return <AuthProvider><QueryClientProvider client={queryClientInstance}><ThemeProvider><Router><AuthenticatedApp /></Router><Toasts /></ThemeProvider></QueryClientProvider></AuthProvider> }
 export default App

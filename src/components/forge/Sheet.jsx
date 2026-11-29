@@ -1,6 +1,7 @@
 // src/components/forge/Sheet.jsx
 // Forge Sheet — side drawer built on Radix Dialog
 import * as RadixDialog from '@radix-ui/react-dialog';
+import { usePaneActive } from '@/lib/paneActive';
 import { X } from 'lucide-react';
 
 const sideClasses = {
@@ -11,8 +12,11 @@ const sideClasses = {
 };
 
 export function Sheet({ open, onOpenChange, children }) {
+  // It is drawn over the whole window, so it steps aside while its page is
+  // folded on the desk and is there again when the page is opened.
+  const inUse = usePaneActive();
   return (
-    <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
+    <RadixDialog.Root open={!!open && inUse} onOpenChange={onOpenChange}>
       {children}
     </RadixDialog.Root>
   );

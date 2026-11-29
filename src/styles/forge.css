@@ -1,62 +1,46 @@
 /* ============================================================================
    FORGE — the only place in this repository where a colour may be defined.
    ============================================================================ */
+@import './tokens.css';
+@import './desk.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 
 :root {
-  /* ---------- neutral ink scale (the whole product) --------------------- */
-  --f-ink-000:#ffffff; --f-ink-025:#fbfbfa; --f-ink-050:#f6f6f5;
-  --f-ink-100:#eeeeec; --f-ink-150:#e4e4e1; --f-ink-200:#d8d8d4;
-  --f-ink-300:#bcbcb6; --f-ink-400:#93938c; --f-ink-500:#6f6f68;
-  --f-ink-600:#514f4a; --f-ink-700:#383632; --f-ink-800:#262521;
-  --f-ink-900:#17161a; --f-ink-950:#0d0c0b;
+  /* Forge's names, as aliases of the tokens in tokens.css. Nothing here is a
+     colour of its own any more: the look (src/lib/look) draws every one. */
+  --f-ink-000: var(--p-ink-00); --f-ink-025: var(--p-ink-02); --f-ink-050: var(--p-ink-05);
+  --f-ink-100: var(--p-ink-10); --f-ink-150: var(--p-ink-15); --f-ink-200: var(--p-ink-20);
+  --f-ink-300: var(--p-ink-30); --f-ink-400: var(--p-ink-40); --f-ink-500: var(--p-ink-50);
+  --f-ink-600: var(--p-ink-60); --f-ink-700: var(--p-ink-70); --f-ink-800: var(--p-ink-80);
+  --f-ink-900: var(--p-ink-94); --f-ink-950: var(--p-ink-97);
 
-  /* ---------- semantic surfaces ----------------------------------------- */
-  --f-bg:            var(--f-ink-050);
-  --f-surface:       var(--f-ink-000);
-  --f-surface-sunken:var(--f-ink-100);
-  --f-surface-raised:var(--f-ink-000);
-  --f-rail:          #17161a;   /* the icon rail is black in both themes */
+  --f-bg:             var(--bg);
+  --f-surface:        var(--surface);
+  --f-surface-sunken: var(--surface-sunk);
+  --f-surface-raised: var(--surface-raise);
+  --f-rail:           var(--chrome);
 
-  /* ---------- text ------------------------------------------------------- */
-  --f-text:   #17161a;
-  --f-text-2: #55534f;
-  --f-text-3: #8b8983;
-  --f-text-inv:#fbfbfa;
+  --f-text: var(--text); --f-text-2: var(--text-2); --f-text-3: var(--text-3); --f-text-inv: var(--text-inv);
+  --f-line: var(--line); --f-line-strong: var(--line-firm); --f-line-contrast: var(--line-hard);
 
-  /* ---------- lines ------------------------------------------------------ */
-  --f-line:         #e2e1dd;
-  --f-line-strong:  #cfcec8;
-  --f-line-contrast:#17161a;
+  --f-accent: var(--accent); --f-accent-text: var(--accent-text);
 
-  /* ---------- the single accent ------------------------------------------ */
-  --f-accent:      #17161a;
-  --f-accent-text: #ffffff;
+  /* status: data only, and never the look's colour */
+  --f-ok: var(--go);     --f-ok-bg: var(--go-bg);
+  --f-warn: var(--hold); --f-warn-bg: var(--hold-bg);
+  --f-bad: var(--stop);  --f-bad-bg: var(--stop-bg);
+  --f-info: var(--cool); --f-info-bg: var(--cool-bg);
 
-  /* ---------- semantic status (data only, never chrome) ------------------ */
-  --f-ok:#1f7a4d;   --f-ok-bg:#e8f3ec;
-  --f-warn:#8a5a06; --f-warn-bg:#fbf1de;
-  --f-bad:#a52826;  --f-bad-bg:#fbeceb;
-  --f-info:#1f4f8f; --f-info-bg:#e8eff8;
+  --f-tint-color: var(--accent-ink);
 
-  /* ---------- vertical tint (hue only, 3 uses — see Part 2.3) ------------ */
-  --f-tint: 0; --f-tint-sat: 0%;
-  --f-tint-color: hsl(var(--f-tint) var(--f-tint-sat) 42%);
-
-  /* ---------- depth: hard edge + short ambient. NEVER blur. -------------- */
-  --f-d-flush: inset 0 0 0 1px var(--f-line);
-  --f-d-1: 0 1px 0 0 var(--f-line-strong), 0 1px 2px -1px rgb(23 22 26 / .10);
-  --f-d-2: 0 1px 0 0 var(--f-line-strong), 0 2px 4px -2px rgb(23 22 26 / .12),
-           0 8px 16px -8px rgb(23 22 26 / .10);
-  --f-d-3: 0 2px 0 0 var(--f-line-strong), 0 8px 12px -6px rgb(23 22 26 / .14),
-           0 24px 40px -20px rgb(23 22 26 / .18);
-  --f-bevel: inset 0 1px 0 0 rgb(255 255 255 / .70);
+  --f-d-flush: var(--d0); --f-d-1: var(--d1); --f-d-2: var(--d2); --f-d-3: var(--d3);
+  --f-bevel: var(--bevel);
 
   /* ---------- geometry ---------------------------------------------------- */
-  --f-r-1:4px; --f-r-2:6px; --f-r-3:8px; --f-r-4:12px; --f-r-pill:999px;
+  --f-r-1: var(--r1); --f-r-2: var(--r2); --f-r-3: var(--r3); --f-r-4: var(--r4); --f-r-pill: 999px;
   --f-u:4px;
   --f-row:32px; --f-row-sm:26px; --f-row-lg:38px;
   --f-rail-w:52px; --f-panel-w:212px; --f-topbar-h:48px;
@@ -74,40 +58,8 @@
   --f-t-panel:180ms; --f-t-page:200ms;
 }
 
-.dark {
-  --f-bg:#0b0b0d;
-  --f-surface:#141416;
-  --f-surface-sunken:#0f0f11;
-  --f-surface-raised:#1a1a1d;
-  --f-rail:#000000;
-
-  --f-text:#f2f2ef; --f-text-2:#a5a49f; --f-text-3:#6e6d68; --f-text-inv:#0b0b0d;
-  --f-line:#26262a; --f-line-strong:#34343a; --f-line-contrast:#f2f2ef;
-
-  --f-accent:#f2f2ef; --f-accent-text:#0b0b0d;
-
-  --f-ok:#4ade9b;   --f-ok-bg:#0f2419;
-  --f-warn:#e8b45c; --f-warn-bg:#2a2010;
-  --f-bad:#f08a86;  --f-bad-bg:#2c1413;
-  --f-info:#7fb0f5; --f-info-bg:#111f33;
-
-  --f-tint-color: hsl(var(--f-tint) var(--f-tint-sat) 62%);
-
-  --f-bevel: inset 0 1px 0 0 rgb(255 255 255 / .10);
-  --f-d-1: 0 1px 0 0 #000, 0 1px 2px -1px rgb(0 0 0 / .80);
-  --f-d-2: 0 1px 0 0 #000, 0 2px 4px -2px rgb(0 0 0 / .80),
-           0 8px 16px -8px rgb(0 0 0 / .70);
-  --f-d-3: 0 2px 0 0 #000, 0 8px 12px -6px rgb(0 0 0 / .80),
-           0 24px 40px -20px rgb(0 0 0 / .90);
-}
-
-/* vertical tints — hue only */
-[data-vertical="hotel"]      { --f-tint:214; --f-tint-sat:64%; }
-[data-vertical="restaurant"] { --f-tint:24;  --f-tint-sat:72%; }
-[data-vertical="transit"]    { --f-tint:152; --f-tint-sat:58%; }
-[data-vertical="retail"]     { --f-tint:280; --f-tint-sat:48%; }
-[data-vertical="services"]   { --f-tint:190; --f-tint-sat:52%; }
-[data-vertical="general"]    { --f-tint:0;   --f-tint-sat:0%;  }
+/* The look's colour as text (a link, a figure) is the readable one. */
+.text-primary, .hover\:text-primary:hover { color: var(--accent-ink); }
 
 /* ---------- base ---------------------------------------------------------- */
 html { color-scheme: light dark; }

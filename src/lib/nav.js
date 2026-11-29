@@ -4,7 +4,7 @@
 import {
   LayoutDashboard, Swords, Lock, FileCheck, Users, Home, Bell,
   TrendingUp, Wallet, Database, Sliders, Zap, PiggyBank, Siren,
-  Building2, Store, Bot, QrCode, FileText, Settings, ShieldCheck, FlaskConical } from 'lucide-react';
+  Building2, Store, Bot, QrCode, FileText, Settings, ShieldCheck, FlaskConical, Palette } from 'lucide-react';
 
 export const DOMAINS = [
   { id:'ops', label:'Operations', icon:LayoutDashboard, verticals:null, groups:[{ label:'Operations', items:[
@@ -23,7 +23,7 @@ export const DOMAINS = [
     { to:'/businesses', label:'Businesses', icon:Building2 }, { to:'/storefronts', label:'Storefronts', icon:Store },
   ]}] },
   { id:'system', label:'System', icon:Settings, verticals:null, groups:[{ label:'System', items:[
-    { to:'/ai-ops', label:'AI Operations', icon:Bot }, { to:'/qr-forge', label:'QR Forge', icon:QrCode }, { to:'/audit-log', label:'Audit Log', icon:FileText }, { to:'/config', label:'System Config', icon:Settings },
+    { to:'/ai-ops', label:'AI Operations', icon:Bot }, { to:'/qr-forge', label:'QR Forge', icon:QrCode }, { to:'/audit-log', label:'Audit Log', icon:FileText }, { to:'/config', label:'System Config', icon:Settings }, { to:'/appearance', label:'Appearance', icon:Palette },
   ]}] },
   { id:'workforce', label:'Workforce', icon:Users, verticals:null, groups:[{ label:'Workforce', items:[
     { to:'/control-plane/workforce', label:'Staff & Access', icon:Users },
