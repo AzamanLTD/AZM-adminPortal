@@ -1,4 +1,5 @@
 import { connectAdminSocket, updateAdminSocketToken, disconnectAdminSocket } from './adminSocket';
+import { API_BASE_URL as BASE_URL } from './apiBase';
 
 /**
  * Central API layer for the Admin Dashboard.
@@ -9,7 +10,6 @@ import { connectAdminSocket, updateAdminSocketToken, disconnectAdminSocket } fro
  * handshake therefore use the same current access-token generation.
  */
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'https://azm-backend.onrender.com';
 const REQUEST_TIMEOUT_MS = 30_000;
 let accessToken = null;
 let refreshPromise = null;
@@ -212,6 +212,9 @@ export const auth = {
 
 // ── Admin Stats & Health ──────────────────────────────────────────────────────
 export const admin = {
+  // The caller's effective admin role and its permission list, resolved by the
+  // server from the role assignment (never from the token): { role, permissions }.
+  myPermissions: () => request('/api/admin/me/permissions'),
   stats: () => request('/api/admin/stats'),
   systemHealth: () => request('/api/admin/system-health'),
   profitBreakdown: (period = '30d') => request(`/api/admin/profit-breakdown?period=${encodeURIComponent(period)}`),

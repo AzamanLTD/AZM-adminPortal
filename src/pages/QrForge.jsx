@@ -22,9 +22,9 @@ import {
 } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
 import { SectionHead, fmtDate, fmtDateTime, failMessage } from '@/components/system/parts';
+import { API_BASE_URL } from '@/lib/apiBase';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'https://azm-backend.onrender.com';
-const PERMANENT_QR_URL = `${API_BASE}/api/qr/go`;
+const PERMANENT_QR_URL = `${API_BASE_URL}/api/qr/go`;
 const WINDOW_DAYS = 30;
 
 // The printed code's own colours: pixels of the PNG that is downloaded, not
