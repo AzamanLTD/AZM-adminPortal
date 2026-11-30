@@ -1,115 +1,154 @@
+// The reconciliation exceptions that automation refused to settle by guessing,
+// for a person to claim, investigate and resolve. Only Control Plane shows it.
+// Routes: routes/adminReconciliationRoutes.js under /api/admin/control-plane
+// (list: staff.view; claim, release, resolve: staff.manage AND a staff profile
+// of your own, or the server answers 403 "Staff profile is required.").
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, LockKeyhole, RefreshCw, UnlockKeyhole } from 'lucide-react';
+import { CheckCircle2, LockKeyhole, UnlockKeyhole, Scale } from 'lucide-react';
+import { toast } from 'sonner';
 import { controlPlaneApi } from '@/lib/controlPlaneApi';
+import { useAuth } from '@/lib/AuthContext';
+import { readExceptionsPage, readStaffList, claimActive } from '@/lib/readers/system';
+import {
+  Button, Tag, Segmented, Field, Textarea, TableSkeleton,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/forge';
+import { Empty, Failed } from '@/components/kit';
+import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
 
-function formatDate(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
-}
-
-function claimFrom(item) {
-  return item?.details?.claim || null;
-}
+const PAGE = 25;
+const FILTERS = [{ value: 'OPEN', label: 'Open' }, { value: 'RESOLVED', label: 'Resolved' }, { value: 'ALL', label: 'All' }];
 
 export default function ReconciliationQueue() {
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  const me = Number(/** @type {any} */ (user)?.id);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('OPEN');
-  const [resolvingId, setResolvingId] = useState(null);
-  const [reason, setReason] = useState('');
-  const [busyId, setBusyId] = useState(null);
-  const qc = useQueryClient();
+  const [resolving, setResolving] = useState(/** @type {{ id: string, reason: string|null } | null} */ (null));
+  const [note, setNote] = useState('');
+
   const query = useQuery({
     queryKey: ['control-plane', 'reconciliation', status, page],
-    queryFn: () => controlPlaneApi.reconciliation.list(page, 25, status),
+    queryFn: async () => {
+      const r = readExceptionsPage(await controlPlaneApi.reconciliation.list(page, PAGE, status));
+      if (!r) throw new Error('The server sent exceptions this page could not read.');
+      return r;
+    },
     refetchInterval: 15_000,
   });
+  // Your own staff profile decides whether you can claim or resolve.
+  const staff = useQuery({
+    queryKey: ['control-plane', 'staff'],
+    queryFn: async () => {
+      const r = readStaffList(await controlPlaneApi.staff.list());
+      if (!r) throw new Error('The server sent a staff list this page could not read.');
+      return r;
+    },
+  });
+  const noProfile = staff.data ? !staff.data.some((s) => s.userId === me) : false;
+
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['control-plane', 'reconciliation'] });
     qc.invalidateQueries({ queryKey: ['control-plane', 'activity'] });
   };
-  const claimMutation = useMutation({
-    mutationFn: (id) => controlPlaneApi.reconciliation.claim(id),
-    onMutate: (id) => setBusyId(id),
-    onSettled: () => setBusyId(null),
-    onSuccess: refresh,
+  const fail = (/** @type {Error} */ e) => toast.error(e.message || 'The server did not make the change.');
+  const claim = useMutation({ mutationFn: (/** @type {string} */ id) => controlPlaneApi.reconciliation.claim(id), onSuccess: () => { toast.success('Claimed for 15 minutes.'); refresh(); }, onError: fail });
+  const release = useMutation({ mutationFn: (/** @type {string} */ id) => controlPlaneApi.reconciliation.release(id), onSuccess: () => { toast.success('Released.'); refresh(); }, onError: fail });
+  const resolve = useMutation({
+    mutationFn: (/** @type {{ id: string, reason: string }} */ v) => controlPlaneApi.reconciliation.resolve(v.id, v.reason),
+    onSuccess: () => { toast.success('Resolved.'); setResolving(null); setNote(''); refresh(); },
+    onError: fail,
   });
-  const releaseMutation = useMutation({
-    mutationFn: (id) => controlPlaneApi.reconciliation.release(id),
-    onMutate: (id) => setBusyId(id),
-    onSettled: () => setBusyId(null),
-    onSuccess: refresh,
-  });
-  const resolveMutation = useMutation({
-    mutationFn: /** @param {{ id: string | number, resolutionReason: string }} data */ ({ id, resolutionReason }) => controlPlaneApi.reconciliation.resolve(id, resolutionReason),
-    onSuccess: () => {
-      setResolvingId(null);
-      setReason('');
-      refresh();
-    },
-  });
+  const busy = (/** @type {string} */ id) => (claim.isPending && claim.variables === id) || (release.isPending && release.variables === id);
 
-  const exceptions = query.data?.exceptions || [];
-  const hasMore = Boolean(query.data?.pagination?.hasMore);
-  const openCount = exceptions.filter((item) => item.status === 'OPEN').length;
+  const data = query.data;
+  const now = Date.now();
+  const noteOk = note.trim().length >= 3 && note.trim().length <= 500;
 
   return (
-    <section className="rounded-xl p-4" style={{ background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)' }}>
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg flex items-center justify-center" style={{ background: 'var(--f-bad-bg)', color: 'var(--f-bad)' }}><AlertTriangle className="h-4 w-4" /></div>
-          <div>
-            <p className="az-section-label">Financial reconciliation</p>
-            <p className="text-xs mt-1" style={{ color: 'var(--f-text-3)' }}>Exceptions that automation refused to resolve by guessing.</p>
-          </div>
+    <section className="i-section">
+      <SectionHead title="Reconciliation exceptions"
+        lede="Money records that automation would not settle by guessing. Claim one while you look into it (the claim lasts 15 minutes), then resolve it with the reason."
+        actions={<Segmented ariaLabel="Exception status" options={FILTERS} value={status} onChange={(v) => { setStatus(v); setPage(1); }} />} />
+
+      {noProfile && (
+        <div className="i-failed i-failed--inline" role="status">
+          <Scale size={15} style={{ flex: 'none' }} />
+          <span>Claiming and resolving need a staff profile of your own, and you have none. Ask for one on Staff &amp; Access.</span>
         </div>
-        <div className="flex items-center gap-2">
-          <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }} className="rounded-md px-2 py-1.5 text-xs" style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text)', border: '1px solid var(--f-line)' }}>
-            <option value="OPEN">Open</option>
-            <option value="RESOLVED">Resolved</option>
-            <option value="ALL">All</option>
-          </select>
-          <button onClick={() => query.refetch()} className="f-icon-btn" title="Refresh reconciliation queue"><RefreshCw className={`h-4 w-4 ${query.isFetching ? 'animate-spin' : ''}`} /></button>
+      )}
+
+      {query.isLoading ? <TableSkeleton rows={4} cols={5} /> : query.isError ? (
+        <Failed title="The exceptions could not be loaded." body={failMessage(query.error, '')} onRetry={() => query.refetch()} />
+      ) : data && data.exceptions.length === 0 ? (
+        <Empty icon={CheckCircle2} title={status === 'OPEN' ? 'No open exceptions' : status === 'RESOLVED' ? 'Nothing resolved yet' : 'No exceptions'}
+          body={page > 1 ? 'There is nothing on this page.' : undefined} />
+      ) : data && (
+        <div className="overflow-x-auto">
+          <table className="f-tab i-table">
+            <thead><tr><th>Issue</th><th>Record</th><th>Reference</th><th>Last seen</th><th aria-label="Actions" /></tr></thead>
+            <tbody>
+              {data.exceptions.map((x) => {
+                const held = claimActive(x, now);
+                const mine = held && x.claim?.actorUserId === me;
+                const theirs = held && !mine;
+                return (
+                  <tr key={x.id}>
+                    <td>
+                      <span className="block font-medium" style={{ color: 'var(--text)' }}>{words(x.reason)}</span>
+                      <Tag tone={x.status === 'OPEN' ? 'warn' : 'ok'}>{words(x.status)}</Tag>
+                    </td>
+                    <td className="font-mono text-xs">{x.entityType}:{x.entityId}</td>
+                    <td className="font-mono text-xs">{x.reference || '—'}</td>
+                    <td className="whitespace-nowrap text-xs">{fmtDateTime(x.lastSeenAt)}</td>
+                    <td className="whitespace-nowrap text-right">
+                      {x.status === 'RESOLVED' ? (
+                        <span className="text-xs" style={{ color: 'var(--text-3)' }}>by {x.resolvedBy || 'an admin'} · {fmtDateTime(x.resolvedAt)}</span>
+                      ) : theirs ? (
+                        <span className="text-xs" style={{ color: 'var(--text-3)' }}>Claimed by someone else until {fmtDateTime(x.claim?.expiresAt)}</span>
+                      ) : !noProfile && (
+                        <span className="inline-flex flex-wrap justify-end gap-2">
+                          {mine
+                            ? <Button size="sm" icon={UnlockKeyhole} loading={busy(x.id)} onClick={() => release.mutate(x.id)}>Release</Button>
+                            : <Button size="sm" icon={LockKeyhole} loading={busy(x.id)} onClick={() => claim.mutate(x.id)}>Claim</Button>}
+                          <Button size="sm" variant="primary" onClick={() => setResolving({ id: x.id, reason: x.reason })}>Resolve</Button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      </div>
+      )}
 
-      {query.isError && <div className="rounded-lg px-3 py-2 text-sm mb-3" style={{ background: 'var(--f-bad-bg)', color: 'var(--f-bad)' }}>Unable to load the reconciliation queue. Your account may not have staff.view permission.</div>}
-      {!query.isError && !exceptions.length && <div className="py-8 text-center text-sm" style={{ color: 'var(--f-text-3)' }}>{status === 'OPEN' ? 'No open reconciliation exceptions.' : 'No exceptions found.'}</div>}
+      {data && (page > 1 || data.hasMore) && (
+        <div className="flex items-center justify-end gap-2">
+          <Button size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <span className="font-mono text-xs" style={{ color: 'var(--text-3)' }}>Page {page}</span>
+          <Button size="sm" disabled={!data.hasMore} onClick={() => setPage((p) => p + 1)}>Next</Button>
+        </div>
+      )}
 
-      {!!exceptions.length && <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead><tr className="text-left" style={{ color: 'var(--f-text-3)', borderBottom: '1px solid var(--f-line)' }}>
-            <th className="py-2 pr-3 font-medium">Issue</th><th className="py-2 pr-3 font-medium">Entity</th><th className="py-2 pr-3 font-medium">Reference</th><th className="py-2 pr-3 font-medium">Last seen</th><th className="py-2 font-medium">Action</th>
-          </tr></thead>
-          <tbody>{exceptions.map((item) => {
-            const claim = claimFrom(item);
-            const claimActive = Boolean(claim?.expiresAt && new Date(claim.expiresAt).getTime() > Date.now());
-            const claimLabel = claimActive ? `Claimed • expires ${formatDate(claim.expiresAt)}` : null;
-            return <tr key={item.id} style={{ borderBottom: '1px solid var(--f-line)' }}>
-              <td className="py-3 pr-3"><div className="font-medium" style={{ color: 'var(--f-text)' }}>{item.reason}</div><div className="text-xs mt-1" style={{ color: 'var(--f-text-3)' }}>{item.status}</div></td>
-              <td className="py-3 pr-3 font-mono text-xs" style={{ color: 'var(--f-text-2)' }}>{item.entityType}:{item.entityId}</td>
-              <td className="py-3 pr-3 font-mono text-xs" style={{ color: 'var(--f-text-3)' }}>{item.reference || '—'}</td>
-              <td className="py-3 pr-3 whitespace-nowrap text-xs" style={{ color: 'var(--f-text-3)' }}>{formatDate(item.lastSeenAt)}</td>
-              <td className="py-3">
-                {item.status === 'OPEN' && resolvingId !== item.id && <div className="flex flex-wrap items-center gap-2">
-                  {!claimActive && <button disabled={busyId === item.id} onClick={() => claimMutation.mutate(item.id)} className="az-btn-secondary text-xs inline-flex items-center gap-1"><LockKeyhole className="h-3.5 w-3.5" /> {busyId === item.id ? 'Working…' : 'Claim'}</button>}
-                  {claimActive && <span className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-md" style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text-2)' }}><LockKeyhole className="h-3.5 w-3.5" /> {claimLabel}</span>}
-                  {claimActive && <button disabled={busyId === item.id} onClick={() => releaseMutation.mutate(item.id)} className="az-btn-secondary text-xs inline-flex items-center gap-1"><UnlockKeyhole className="h-3.5 w-3.5" /> Release</button>}
-                  <button onClick={() => setResolvingId(item.id)} className="az-btn-primary text-xs">Resolve</button>
-                </div>}
-                {item.status === 'RESOLVED' && <span className="inline-flex items-center gap-1 text-xs" style={{ color: 'var(--f-good)' }}><CheckCircle2 className="h-3.5 w-3.5" /> {item.resolvedByUsername || item.resolvedByEmail || 'Resolved'}</span>}
-                {resolvingId === item.id && <div className="flex items-center gap-2 min-w-[280px]"><input autoFocus value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Resolution reason" maxLength={500} className="rounded-md px-2 py-1.5 text-xs flex-1" style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text)', border: '1px solid var(--f-line)' }} /><button disabled={reason.trim().length < 3 || resolveMutation.isPending} onClick={() => resolveMutation.mutate({ id: item.id, resolutionReason: reason.trim() })} className="az-btn-primary text-xs disabled:opacity-40">{resolveMutation.isPending ? 'Saving…' : 'Confirm'}</button><button disabled={resolveMutation.isPending} onClick={() => { setResolvingId(null); setReason(''); }} className="az-btn-secondary text-xs">Cancel</button></div>}
-              </td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>}
-
-      <div className="flex items-center justify-between mt-4">
-        <span className="text-xs" style={{ color: 'var(--f-text-3)' }}>{status === 'OPEN' ? `${openCount} shown open` : `${exceptions.length} shown`}</span>
-        <div className="flex items-center gap-2"><button disabled={page <= 1} onClick={() => setPage((value) => value - 1)} className="az-btn-secondary disabled:opacity-40">Previous</button><span className="text-xs font-mono" style={{ color: 'var(--f-text-3)' }}>Page {page}</span><button disabled={!hasMore} onClick={() => setPage((value) => value + 1)} className="az-btn-secondary disabled:opacity-40">Next</button></div>
-      </div>
+      <Dialog open={!!resolving} onOpenChange={(o) => { if (!o) { setResolving(null); setNote(''); } }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Resolve {resolving?.reason ? words(resolving.reason).toLowerCase() : 'this exception'}</DialogTitle>
+            <DialogDescription>Say what you found and what was done. It is kept with the exception and in the staff activity trail.</DialogDescription>
+          </DialogHeader>
+          <Field label="Resolution" hint={`${note.trim().length}/500, at least 3`} required>
+            {({ id }) => <Textarea id={id} rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}
+          </Field>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => { setResolving(null); setNote(''); }}>Cancel</Button>
+            <Button variant="primary" loading={resolve.isPending} disabled={!noteOk}
+              onClick={() => resolving && resolve.mutate({ id: resolving.id, reason: note.trim() })}>Resolve</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

@@ -1,26 +1,8 @@
-const BASE_URL = import.meta.env.VITE_API_URL || 'https://azm-backend.onrender.com';
-
-async function request(path, options = {}) {
-  const token = localStorage.getItem('admin_token');
-  const res = await fetch(`${BASE_URL}${path}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-    ...options,
-  });
-  if (res.status === 401) {
-    localStorage.removeItem('admin_token');
-    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) window.location.assign('/login');
-    throw new Error('Session expired. Please log in again.');
-  }
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(err.message || 'Request failed');
-  }
-  return res.json();
-}
+// Every control-plane request goes through the portal's one authenticated
+// request (src/lib/api.js): the access token lives in memory there. The old
+// local copy read localStorage 'admin_token', which nothing sets, so every
+// request went out unauthenticated and its 401 sent the admin to /login.
+import { apiRequest as request } from './api';
 
 export const controlPlaneApi = {
   staff: {
@@ -54,4 +36,5 @@ export const controlPlaneApi = {
 };
 
 export function getControlPlaneSummary() { return request('/api/admin/control-plane/summary'); }
+export function getExecutiveControlPlaneSummary() { return request('/api/admin/control-plane/executive-summary'); }
 export function getControlPlaneActivity(page = 1, limit = 50) { return controlPlaneApi.activity(page, limit); }

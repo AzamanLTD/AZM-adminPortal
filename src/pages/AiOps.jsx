@@ -1,179 +1,142 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import api from '@/lib/api';
-import { Button } from '@/components/forge';
-import { Input } from '@/components/forge';
-import { useState } from 'react';
-import {
-  Bot, TrendingUp, Gift, Brain, Scale, Handshake, ListOrdered,
-  Activity, Zap, RefreshCw, CheckCircle2, Loader2
-} from 'lucide-react';
+import { useQuery, useMutation } from '@tanstack/react-query';
+import { Bot, Brain, Gift, Wallet, Receipt, Gauge, Zap, RefreshCw, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
-import ErrorState from '@/components/ErrorState';
+import api from '@/lib/api';
+import { readCfoInsights, readDiscountCandidates, readCfoAnalysis, money } from '@/lib/readers/system';
+import { Button, Tag, Skel, Card } from '@/components/forge';
+import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
+import { SectionHead, failMessage, words } from '@/components/system/parts';
 
-const CAPABILITY_ICONS = {
-  'chart-line': Activity,
-  'scale-balanced': Scale,
-  'handshake': Handshake,
-  'list-ol': ListOrdered,
-};
+const SEVERITY_TONE = { INFO: 'ok', WARNING: 'warn', CRITICAL: 'bad' };
 
 export default function AiOps() {
-  const qc = useQueryClient();
-
-  const { data: insights, isLoading: loadingInsights, isError: insightsError, refetch: refetchInsights } = useQuery({
-    queryKey: ['ai', 'insights'],
-    queryFn: () => api.aiOps.cfoInsights(),
-  });
-  const { data: candidates = [], isLoading: loadingCandidates, isError: candidatesError, refetch: refetchCandidates } = useQuery({
-    queryKey: ['ai', 'discounts'],
-    queryFn: () => api.aiOps.discountCandidates(),
-  });
-
-  // CFO analysis trigger
-  const cfoMut = useMutation({
-    mutationFn: () => fetch(`${import.meta.env.VITE_API_URL || 'https://azm-backend.onrender.com'}/api/ai/cfo/analyze`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('admin_token')}`,
-      },
-    }).then(r => r.json()),
-    onSuccess: (data) => {
-      toast.success('CFO analysis completed');
-      qc.invalidateQueries({ queryKey: ['ai', 'insights'] });
+  // POST /api/admin/ai/cfo/analyze: runs the CFO worker once.
+  const run = useMutation({
+    mutationFn: async () => {
+      const r = readCfoAnalysis(await api.aiOps.runCfoAnalysis());
+      if (!r) throw new Error('The server answered in a shape this page could not read.');
+      return r;
     },
-    onError: () => toast.error('CFO analysis failed'),
+    onSuccess: (r) => {
+      if (r.analysis) toast.success('The CFO analysis finished.');
+      else toast.error('The analysis ran but produced no report.');
+    },
+    onError: (e) => toast.error(e.message || 'The CFO analysis could not run.'),
   });
 
-  const approve = useMutation({
-    mutationFn: /** @param {{ userId: string | number, amount: number, duration: number }} data */ ({ userId, amount, duration }) => api.aiOps.approveDiscount(userId, amount, duration),
-    onSuccess: () => toast.success('Discount credit approved'),
+  // GET /api/admin/ai/cfo-insights (a bare { summary, recommendations }).
+  const insights = useQuery({
+    queryKey: ['ai', 'cfo-insights-read'],
+    queryFn: async () => {
+      const r = readCfoInsights(await api.aiOps.cfoInsights());
+      if (!r) throw new Error('The server sent insights this page could not read.');
+      return r;
+    },
+    retry: false,
   });
 
-  const [discountAmounts, setDiscountAmounts] = useState({});
+  // GET /api/admin/ai/discount-candidates (a bare array).
+  const candidates = useQuery({
+    queryKey: ['ai', 'discount-candidates-read'],
+    queryFn: async () => {
+      const r = readDiscountCandidates(await api.aiOps.discountCandidates());
+      if (!r) throw new Error('The server sent candidates this page could not read.');
+      return r;
+    },
+  });
+
+  const a = run.data?.analysis;
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--f-text)]">AI Operations</h1>
-          <p className="text-sm text-ink-2 mt-1">AI-powered insights, anomaly detection, and loyalty tools.</p>
-        </div>
-        <Button
-          onClick={() => cfoMut.mutate()}
-          disabled={cfoMut.isPending}
-          className="bg-tint hover:bg-[var(--f-tint-color)] text-[var(--f-text)]"
-        >
-          {cfoMut.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Zap className="w-4 h-4 mr-2" />}
-          Run CFO Analysis
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHead
+        title="AI Operations"
+        lede="Run the operational CFO's analysis of running costs and hot-wallet health, and read what the AI tools have found."
+        actions={<Button variant="primary" icon={Zap} loading={run.isPending} onClick={() => run.mutate()}>Run CFO analysis</Button>}
+      />
 
-      {/* AI Capabilities Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {[
-          { id: 'operational-cfo', name: 'Operational CFO', desc: 'AI-powered financial analysis of expenses and balance health.', icon: Bot, status: 'active' },
-          { id: 'dispute-assistant', name: 'Dispute Assistant', desc: 'AI-assisted dispute resolution with evidence analysis and fairness scoring.', icon: Scale, status: 'active' },
-          { id: 'smart-matchmaking', name: 'Smart Matchmaking', desc: 'AI-sorted ad recommendations based on user preferences and payment methods.', icon: Handshake, status: 'active' },
-          { id: 'smart-queue', name: 'Smart Queue', desc: 'Automated trade queue management when ads reach max concurrent capacity.', icon: ListOrdered, status: 'active' },
-        ].map(cap => {
-          const Icon = cap.icon;
-          return (
-            <div key={cap.id} className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-4 flex items-start gap-3">
-              <div className="w-10 h-10 rounded-lg bg-[var(--f-tint-color)]/15 flex items-center justify-center flex-shrink-0">
-                <Icon className="w-5 h-5 text-[var(--f-tint-color)]" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <p className="text-sm font-semibold text-[var(--f-text)]">{cap.name}</p>
-                  <span className="flex items-center gap-1 text-[10px] text-[var(--f-ok)] bg-[var(--f-ok-bg)] px-1.5 py-0.5 rounded-full">
-                    <CheckCircle2 className="w-2.5 h-2.5" /> Active
-                  </span>
-                </div>
-                <p className="text-xs text-ink-2 mt-1">{cap.desc}</p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* CFO Insights */}
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Brain className="w-4 h-4 text-[var(--f-tint-color)]" />
-            <h2 className="text-sm font-semibold text-ink-2">CFO Insights</h2>
-          </div>
-          <button onClick={() => refetchInsights()} className="text-ink-3 hover:text-[var(--f-text)] transition-colors">
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingInsights ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-        {loadingInsights && <p className="text-ink-3 text-sm">Generating insights…</p>}
-        {insightsError && <ErrorState message="Failed to generate AI insights." onRetry={refetchInsights} compact />}
-        {insights && (
+      <section className="i-section" aria-labelledby="cfo-run">
+        <SectionHead id="cfo-run" title="CFO analysis"
+          lede="The last seven days of operational expenses and the hot wallet, read by the language model. The worker also runs every hour on its own and sends its report as a notification to account #1 only." />
+        {run.isPending ? (
+          <div className="i-stat-row">{[0, 1, 2].map((i) => <StatCard key={i} label="…" loading />)}</div>
+        ) : run.isError ? (
+          <Failed inline title={failMessage(run.error, 'The CFO analysis could not run.')} onRetry={() => run.mutate()} />
+        ) : run.data && !a ? (
+          <Failed inline title="The analysis ran but produced no report. The worker stopped on an error and the server still answered success; its log has the error." onRetry={() => run.mutate()} />
+        ) : a ? (
           <>
-            <p className="text-sm text-ink-2 leading-relaxed">{insights.summary}</p>
-            {insights.recommendations?.length > 0 && (
-              <div className="space-y-2 mt-3">
-                <p className="text-xs font-semibold text-ink-3 uppercase tracking-wide">Recommendations</p>
-                {insights.recommendations.map((r, i) => (
-                  <div key={i} className="flex items-start gap-2 text-xs text-ink-2 bg-[var(--f-surface-sunken)] rounded-lg p-2.5">
-                    <TrendingUp className="w-3.5 h-3.5 text-[var(--f-ok)] mt-0.5 flex-shrink-0" />
-                    {r}
-                  </div>
-                ))}
+            <div className="i-stat-row">
+              <StatCard label="Expenses, last 7 days" icon={Receipt} value={money(a.totalExpenseUsdc, 'USDC')} hint="Operational costs recorded" />
+              <StatCard label="Hot wallet" icon={Wallet} value={money(a.hotWalletBalanceUsdc, 'USDC')}
+                tone={a.isBalanceCritical ? 'stop' : 'go'} hint={a.isBalanceCritical ? 'Below the alert threshold' : 'Above the alert threshold'} />
+              <StatCard label="Severity" icon={Gauge} value={a.severity ? words(a.severity) : '—'}
+                tone={a.severity === 'CRITICAL' ? 'stop' : a.severity === 'WARNING' ? 'hold' : 'neutral'} />
+            </div>
+            <Card className="space-y-3 p-4">
+              <div className="flex items-center gap-2">
+                <Brain className="h-4 w-4" style={{ color: 'var(--accent-ink)' }} />
+                <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>What the model wrote</span>
+                {a.severity && <Tag tone={SEVERITY_TONE[a.severity] || 'neutral'}>{words(a.severity)}</Tag>}
               </div>
-            )}
+              <p className="whitespace-pre-wrap text-sm leading-relaxed" style={{ color: 'var(--text-2)' }}>{a.text || 'The model returned no text.'}</p>
+              {a.expenseByService.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {a.expenseByService.map((e) => <Tag key={e.service} tone="neutral" dot={false}>{e.service}: {money(e.usdc, 'USDC')}</Tag>)}
+                </div>
+              )}
+            </Card>
           </>
+        ) : (
+          <Empty icon={Bot} title="No analysis run from this page yet"
+            body="Run it to see this week's running costs, the hot-wallet balance and the model's reading of them." />
         )}
-      </div>
+      </section>
 
-      {/* Discount Candidates */}
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Gift className="w-4 h-4 text-[var(--f-warn)]" />
-            <h2 className="text-sm font-semibold text-ink-2">Loyalty Discount Candidates</h2>
-          </div>
-          <button onClick={() => refetchCandidates()} className="text-ink-3 hover:text-[var(--f-text)] transition-colors">
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingCandidates ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-        {loadingCandidates && <p className="text-ink-3 text-sm">Loading…</p>}
-        {candidatesError && <ErrorState message="Failed to load discount candidates." onRetry={refetchCandidates} compact />}
-        {candidates.map((c) => (
-          <div key={c.userId} className="flex items-center gap-4 bg-[var(--f-surface-sunken)] rounded-xl p-3">
-            <div className="w-9 h-9 rounded-full bg-[var(--f-warn)]/15 flex items-center justify-center flex-shrink-0">
-              <span className="text-sm font-bold text-[var(--f-warn)]">{(c.userName || '?').charAt(0).toUpperCase()}</span>
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-[var(--f-text)] truncate">{c.userName}</p>
-              <p className="text-xs text-ink-2">{c.tradeCount} trades · {c.reason}</p>
-            </div>
-            <Input
-              type="number"
-              placeholder="$"
-              className="w-20 bg-line border-line-bright text-[var(--f-text)] text-sm h-8"
-              value={discountAmounts[c.userId] || ''}
-              onChange={(e) => setDiscountAmounts((d) => ({ ...d, [c.userId]: e.target.value }))}
-            />
-            <Button
-              size="sm"
-              onClick={() => approve.mutate({ userId: c.userId, amount: parseFloat(discountAmounts[c.userId]), duration: 30 })}
-              disabled={!discountAmounts[c.userId] || approve.isPending}
-              className="bg-amber-600 hover:bg-[var(--f-warn)] text-[var(--f-text)] h-8"
-            >
-              Approve
-            </Button>
-          </div>
-        ))}
-        {!loadingCandidates && !candidatesError && candidates.length === 0 && (
-          <div className="text-center py-6">
-            <Gift className="w-8 h-8 text-ink-3 mx-auto mb-2" />
-            <p className="text-ink-3 text-sm">No discount candidates identified yet.</p>
+      <section className="i-section" aria-labelledby="cfo-insights">
+        <SectionHead id="cfo-insights" title="CFO insights"
+          actions={<Button size="sm" variant="ghost" icon={RefreshCw} aria-label="Load the insights again" onClick={() => insights.refetch()} loading={insights.isFetching} />} />
+        {insights.isLoading ? <Skel h={72} /> : insights.isError ? (
+          <Failed title="CFO insights are not available yet."
+            body={`The server could not produce them: ${failMessage(insights.error, 'no reason given')}`}
+            onRetry={() => insights.refetch()} />
+        ) : insights.data && (
+          <Card className="space-y-3 p-4">
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--text-2)' }}>{insights.data.summary}</p>
+            {insights.data.recommendations.map((r) => (
+              <div key={r} className="flex items-start gap-2 rounded-lg p-2.5 text-xs" style={{ background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>
+                <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent-ink)' }} /> {r}
+              </div>
+            ))}
+          </Card>
+        )}
+      </section>
+
+      <section className="i-section" aria-labelledby="loyalty">
+        <SectionHead id="loyalty" title="Loyalty discount candidates"
+          lede="People the server marks as active traders. Approving a discount is not available yet: the server's approve route records nothing."
+          actions={<Button size="sm" variant="ghost" icon={RefreshCw} aria-label="Load the candidates again" onClick={() => candidates.refetch()} loading={candidates.isFetching} />} />
+        {candidates.isLoading ? <Skel h={72} /> : candidates.isError ? (
+          <Failed inline title={failMessage(candidates.error, 'The candidates could not be loaded.')} onRetry={() => candidates.refetch()} />
+        ) : candidates.data && candidates.data.length === 0 ? (
+          <Empty icon={Gift} title="The server sent no candidates"
+            body="Its candidate search is not working yet (it reads user fields that do not exist and answers an empty list when that fails), so this does not mean nobody qualifies." />
+        ) : (
+          <div className="space-y-2">
+            {(candidates.data || []).map((c) => (
+              <div key={c.userId} className="flex items-center gap-3 rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+                  {(c.userName || '?').charAt(0).toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium" style={{ color: 'var(--text)' }}>{c.userName}</p>
+                  <p className="text-xs" style={{ color: 'var(--text-2)' }}>{c.tradeCount ?? '—'} trades{c.reason ? ` · ${c.reason}` : ''}</p>
+                </div>
+              </div>
+            ))}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

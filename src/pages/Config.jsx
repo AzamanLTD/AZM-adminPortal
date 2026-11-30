@@ -1,334 +1,378 @@
+/**
+ * System Config: the app's minimum version, automatic payouts, the cedi rate,
+ * the Susu fee (read here, changed in the Fee Lab) and the admin's own
+ * two-step sign-in. Every figure is what the server sent; a setting that did
+ * not load is said to have failed and is never shown as a default.
+ */
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Smartphone, Zap, RefreshCw, Shield, Wallet, BellRing, Percent, Play, CheckCircle2, Landmark } from 'lucide-react';
+import { toast } from 'sonner';
 import api from '@/lib/api';
 import { financialApi } from '@/lib/financialApi';
-import { Button } from '@/components/forge';
-import { Input } from '@/components/forge';
-import { toast } from 'sonner';
-import { Smartphone, Zap, Bot, DollarSign, Shield, CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
+import { useAuth } from '@/lib/AuthContext';
+import {
+  readVersionGate, readPayoutSettings, readBatchResult, readRateSettings, readTwoFactorStatus, readTwoFactorSetup,
+  holdsRight, money,
+} from '@/lib/readers/system';
+import {
+  Button, Input, Field, Card, Tag, Skel, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/forge';
+import { PageHead, StatCard, Failed } from '@/components/kit';
+import { SectionHead, fmtDateTime, failMessage, useRefusals, Refused, words } from '@/components/system/parts';
 
-/** @typedef {import('@/types/adminSettings').AdminSettings} AdminSettings */
+const SEMVER = /^\d+\.\d+\.\d+$/;
 
-export default function Config() {
+/** A query whose answer is read; an unreadable answer is a failure. */
+function readQuery(key, fetcher, reader, what) {
+  return {
+    queryKey: key,
+    queryFn: async () => {
+      const r = reader(await fetcher());
+      if (!r) throw new Error(`The server sent ${what} this page could not read.`);
+      return r;
+    },
+    retry: (count, e) => !(e && /** @type {any} */ (e).statusCode === 403) && count < 1,
+  };
+}
+
+/** The failed state of a section: a refusal says it is one. @param {{ error: unknown, what: string, onRetry: () => void }} p */
+function SectionFailed({ error, what, onRetry }) {
+  const status = /** @type {any} */ (error)?.statusCode;
+  if (status === 403) return <Refused message={failMessage(error, 'Permission required.')} />;
+  return <Failed inline title={`${what} could not be loaded: ${failMessage(error, 'no reason given')}`} onRetry={onRetry} />;
+}
+
+// ── App version gate ────────────────────────────────────────────────────────
+function VersionGate() {
   const qc = useQueryClient();
+  const q = useQuery(readQuery(['config', 'version-gate'], api.versionGate.get, readVersionGate, 'a version gate'));
+  const [form, setForm] = useState({ minAppVersion: '', forceUpdateUrl: '', updateMessage: '' });
+  const { refused, note } = useRefusals();
+  useEffect(() => {
+    if (q.data) setForm({ minAppVersion: q.data.minAppVersion || '', forceUpdateUrl: q.data.forceUpdateUrl || '', updateMessage: q.data.updateMessage || '' });
+  }, [q.data]);
 
-  const { data: vg, isError: vgError, refetch: refetchVg } = useQuery({ queryKey: ['version-gate'], queryFn: () => api.versionGate.get().catch(() => ({ minVersion: '1.0.0', updateUrl: '', message: '', _error: true })) });
-  const { data: po, isError: poError, refetch: refetchPo } = useQuery({ queryKey: ['payout-settings'], queryFn: () => financialApi.payouts.settings().catch(() => ({ settings: { autoPayoutThresholdUsdc: 100, autoPayoutMaxAmountUsdc: 1000, autoPayoutIntervalMs: 86400000, autoPayoutEnabled: true }, pool: { balance: 0, alertThreshold: 0 }, _error: true })) });
-  const { data: gs, isError: gsError, refetch: refetchGs } = useQuery({ queryKey: ['global-settings'], queryFn: /** @returns {Promise<{ settings: Pick<AdminSettings, 'susuProfitPct' | 'liveUsdToGhs' | 'liveRateSource' | 'lastRateSync'>, _error?: boolean }>} */ () => financialApi.settings.get().catch(() => ({ settings: { susuProfitPct: 0.03, liveUsdToGhs: 15.2, liveRateSource: 'AZM_ADMIN_MOCK', lastRateSync: null }, _error: true })) });
-
-  const hasAnyError = vgError || poError || gsError;
-
-  const [vgForm, setVgForm] = useState({});
-  const [poForm, setPoForm] = useState({});
-  const [gsForm, setGsForm] = useState({});
-
-  // 2FA state
-  const { data: twoFAStatus, refetch: refetch2FA } = useQuery({ queryKey: ['2fa', 'status'], queryFn: () => api.twoFactor.status().catch(() => ({ enabled: false, hasSecret: false })) });
-  const [twoFASetup, setTwoFASetup] = useState(null);
-  const [twoFAToken, setTwoFAToken] = useState('');
-  const [twoFADisableToken, setTwoFADisableToken] = useState('');
-
-  const setup2FA = useMutation({
-    mutationFn: () => api.twoFactor.setup(),
-    onSuccess: (data) => { setTwoFASetup(data); toast.success('Scan the QR code with your authenticator app'); },
-    onError: () => toast.error('Failed to setup 2FA'),
+  // PUT /api/admin/version-gate takes { minAppVersion, forceUpdateUrl, updateMessage };
+  // only what changed is sent (the server ignores empty values).
+  const changes = q.data ? Object.fromEntries(Object.entries(form)
+    .map(([k, v]) => [k, v.trim()])
+    .filter(([k, v]) => v && v !== (q.data[k] || ''))) : {};
+  const badVersion = form.minAppVersion.trim() !== '' && !SEMVER.test(form.minAppVersion.trim());
+  const save = useMutation({
+    mutationFn: () => api.versionGate.update(changes),
+    onSuccess: (res) => {
+      const r = readVersionGate(res);
+      if (r) qc.setQueryData(['config', 'version-gate'], r); else qc.invalidateQueries({ queryKey: ['config', 'version-gate'] });
+      toast.success('The version gate is saved. Older apps are asked to update from now on.');
+    },
+    onError: (e) => { note('save', e); toast.error(e.message || 'The version gate was not saved.'); },
   });
-
-  const verify2FA = useMutation({
-    mutationFn: /** @param {string} token */ (token) => api.twoFactor.verify(token),
-    onSuccess: () => { setTwoFASetup(null); setTwoFAToken(''); refetch2FA(); qc.invalidateQueries({ queryKey: ['2fa', 'status'] }); toast.success('2FA enabled successfully'); },
-    onError: (e) => toast.error(e.message || 'Invalid token'),
-  });
-
-  const disable2FA = useMutation({
-    mutationFn: /** @param {string} token */ (token) => api.twoFactor.disable(token),
-    onSuccess: () => { setTwoFADisableToken(''); refetch2FA(); qc.invalidateQueries({ queryKey: ['2fa', 'status'] }); toast.success('2FA disabled'); },
-    onError: (e) => toast.error(e.message || 'Invalid token'),
-  });
-
-  const updateVg = useMutation({ mutationFn: /** @param {{ minVersion?: string, updateUrl?: string, message?: string }} d */ (d) => api.versionGate.update(d), onSuccess: () => { qc.invalidateQueries({ queryKey: ['version-gate'] }); toast.success('Version gate updated'); } });
-  const updatePo = useMutation({ mutationFn: /** @param {{ autoPayoutEnabled?: boolean, autoPayoutThresholdUsdc?: number, autoPayoutMaxAmountUsdc?: number, autoPayoutIntervalMs?: number }} d */ (d) => financialApi.payouts.updateSettings(d), onSuccess: () => { qc.invalidateQueries({ queryKey: ['payout-settings'] }); toast.success('Payout settings updated'); }, onError: (e) => toast.error(e.message || 'Failed to update payout settings') });
-  const updateGs = useMutation({ mutationFn: /** @param {{ liveUsdToGhs?: number, liveRateSource?: string, susuProfitPct?: number }} d */ (d) => financialApi.settings.update(d), onSuccess: () => { qc.invalidateQueries({ queryKey: ['global-settings'] }); toast.success('Global settings updated'); } });
-  const batchProcess = useMutation({ mutationFn: () => financialApi.payouts.batchProcess(), onSuccess: () => toast.success('Payout batch triggered') });
-
-  const vgData = { ...vg, ...vgForm };
-  const poData = { ...(po?.settings || {}), ...poForm };
-  const gsData = { ...(gs?.settings || {}), ...gsForm };
-  const intervalHours = Number(poData.autoPayoutIntervalMs || 0) / 3600000;
 
   return (
-    <div className="space-y-6 max-w-2xl">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--f-text)]">System Configuration</h1>
-        <p className="text-sm text-ink-2 mt-1">App version gate, payout automation, exchange-rate controls, and system security.</p>
-      </div>
-
-      {hasAnyError && (
-        <div className="bg-[var(--f-warn-bg)] border border-amber-500/30 rounded-xl p-3 flex items-center gap-3 text-sm">
-          <span className="text-[var(--f-warn)]">⚠ Some settings failed to load. Values shown may be defaults.</span>
-          <div className="flex gap-2 ml-auto">
-            {vgError && <Button variant="ghost" size="sm" onClick={() => refetchVg()} className="h-7 text-xs">Retry VG</Button>}
-            {poError && <Button variant="ghost" size="sm" onClick={() => refetchPo()} className="h-7 text-xs">Retry PO</Button>}
-            {gsError && <Button variant="ghost" size="sm" onClick={() => refetchGs()} className="h-7 text-xs">Retry GS</Button>}
-          </div>
-        </div>
-      )}
-
-      {/* Version Gate */}
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <Smartphone className="w-4 h-4 text-[var(--f-info)]" />
-          <h2 className="text-sm font-semibold text-ink-2">App Version Gate</h2>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs text-ink-2 block mb-1">Minimum Version</label>
-            <Input value={vgData.minVersion || ''} onChange={(e) => setVgForm((f) => ({ ...f, minVersion: e.target.value }))} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" placeholder="1.2.0" />
-          </div>
-          <div>
-            <label className="text-xs text-ink-2 block mb-1">Update URL</label>
-            <Input value={vgData.updateUrl || ''} onChange={(e) => setVgForm((f) => ({ ...f, updateUrl: e.target.value }))} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" placeholder="https://play.google.com/..." />
-          </div>
-        </div>
-        <div>
-          <label className="text-xs text-ink-2 block mb-1">Update Message</label>
-          <Input value={vgData.message || ''} onChange={(e) => setVgForm((f) => ({ ...f, message: e.target.value }))} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" placeholder="Please update to continue using the app." />
-        </div>
-        <Button onClick={() => updateVg.mutate(vgData)} className="bg-blue-600 hover:bg-[var(--f-info)] text-[var(--f-text)]">
-          Save Version Gate
-        </Button>
-      </div>
-
-      {/* Payout Automation */}
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <Zap className="w-4 h-4 text-[var(--f-ok)]" />
-          <h2 className="text-sm font-semibold text-ink-2">Autonomous Payout Settings</h2>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs text-ink-2 block mb-1">Auto-payout Threshold (USDC)</label>
-            <Input type="number" min="0" value={poData.autoPayoutThresholdUsdc ?? ''} onChange={(e) => setPoForm((f) => ({ ...f, autoPayoutThresholdUsdc: parseFloat(e.target.value) }))} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-          </div>
-          <div>
-            <label className="text-xs text-ink-2 block mb-1">Max Amount per Payout (USDC)</label>
-            <Input type="number" min="0" value={poData.autoPayoutMaxAmountUsdc ?? ''} onChange={(e) => setPoForm((f) => ({ ...f, autoPayoutMaxAmountUsdc: parseFloat(e.target.value) }))} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-          </div>
-          <div>
-            <label className="text-xs text-ink-2 block mb-1">Interval (hours)</label>
-            <Input type="number" min="0.0027778" step="0.1" value={intervalHours} onChange={(e) => setPoForm((f) => ({ ...f, autoPayoutIntervalMs: Math.round(parseFloat(e.target.value) * 3600000) }))} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-          </div>
-          <div>
-            <label className="text-xs text-ink-2 block mb-1">Enabled</label>
-            <select value={poData.autoPayoutEnabled ? 'true' : 'false'} onChange={(e) => setPoForm((f) => ({ ...f, autoPayoutEnabled: e.target.value === 'true' }))} className="w-full bg-[var(--f-surface-sunken)] border border-line rounded-lg px-3 py-2 text-sm text-[var(--f-text)]">
-              <option value="true">Enabled</option>
-              <option value="false">Disabled</option>
-            </select>
-          </div>
-        </div>
-        <div className="flex gap-3">
-          <Button onClick={() => updatePo.mutate({ autoPayoutEnabled: poData.autoPayoutEnabled, autoPayoutThresholdUsdc: poData.autoPayoutThresholdUsdc, autoPayoutMaxAmountUsdc: poData.autoPayoutMaxAmountUsdc, autoPayoutIntervalMs: poData.autoPayoutIntervalMs })} disabled={updatePo.isPending} className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)]">
-            {updatePo.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save Payout Settings'}
-          </Button>
-          <Button variant="outline" onClick={() => batchProcess.mutate()} disabled={batchProcess.isPending} className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-            {batchProcess.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Trigger Batch Now'}
-          </Button>
-        </div>
-        {po?.pool && <div className="grid grid-cols-2 gap-3 text-xs"><div className="rounded-lg border border-line bg-[var(--f-surface-sunken)] p-3"><span className="text-ink-3 block mb-1">Payout pool balance</span><strong className="text-[var(--f-text)]">{Number(po.pool.balance || 0).toFixed(2)} USDC</strong></div><div className="rounded-lg border border-line bg-[var(--f-surface-sunken)] p-3"><span className="text-ink-3 block mb-1">Alert threshold</span><strong className="text-[var(--f-text)]">{Number(po.pool.alertThreshold || 0).toFixed(2)} USDC</strong></div></div>}
-      </div>
-
-      {/* Mock KotaniPay / USDC-GHS Rate */}
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <RefreshCw className="w-4 h-4 text-[var(--f-info)]" />
-            <h2 className="text-sm font-semibold text-ink-2">USDC / GHS Conversion Rate</h2>
-          </div>
-          <span className="text-[10px] uppercase tracking-wide text-[var(--f-info)] bg-[var(--f-info-bg)] px-2 py-1 rounded-full">
-            {gsData.liveRateSource || 'AZM_ADMIN_MOCK'}
-          </span>
-        </div>
-        <p className="text-xs text-ink-2">
-          Temporary administrator-controlled rate used as the mock KotaniPay source. Existing transaction quotes keep their issued rate until expiry; new quotes use the latest saved rate.
-        </p>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs text-ink-2 block mb-1">GHS per 1 USDC</label>
-            <Input
-              type="number"
-              step="0.0001"
-              min="0.000001"
-              value={gsData.liveUsdToGhs ?? ''}
-              onChange={(e) => setGsForm((f) => ({ ...f, liveUsdToGhs: parseFloat(e.target.value) }))}
-              className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]"
-              placeholder="15.20"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-ink-2 block mb-1">Rate Source</label>
-            <select
-              value={gsData.liveRateSource || 'AZM_ADMIN_MOCK'}
-              onChange={(e) => setGsForm((f) => ({ ...f, liveRateSource: e.target.value }))}
-              className="w-full bg-[var(--f-surface-sunken)] border border-line rounded-lg px-3 py-2 text-sm text-[var(--f-text)]"
-            >
-              <option value="AZM_ADMIN_MOCK">AZM Admin Mock</option>
-              <option value="KOTANI_PAY">KotaniPay</option>
-            </select>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3 text-xs">
-          <div className="rounded-lg border border-line bg-[var(--f-surface-sunken)] p-3">
-            <span className="text-ink-3 block mb-1">Current conversion</span>
-            <strong className="text-[var(--f-text)]">1 USDC ≈ GHS {Number(gsData.liveUsdToGhs || 0).toFixed(4)}</strong>
-          </div>
-          <div className="rounded-lg border border-line bg-[var(--f-surface-sunken)] p-3">
-            <span className="text-ink-3 block mb-1">Last synchronized</span>
-            <strong className="text-[var(--f-text)]">{gsData.lastRateSync ? new Date(gsData.lastRateSync).toLocaleString() : 'Not synchronized'}</strong>
-          </div>
-        </div>
-        <Button
-          onClick={() => updateGs.mutate({
-            liveUsdToGhs: gsData.liveUsdToGhs,
-            liveRateSource: gsData.liveRateSource || 'AZM_ADMIN_MOCK',
-          })}
-          disabled={!Number.isFinite(Number(gsData.liveUsdToGhs)) || Number(gsData.liveUsdToGhs) <= 0 || updateGs.isPending}
-          className="bg-blue-600 hover:bg-[var(--f-info)] text-[var(--f-text)]"
-        >
-          {updateGs.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
-          Save Conversion Rate
-        </Button>
-      </div>
-
-      {/* Phase 5: Susu Profit Percentage */}
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <DollarSign className="w-4 h-4 text-[var(--f-warn)]" />
-          <h2 className="text-sm font-semibold text-ink-2">Susu Platform Fee</h2>
-        </div>
-        <p className="text-xs text-ink-2">
-          The platform fee percentage deducted from each Susu cycle payout. Default is 3% (0.03).
-        </p>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs text-ink-2 block mb-1">Profit Percentage (0-1)</label>
-            <Input
-              type="number"
-              step="0.001"
-              min="0"
-              max="1"
-              value={gsData.susuProfitPct ?? 0.03}
-              disabled
-              onChange={(e) => setGsForm((f) => ({ ...f, susuProfitPct: parseFloat(e.target.value) }))}
-              className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]"
-              placeholder="0.03"
-            />
-            <p className="text-xs text-ink-3 mt-1">Published from the Fee Lab (second factor, audited). <Link to="/fee-lab" className="underline">Change it in the Fee Lab</Link></p>
-          </div>
-          <div className="flex items-end">
-            <div className="bg-[var(--f-warn-bg)] border border-[var(--f-warn-bg)] rounded-lg p-3 w-full">
-              <p className="text-xs text-[var(--f-warn)] font-semibold">
-                Current: {((gsData.susuProfitPct ?? 0.03) * 100).toFixed(1)}%
-              </p>
+    <section className="i-section">
+      <SectionHead title="App version gate" lede="Apps older than the minimum version are asked to update before they continue." />
+      <Card className="space-y-4 p-4">
+        {q.isLoading ? <Skel h={110} /> : q.isError ? <SectionFailed error={q.error} what="The version gate" onRetry={() => q.refetch()} /> : q.data?.missing ? (
+          <Failed inline title="The platform settings row does not exist yet, so there is no version gate to change." />
+        ) : (
+          <>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Minimum version" hint="As 1.2.3" error={badVersion ? 'Write it as three numbers, like 1.2.3.' : undefined}>
+                {({ id, invalid }) => <Input id={id} invalid={invalid} value={form.minAppVersion} onChange={(e) => setForm((f) => ({ ...f, minAppVersion: e.target.value }))} />}
+              </Field>
+              <Field label="Where to update">
+                {({ id }) => <Input id={id} value={form.forceUpdateUrl} placeholder="https://play.google.com/…" onChange={(e) => setForm((f) => ({ ...f, forceUpdateUrl: e.target.value }))} />}
+              </Field>
             </div>
-          </div>
-        </div>
-        <Button onClick={() => updateGs.mutate({ susuProfitPct: gsData.susuProfitPct })} className="bg-amber-600 hover:bg-[var(--f-warn)] text-[var(--f-text)]">
-          Save Susu Fee
-        </Button>
-      </div>
-
-      {/* 2FA Security */}
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-[var(--f-ok)]" />
-            <h2 className="text-sm font-semibold text-ink-2">Two-Factor Authentication (TOTP)</h2>
-          </div>
-          {twoFAStatus?.enabled && (
-            <span className="flex items-center gap-1 text-[10px] text-[var(--f-ok)] bg-[var(--f-ok-bg)] px-2 py-0.5 rounded-full">
-              <CheckCircle2 className="w-2.5 h-2.5" /> Enabled
-            </span>
-          )}
-        </div>
-
-        {!twoFAStatus?.enabled && !twoFASetup && (
-          <div className="space-y-3">
-            <p className="text-xs text-ink-2">Add an extra layer of security to your admin account using a TOTP authenticator app (Google Authenticator, Authy, etc.).</p>
-            <Button onClick={() => setup2FA.mutate()} disabled={setup2FA.isPending} className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)]">
-              {setup2FA.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Shield className="w-4 h-4 mr-2" />}
-              Setup 2FA
-            </Button>
-          </div>
-        )}
-
-        {twoFASetup && (
-          <div className="space-y-3">
-            <p className="text-xs text-ink-2">Scan this QR code with your authenticator app, then enter the 6-digit code below.</p>
-            <div className="flex justify-center bg-white rounded-lg p-3 w-fit mx-auto">
-              <img src={twoFASetup.qrCode} alt="2FA QR Code" className="w-48 h-48" />
-            </div>
-            <div className="text-xs text-ink-3 text-center">
-              Or enter manually: <span className="f-mono text-ink-2 select-all">{twoFASetup.secret}</span>
-            </div>
-            <div className="flex gap-2">
-              <Input
-                type="text"
-                placeholder="123456"
-                maxLength={6}
-                value={twoFAToken}
-                onChange={(e) => setTwoFAToken(e.target.value.replace(/\D/g, ''))}
-                className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-center text-lg tracking-widest"
-              />
-              <Button
-                onClick={() => verify2FA.mutate(twoFAToken)}
-                disabled={twoFAToken.length !== 6 || verify2FA.isPending}
-                className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)]"
-              >
-                {verify2FA.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Verify'}
+            <Field label="What the app says">
+              {({ id }) => <Input id={id} value={form.updateMessage} onChange={(e) => setForm((f) => ({ ...f, updateMessage: e.target.value }))} />}
+            </Field>
+            {refused.save ? <Refused message={refused.save} /> : (
+              <Button variant="primary" icon={Smartphone} loading={save.isPending} disabled={badVersion || Object.keys(changes).length === 0} onClick={() => save.mutate()}>
+                Save the version gate
               </Button>
-            </div>
-          </div>
+            )}
+          </>
         )}
+      </Card>
+    </section>
+  );
+}
 
-        {twoFAStatus?.enabled && (
+// ── Automatic payouts ───────────────────────────────────────────────────────
+function Payouts() {
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  // GET goes straight through api.js and the reader: the financialApi schema
+  // for this answer is strict and refuses the pool's currency fields.
+  const q = useQuery(readQuery(['config', 'payout-settings'], api.payouts.getSettings, readPayoutSettings, 'payout settings'));
+  const [form, setForm] = useState({ enabled: false, threshold: '', max: '', hours: '' });
+  const [confirming, setConfirming] = useState(false);
+  const [lastRun, setLastRun] = useState(/** @type {ReturnType<typeof readBatchResult>} */ (null));
+  const { refused, note } = useRefusals();
+  const mayApprove = holdsRight(user, 'withdrawals.approve');
+  const writeRefusal = refused.write || (mayApprove === false ? 'Admin permission required: withdrawals.approve' : null);
+
+  const s = q.data?.settings;
+  useEffect(() => {
+    if (s) setForm({
+      enabled: s.autoPayoutEnabled,
+      threshold: s.autoPayoutThresholdUsdc == null ? '' : String(s.autoPayoutThresholdUsdc),
+      max: s.autoPayoutMaxAmountUsdc == null ? '' : String(s.autoPayoutMaxAmountUsdc),
+      hours: s.autoPayoutIntervalMs == null ? '' : String(s.autoPayoutIntervalMs / 3_600_000),
+    });
+  }, [s]);
+
+  const threshold = Number(form.threshold);
+  const max = Number(form.max);
+  const intervalMs = Math.round(Number(form.hours) * 3_600_000);
+  const valid = form.threshold !== '' && form.max !== '' && form.hours !== ''
+    && Number.isFinite(threshold) && threshold >= 0 && Number.isFinite(max) && max >= 0 && Number.isFinite(intervalMs) && intervalMs >= 10_000;
+  const changed = !!s && (form.enabled !== s.autoPayoutEnabled || threshold !== s.autoPayoutThresholdUsdc || max !== s.autoPayoutMaxAmountUsdc || intervalMs !== s.autoPayoutIntervalMs);
+
+  const save = useMutation({
+    mutationFn: () => financialApi.payouts.updateSettings({
+      autoPayoutEnabled: form.enabled, autoPayoutThresholdUsdc: threshold, autoPayoutMaxAmountUsdc: max, autoPayoutIntervalMs: intervalMs,
+    }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['config', 'payout-settings'] }); toast.success('Payout settings saved.'); },
+    onError: (e) => { note('write', e); toast.error(e.message || 'The payout settings were not saved.'); },
+  });
+  // POST /api/admin/payouts/batch-process: dispatches real payouts.
+  const batch = useMutation({
+    mutationFn: async () => {
+      const r = readBatchResult(await financialApi.payouts.batchProcess());
+      if (!r) throw new Error('The server answered in a shape this page could not read; check the withdrawal queue.');
+      return r;
+    },
+    onSuccess: (r) => {
+      setLastRun(r);
+      setConfirming(false);
+      qc.invalidateQueries({ queryKey: ['config', 'payout-settings'] });
+      if (r.ran) toast.success(r.message || 'The batch ran.');
+      else toast.error(r.parked ? `The batch was parked and paid nothing (${r.parkedReason || 'no reason given'}).` : (r.message || 'The batch did not run.'));
+    },
+    onError: (e) => { note('write', e); setConfirming(false); toast.error(e.message || 'The batch did not run.'); },
+  });
+
+  const pool = q.data?.pool;
+  return (
+    <section className="i-section">
+      <SectionHead title="Automatic payouts" lede="The worker pays pending fiat withdrawals on its own when the pool holds enough, up to a ceiling per withdrawal." />
+      <div className="i-stat-row">
+        <StatCard label="Payout pool" icon={Wallet}
+          value={pool ? (pool.balance == null ? 'Not known' : money(pool.balance, pool.currency)) : null}
+          hint={pool?.balance == null && pool ? 'The liquidity authority could not say' : `In ${pool?.currency || 'its own currency'}`}
+          loading={q.isLoading} failed={q.isError} />
+        <StatCard label="Pool alert below" icon={BellRing}
+          value={pool ? money(pool.alertThreshold, pool.alertThresholdCurrency) : null}
+          loading={q.isLoading} failed={q.isError} />
+        <StatCard label="Automatic payouts" icon={Zap}
+          value={s ? (s.autoPayoutEnabled ? 'On' : 'Off') : null} tone={s?.autoPayoutEnabled ? 'go' : 'neutral'}
+          hint={s?.autoPayoutIntervalMs ? `Checks every ${(s.autoPayoutIntervalMs / 60_000).toLocaleString(undefined, { maximumFractionDigits: 1 })} min` : undefined}
+          loading={q.isLoading} failed={q.isError} />
+      </div>
+      <Card className="space-y-4 p-4">
+        {q.isLoading ? <Skel h={110} /> : q.isError ? <SectionFailed error={q.error} what="The payout settings" onRetry={() => q.refetch()} /> : (
+          <>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Pay only when the pool holds at least (USDC)">
+                {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.threshold} onChange={(e) => setForm((f) => ({ ...f, threshold: e.target.value }))} />}
+              </Field>
+              <Field label="Largest withdrawal paid automatically (USDC)">
+                {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.max} onChange={(e) => setForm((f) => ({ ...f, max: e.target.value }))} />}
+              </Field>
+              <Field label="Check every (hours)" hint="At least 10 seconds" error={form.hours !== '' && !(intervalMs >= 10_000) ? 'Too short: the server needs at least 10 seconds.' : undefined}>
+                {({ id, invalid }) => <Input id={id} invalid={invalid} type="number" min="0.003" step="0.1" value={form.hours} onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value }))} />}
+              </Field>
+              <Field label="Automatic payouts">
+                {({ id }) => (
+                  <select id={id} className="f-input" value={form.enabled ? 'on' : 'off'} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.value === 'on' }))}>
+                    <option value="on">On</option>
+                    <option value="off">Off</option>
+                  </select>
+                )}
+              </Field>
+            </div>
+            {writeRefusal ? <Refused message={writeRefusal} /> : (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" loading={save.isPending} disabled={!valid || !changed} onClick={() => save.mutate()}>Save payout settings</Button>
+                <Button icon={Play} onClick={() => setConfirming(true)} disabled={batch.isPending || !s?.autoPayoutEnabled}>Run a batch now</Button>
+                {s && !s.autoPayoutEnabled && <span className="self-center text-xs" style={{ color: 'var(--text-3)' }}>The server runs a batch only while automatic payouts are on.</span>}
+              </div>
+            )}
+            {lastRun && (
+              <div className="i-failed i-failed--inline" role="status">
+                <CheckCircle2 size={15} style={{ flex: 'none' }} />
+                <span>
+                  {lastRun.ran
+                    ? `${lastRun.processed ?? 0} paid, ${lastRun.flagged ?? 0} flagged for review, ${lastRun.unknownOutcome ?? 0} waiting on the provider.`
+                    : lastRun.parked ? `Parked: nothing was paid (${lastRun.parkedReason || 'no reason given'}).` : (lastRun.message || 'The batch did not run.')}
+                </span>
+              </div>
+            )}
+          </>
+        )}
+      </Card>
+
+      <Dialog open={confirming} onOpenChange={(o) => { if (!o) setConfirming(false); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Run a payout batch now?</DialogTitle>
+            <DialogDescription>
+              The worker pays every pending fiat withdrawal it may pay under the saved settings, now. Money leaves the pool and cannot be called back from here.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button variant="danger" loading={batch.isPending} onClick={() => batch.mutate()}>Run the batch</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+// ── The cedi rate ───────────────────────────────────────────────────────────
+function Rates() {
+  const qc = useQueryClient();
+  const q = useQuery(readQuery(['config', 'rate-settings'], api.settings.get, readRateSettings, 'rate settings'));
+  const [fallback, setFallback] = useState('');
+  const { refused, note } = useRefusals();
+  useEffect(() => { if (q.data?.liveUsdToGhs != null) setFallback(String(q.data.liveUsdToGhs)); }, [q.data]);
+  const value = Number(fallback);
+  const valid = fallback !== '' && Number.isFinite(value) && value > 0 && value <= 1_000_000;
+
+  // PUT /api/admin/settings { liveUsdToGhs } only: the server refuses
+  // liveRateSource and liveRetailRate (provider-owned) and labels the source
+  // AZM_ADMIN_OVERRIDE itself.
+  const save = useMutation({
+    mutationFn: () => financialApi.settings.update({ liveUsdToGhs: value }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['config', 'rate-settings'] }); toast.success('The fallback rate is saved.'); },
+    onError: (e) => { note('save', e); toast.error(e.message || 'The fallback rate was not saved.'); },
+  });
+  const r = q.data;
+
+  return (
+    <section className="i-section">
+      <SectionHead title="The cedi rate" lede="New quotes use the provider's rate only. The admin rate below is the old compatibility figure: kept as a fallback where no provider rate exists, never used for a quote." />
+      <div className="i-stat-row">
+        <StatCard label="Provider rate (GH₵ per USDC)" icon={Landmark}
+          value={r ? (r.liveRetailRate == null ? 'None' : r.liveRetailRate.toFixed(4)) : null}
+          hint={r ? `${words(r.liveRateSource)} · last provider reading ${fmtDateTime(r.lastExternalSync)}` : undefined}
+          loading={q.isLoading} failed={q.isError} />
+        <StatCard label="Admin fallback (GH₵ per USD)" icon={RefreshCw}
+          value={r ? (r.liveUsdToGhs == null ? 'None' : r.liveUsdToGhs.toFixed(4)) : null}
+          hint={r ? `Last set by an admin ${fmtDateTime(r.lastAdminSetAt)}` : undefined}
+          loading={q.isLoading} failed={q.isError} />
+      </div>
+      <Card className="space-y-4 p-4">
+        {q.isLoading ? <Skel h={70} /> : q.isError ? <SectionFailed error={q.error} what="The rate settings" onRetry={() => q.refetch()} /> : (
+          <>
+            <Field label="Admin fallback rate (GH₵ per USD)" hint="Saving it marks the rate source as an admin override." error={fallback && !valid ? 'A positive number, at most 1,000,000.' : undefined}>
+              {({ id, invalid }) => <Input id={id} invalid={invalid} type="number" step="0.0001" min="0.000001" value={fallback} onChange={(e) => setFallback(e.target.value)} />}
+            </Field>
+            {refused.save ? <Refused message={refused.save} /> : (
+              <Button variant="primary" loading={save.isPending} disabled={!valid || value === r?.liveUsdToGhs} onClick={() => save.mutate()}>Save the fallback rate</Button>
+            )}
+          </>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+// ── The Susu fee (read here; published from the Fee Lab) ───────────────────
+function SusuFee() {
+  const q = useQuery(readQuery(['config', 'rate-settings'], api.settings.get, readRateSettings, 'rate settings'));
+  const pct = q.data?.susuProfitPct;
+  return (
+    <section className="i-section">
+      <SectionHead title="Susu platform fee" lede={<>Taken from each Susu cycle's pool before the payout. It is changed in the <Link to="/fee-lab" className="underline">Fee Lab</Link>, with a second factor and an audit entry.</>} />
+      <div className="i-stat-row">
+        <StatCard label="Fee on each cycle" icon={Percent}
+          value={pct == null ? (q.data ? 'Not set' : null) : `${(pct * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`}
+          loading={q.isLoading} failed={q.isError} />
+      </div>
+    </section>
+  );
+}
+
+// ── Two-step sign-in ────────────────────────────────────────────────────────
+function TwoFactor() {
+  const qc = useQueryClient();
+  const q = useQuery(readQuery(['config', '2fa-status'], api.twoFactor.status, readTwoFactorStatus, 'a two-step status'));
+  const [setup, setSetup] = useState(/** @type {{ secret: string, qrCode: string } | null} */ (null));
+  const [code, setCode] = useState('');
+  const [offCode, setOffCode] = useState('');
+  const done = () => qc.invalidateQueries({ queryKey: ['config', '2fa-status'] });
+
+  const start = useMutation({
+    mutationFn: async () => {
+      const r = readTwoFactorSetup(await api.twoFactor.setup());
+      if (!r) throw new Error('The server sent a setup this page could not read.');
+      return r;
+    },
+    onSuccess: (r) => setSetup(r),
+    onError: (e) => toast.error(e.message || 'Two-step sign-in could not be set up.'),
+  });
+  const verify = useMutation({
+    mutationFn: (/** @type {string} */ token) => api.twoFactor.verify(token),
+    onSuccess: () => { setSetup(null); setCode(''); done(); toast.success('Two-step sign-in is on.'); },
+    onError: (e) => toast.error(e.message || 'That code was not accepted.'),
+  });
+  const disable = useMutation({
+    mutationFn: (/** @type {string} */ token) => api.twoFactor.disable(token),
+    onSuccess: () => { setOffCode(''); done(); toast.success('Two-step sign-in is off.'); },
+    onError: (e) => toast.error(e.message || 'That code was not accepted.'),
+  });
+
+  return (
+    <section className="i-section">
+      <SectionHead title="Your two-step sign-in" lede="A six-digit code from an authenticator app, which the server can ask for before a sensitive change such as a Fee Lab publish."
+        actions={q.data && <Tag tone={q.data.enabled ? 'ok' : 'warn'}>{q.data.enabled ? 'On' : 'Off'}</Tag>} />
+      <Card className="space-y-4 p-4">
+        {q.isLoading ? <Skel h={60} /> : q.isError ? <SectionFailed error={q.error} what="Your two-step status" onRetry={() => q.refetch()} /> : q.data?.enabled ? (
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label="A current code, to turn it off" className="min-w-[220px] flex-1">
+              {({ id }) => <Input id={id} inputMode="numeric" maxLength={6} value={offCode} placeholder="123456" onChange={(e) => setOffCode(e.target.value.replace(/\D/g, ''))} />}
+            </Field>
+            <Button variant="danger" loading={disable.isPending} disabled={offCode.length !== 6} onClick={() => disable.mutate(offCode)}>Turn it off</Button>
+          </div>
+        ) : setup ? (
           <div className="space-y-3">
-            <div className="flex items-start gap-2 bg-[var(--f-ok-bg)] border border-[var(--f-ok)] rounded-lg p-3">
-              <CheckCircle2 className="w-4 h-4 text-[var(--f-ok)] flex-shrink-0 mt-0.5" />
-              <p className="text-xs text-[var(--f-ok)]">2FA is active. You'll need a code from your authenticator app when logging in.</p>
-            </div>
-            <div className="flex gap-2">
-              <Input
-                type="text"
-                placeholder="Enter current token to disable"
-                maxLength={6}
-                value={twoFADisableToken}
-                onChange={(e) => setTwoFADisableToken(e.target.value.replace(/\D/g, ''))}
-                className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]"
-              />
-              <Button
-                onClick={() => disable2FA.mutate(twoFADisableToken)}
-                disabled={twoFADisableToken.length !== 6 || disable2FA.isPending}
-                className="bg-red-600 hover:bg-[var(--f-bad)] text-[var(--f-text)]"
-              >
-                {disable2FA.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Disable 2FA'}
-              </Button>
+            <p className="text-sm" style={{ color: 'var(--text-2)' }}>Scan this with your authenticator app, then type the six-digit code it shows.</p>
+            <img src={setup.qrCode} alt="Two-step sign-in code to scan" className="mx-auto h-48 w-48 rounded-lg" />
+            <p className="text-center text-xs" style={{ color: 'var(--text-3)' }}>Or type this key: <span className="select-all font-mono" style={{ color: 'var(--text-2)' }}>{setup.secret}</span></p>
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Code from the app" className="min-w-[220px] flex-1">
+                {({ id }) => <Input id={id} inputMode="numeric" maxLength={6} value={code} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}
+              </Field>
+              <Button variant="primary" loading={verify.isPending} disabled={code.length !== 6} onClick={() => verify.mutate(code)}>Turn it on</Button>
+              <Button variant="ghost" onClick={() => setSetup(null)}>Cancel</Button>
             </div>
           </div>
+        ) : (
+          <Button variant="primary" icon={Shield} loading={start.isPending} onClick={() => start.mutate()}>Set up two-step sign-in</Button>
         )}
-      </div>
+      </Card>
+    </section>
+  );
+}
 
-      {/* KYC Provider note */}
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-3">
-        <div className="flex items-center gap-2">
-          <Bot className="w-4 h-4 text-[var(--f-tint-color)]" />
-          <h2 className="text-sm font-semibold text-ink-2">KYC Provider</h2>
-        </div>
-        <p className="text-xs text-ink-2">Currently using manual admin KYC approval. Once Dojah integration is live, approved KYC submissions will be auto-verified and this panel will display the Dojah webhook status and configuration.</p>
-        <div className="bg-[var(--f-warn-bg)] border border-[var(--f-warn-bg)] rounded-lg p-3">
-          <p className="text-xs text-[var(--f-warn)]">Temporary: Admin manually approves KYC from the Users tab. Hook up Dojah webhook URL once your company registration is complete.</p>
-        </div>
-      </div>
+export default function Config() {
+  return (
+    <div className="space-y-6">
+      <PageHead
+        title="System Config"
+        lede="The app's minimum version, automatic payouts, the cedi rate, the Susu fee, and your own two-step sign-in."
+      />
+      <VersionGate />
+      <Payouts />
+      <Rates />
+      <SusuFee />
+      <TwoFactor />
     </div>
   );
 }
