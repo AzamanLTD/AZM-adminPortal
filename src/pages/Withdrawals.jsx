@@ -1,703 +1,466 @@
 /**
- * Withdrawals — Enhanced approval queue with risk scoring & batch operations
+ * Withdrawals: the payouts waiting for an admin's decision.
  *
- * Features:
- * - Risk score per withdrawal (KYC, ban status, strike count, amount, trade history)
- * - Batch select + approve-all for low-risk withdrawals
- * - Detail drawer with full user context (KYC, strikes, trade history)
- * - Summary stats bar (total pending, total value, risk breakdown)
- * - Filter by risk level
- * - Sort by risk (highest first) by default
+ * GET /api/admin/withdrawals/pending (withdrawals.review), drained across its
+ * cursor pages by lib/withdrawalQueue. Approving and refusing need
+ * withdrawals.approve (POST /withdrawals/:id/approve, /reject); the server
+ * also asks for recorded approvals on large payouts (2 from $10,000, 3 with
+ * Finance or Compliance from $50,000).
  *
- * Reference: Stripe payout review, Coinbase withdrawal review, Wise compliance queue
+ * Amounts keep their currency: a native-GHS payout is in cedis (its USDC
+ * amount is 0), every other one in USDC, and the two are never added up.
+ * The checks beside each request are the portal's reading of the person's
+ * record, not a server verdict.
  */
-import { useState, useMemo } from 'react';
-import { useWithdrawals, useStats } from '@/lib/useAdminData';
+import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { financialApi } from '@/lib/financialApi';
-import { patchWithdrawal, rollbackWithdrawal, captureWithdrawal } from '@/lib/optimisticWithdrawalCache';
-import { Button } from '@/components/forge';
-import { Tag } from '@/components/forge';
-import {
-  CheckCircle, XCircle, RefreshCw, Wallet, AlertTriangle,
-  ShieldCheck, ShieldAlert, ChevronRight, X, Snowflake,
-  TrendingUp, CheckSquare, Square
-} from 'lucide-react';
 import { toast } from 'sonner';
-import ActionDialog from '@/components/ActionDialog';
+import {
+  AlertTriangle, CheckCircle2, CheckSquare, ChevronRight, Coins, Inbox, RefreshCw, ShieldAlert, ShieldCheck,
+  Snowflake, Square, Wallet, XCircle,
+} from 'lucide-react';
+import {
+  Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Field, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Tag, Textarea,
+} from '@/components/forge';
+import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import { useAuth } from '@/lib/AuthContext';
+import { useWithdrawals } from '@/lib/useAdminData';
+import { financialApi } from '@/lib/financialApi';
+import { captureWithdrawal, patchWithdrawal, rollbackWithdrawal } from '@/lib/optimisticWithdrawalCache';
+import {
+  approvalTier, formatMoney, holdsRight, readWithdrawalDecision, readWithdrawalQueue, refusalOf, reviewChecks,
+  totalsByCurrency,
+} from '@/lib/readers/finance';
 
-/* ── Risk scoring engine ───────────────────────────────────────────────── */
-function computeRiskScore(w) {
-  let score = 0;
-  const factors = [];
+const KEY = ['admin', 'withdrawals'];
 
-  // KYC status
-  const kyc = w.user?.kycStatus || 'UNVERIFIED';
-  if (kyc !== 'VERIFIED') {
-    score += 30;
-    factors.push({ label: 'KYC not verified', weight: 30, level: 'high' });
-  }
-
-  // Ban status
-  if (w.user?.banStatus === 'BANNED') {
-    score += 50;
-    factors.push({ label: 'User is banned', weight: 50, level: 'critical' });
-  }
-
-  // Strike count
-  const strikes = w.user?.strikeCount || 0;
-  if (strikes >= 3) {
-    score += 25;
-    factors.push({ label: `${strikes} strikes on record`, weight: 25, level: 'high' });
-  } else if (strikes >= 1) {
-    score += 10;
-    factors.push({ label: `${strikes} strike${strikes > 1 ? 's' : ''}`, weight: 10, level: 'medium' });
-  }
-
-  // Amount-based risk (>$1000 is higher risk)
-  const amount = Number(w.amount) || 0;
-  if (amount >= 5000) {
-    score += 20;
-    factors.push({ label: 'Large withdrawal ($5K+)', weight: 20, level: 'high' });
-  } else if (amount >= 1000) {
-    score += 10;
-    factors.push({ label: 'Medium withdrawal ($1K+)', weight: 10, level: 'medium' });
-  }
-
-  // Trade history (fewer trades = less established = higher risk)
-  const trades = w.user?.tradesCompleted || 0;
-  if (trades < 5) {
-    score += 15;
-    factors.push({ label: 'Low trade history (<5 completed)', weight: 15, level: 'medium' });
-  }
-
-  // Time waiting (longer = more pressure to process)
-  const waitHours = w.createdAt
-    ? (Date.now() - new Date(w.createdAt).getTime()) / 36e5
-    : 0;
-  if (waitHours > 24) {
-    score -= 5; // reduce risk slightly — they've been waiting, likely legitimate
-    factors.push({ label: `Waiting ${Math.floor(waitHours)}h (SLA pressure)`, weight: -5, level: 'info' });
-  }
-
-  score = Math.max(0, Math.min(100, score));
-
-  const level = score >= 40 ? 'HIGH' : score >= 20 ? 'MEDIUM' : 'LOW';
-
-  return { score, level, factors };
-}
-
-const RISK_STYLES = {
-  HIGH: { badge: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)] border-[var(--f-bad)]', icon: ShieldAlert, label: 'High Risk' },
-  MEDIUM: { badge: 'bg-[var(--f-warn-bg)] text-[var(--f-warn)] border-amber-500/30', icon: AlertTriangle, label: 'Medium Risk' },
-  LOW: { badge: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)] border-[var(--f-ok)]', icon: ShieldCheck, label: 'Low Risk' },
+const LEVELS = {
+  care: { tone: 'bad', label: 'Needs care', Icon: ShieldAlert },
+  some: { tone: 'warn', label: 'Some checks', Icon: AlertTriangle },
+  clear: { tone: 'ok', label: 'Clear', Icon: ShieldCheck },
 };
+const FILTERS = [
+  { value: 'ALL', label: 'All' }, { value: 'care', label: 'Needs care' },
+  { value: 'some', label: 'Some checks' }, { value: 'clear', label: 'Clear' },
+];
+const TONE_COLOR = { stop: 'var(--stop)', hold: 'var(--hold)', cool: 'var(--cool)' };
 
-/* ── Detail drawer ──────────────────────────────────────────────────────── */
-function WithdrawalDetailDrawer({ withdrawal, risk, rate, onClose, onApprove, onReject, approvePending, rejectPending }) {
-  if (!withdrawal) return null;
-  const u = withdrawal.user || {};
-  const RiskIcon = risk.level === 'HIGH' ? ShieldAlert : risk.level === 'MEDIUM' ? AlertTriangle : ShieldCheck;
+/** @param {import('@/lib/readers/finance').Money | null} m */
+const money = (m) => (m ? formatMoney(m.value, m.currency) : 'Amount not readable');
+/** @param {string | null} at */
+const whenText = (at) => (at ? new Date(at).toLocaleString() : '—');
+/** @param {any} row */
+const who = (row) => row.user?.username || row.user?.email || (row.user?.id != null ? `User #${row.user.id}` : 'Unknown account');
+/** An optimistic status this page set while the server answers. @param {string | null} s */
+const sending = (s) => s === 'approved' || s === 'rejected';
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
-      <div className="absolute inset-0 f-scrim" />
-      <div
-        className="relative w-full max-w-md h-full bg-[var(--f-surface-raised)] border-l border-line overflow-y-auto"
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="sticky top-0 bg-[var(--f-surface-raised)] border-b border-line px-5 py-4 flex items-center justify-between z-10">
-          <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-lg flex items-center justify-center border ${RISK_STYLES[risk.level].badge}`}>
-              <RiskIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-[var(--f-text)]">Withdrawal Review</h2>
-              <p className="text-xs text-ink-3">Risk score: {risk.score}/100 · {RISK_STYLES[risk.level].label}</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--f-surface-sunken)] text-ink-3">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="p-5 space-y-5">
-          {/* Amount */}
-          <div className="bg-[var(--f-surface-sunken)] border border-line rounded-xl p-4">
-            <p className="text-xs text-ink-3 uppercase tracking-wide mb-1">Amount</p>
-            <p className="text-2xl font-bold text-[var(--f-ok)]">
-              ${Number(withdrawal.amount).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC
-            </p>
-          </div>
-
-          {/* User info */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-ink-2 uppercase tracking-wide">User</h3>
-            <div className="bg-[var(--f-surface-sunken)] border border-line rounded-xl p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-ink-3">Username</span>
-                <span className="text-sm font-medium text-[var(--f-text)]">{u.username || '—'}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-ink-3">Email</span>
-                <span className="text-sm font-medium text-[var(--f-text)] truncate ml-2">{u.email || '—'}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-ink-3">KYC Status</span>
-                <Tag className={`border-0 text-xs ${u.kycStatus === 'VERIFIED' ? 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]' : 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]'}`}>
-                  {u.kycStatus || 'UNVERIFIED'}
-                </Tag>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-ink-3">Ban Status</span>
-                <Tag className={`border-0 text-xs ${u.banStatus === 'ACTIVE' ? 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]' : 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]'}`}>
-                  {u.banStatus || 'ACTIVE'}
-                </Tag>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-ink-3">Strikes</span>
-                <span className={`text-sm font-medium ${u.strikeCount >= 3 ? 'text-[var(--f-bad)]' : u.strikeCount >= 1 ? 'text-[var(--f-warn)]' : 'text-[var(--f-ok)]'}`}>
-                  {u.strikeCount || 0}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-ink-3">Completed Trades</span>
-                <span className="text-sm font-medium text-[var(--f-text)]">{u.tradesCompleted || 0}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Risk factors */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-ink-2 uppercase tracking-wide">Risk Factors</h3>
-            <div className="space-y-2">
-              {risk.factors.length === 0 && (
-                <div className="text-sm text-[var(--f-ok)] flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4" /> No risk factors detected
-                </div>
-              )}
-              {risk.factors.map((f, i) => (
-                <div key={i} className={`flex items-center justify-between p-3 rounded-lg border ${
-                  f.level === 'critical' ? 'bg-[var(--f-bad)]/5 border-[var(--f-bad)]' :
-                  f.level === 'high' ? 'bg-[var(--f-bad)]/5 border-red-500/15' :
-                  f.level === 'medium' ? 'bg-[var(--f-warn)]/5 border-amber-500/15' :
-                  'bg-[var(--f-info)]/5 border-blue-500/15'
-                }`}>
-                  <span className={`text-sm ${
-                    f.level === 'critical' || f.level === 'high' ? 'text-[var(--f-bad)]' :
-                    f.level === 'medium' ? 'text-[var(--f-warn)]' : 'text-[var(--f-info)]'
-                  }`}>{f.label}</span>
-                  <span className="text-xs font-mono text-ink-3">{f.weight > 0 ? '+' : ''}{f.weight}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Payment details */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-ink-2 uppercase tracking-wide">Payment Details</h3>
-            <div className="bg-[var(--f-surface-sunken)] border border-line rounded-xl p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-ink-3">Method</span>
-                <span className="text-sm font-medium text-[var(--f-text)]">{withdrawal.payoutMethod || '—'}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-ink-3">Destination</span>
-                <span className="text-sm font-medium text-[var(--f-text)] truncate ml-2">{withdrawal.destination || '—'}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-ink-3">Requested</span>
-                <span className="text-sm text-ink-2">
-                  {withdrawal.createdAt ? new Date(withdrawal.createdAt).toLocaleString() : '—'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div className="flex gap-3 pt-2">
-            <Button
-              className="flex-1 bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)]"
-              disabled={approvePending}
-              onClick={() => onApprove(withdrawal.id)}
-            >
-              <CheckCircle className="w-4 h-4 mr-2" />
-              {approvePending ? 'Processing…' : 'Approve'}
-            </Button>
-            <Button
-              variant="outline"
-              className="flex-1 border-red-500/50 text-[var(--f-bad)] hover:bg-[var(--f-bad-bg)]"
-              disabled={rejectPending}
-              onClick={() => onReject(withdrawal)}
-            >
-              <XCircle className="w-4 h-4 mr-2" />
-              Reject
-            </Button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ── Main page ─────────────────────────────────────────────────────────── */
 export default function Withdrawals() {
-  const { data, isLoading, refetch } = useWithdrawals();
-  const rawWithdrawals = data || [];
-  const queueFrozen = data?.frozen || [];
-  const queueTruncated = Boolean(data?.truncated);
-  const { data: stats = {} } = useStats();
-  const rate = stats.ghsRate || 12.5;
+  const { user } = useAuth();
+  const query = useWithdrawals();
   const qc = useQueryClient();
-  const [rejectTarget, setRejectTarget] = useState(null);
-  const [detailTarget, setDetailTarget] = useState(null);
-  const [selected, setSelected] = useState(new Set());
-  const [filterRisk, setFilterRisk] = useState('ALL');
-  const [showBatchConfirm, setShowBatchConfirm] = useState(false);
+  const queue = useMemo(() => (query.data ? readWithdrawalQueue(query.data) : null), [query.data]);
+  const loading = query.isLoading;
+  const failed = query.isError || (!loading && !queue);
+  const loadErr = refusalOf(query.error);
+
+  // The server decides; this hides what it would refuse, and remembers a
+  // refusal it gave so the buttons stop offering it.
+  const [refusedRight, setRefusedRight] = useState(/** @type {string | null} */ (null));
+  const canDecide = holdsRight(user, 'withdrawals.approve') && !refusedRight;
+
+  const [filter, setFilter] = useState('ALL');
+  const [selected, setSelected] = useState(() => new Set());
+  const [detail, setDetail] = useState(/** @type {any} */ (null));
+  const [refuseTarget, setRefuseTarget] = useState(/** @type {any} */ (null));
+  const [reason, setReason] = useState('');
+  const [batchOpen, setBatchOpen] = useState(false);
+
+  const rows = useMemo(() => {
+    const now = Date.now();
+    return (queue?.rows || [])
+      .map((r) => ({ ...r, review: reviewChecks(r, now), tier: approvalTier(r.amount) }))
+      .sort((a, b) => b.review.score - a.review.score);
+  }, [queue]);
+  const shown = filter === 'ALL' ? rows : rows.filter((r) => r.review.level === filter);
+  const totals = totalsByCurrency(rows);
+  const careCount = rows.filter((r) => r.review.level === 'care').length;
+
+  /** @param {any} e */
+  const onDecisionError = (e) => {
+    const r = refusalOf(e);
+    if (r.status === 403 && !r.code) {
+      setRefusedRight(r.message);
+      toast.error(`The server refused: ${r.message}`);
+    } else {
+      toast.error(r.message);
+    }
+  };
+  /** @param {any} res @param {string} done */
+  const confirmDecision = (res, done) => {
+    const ok = readWithdrawalDecision(res);
+    if (ok) toast.success(ok.message || done);
+    else toast.warning('The server answered without confirming. Refresh to see where this payout stands.');
+  };
 
   const approve = useMutation({
     mutationFn: /** @param {string | number} id */ (id) => financialApi.withdrawals.approve(id),
     onMutate: async (id) => {
-      await qc.cancelQueries({ queryKey: ['admin', 'withdrawals'] });
-      const previousItem = captureWithdrawal(qc.getQueryData(['admin', 'withdrawals']), id);
-      qc.setQueryData(['admin', 'withdrawals'], old => patchWithdrawal(old, id, 'approved'));
-      return { id, previousItem, optimisticStatus: 'approved' };
+      await qc.cancelQueries({ queryKey: KEY });
+      const previousItem = captureWithdrawal(qc.getQueryData(KEY), id);
+      qc.setQueryData(KEY, (/** @type {any} */ old) => patchWithdrawal(old, id, 'approved'));
+      return { id, previousItem };
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin', 'withdrawals'] });
-      toast.success('Withdrawal approved');
-      setDetailTarget(null);
-    },
+    onSuccess: (res) => { confirmDecision(res, 'Approved.'); setDetail(null); },
     onError: (e, id, ctx) => {
-      qc.setQueryData(['admin', 'withdrawals'], current => rollbackWithdrawal(current, ctx?.id ?? id, ctx?.previousItem, ctx?.optimisticStatus));
-      toast.error(e.message || 'Failed to approve withdrawal');
+      qc.setQueryData(KEY, (/** @type {any} */ cur) => rollbackWithdrawal(cur, ctx?.id ?? id, ctx?.previousItem, 'approved'));
+      onDecisionError(e);
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 
-  const reject = useMutation({
-    mutationFn: /** @param {{ id: string | number, reason: string }} data */ ({ id, reason }) => financialApi.withdrawals.reject(id, reason),
+  const refuse = useMutation({
+    mutationFn: /** @param {{ id: string | number, reason: string }} v */ ({ id, reason: why }) => financialApi.withdrawals.reject(id, why),
     onMutate: async ({ id }) => {
-      await qc.cancelQueries({ queryKey: ['admin', 'withdrawals'] });
-      const previousItem = captureWithdrawal(qc.getQueryData(['admin', 'withdrawals']), id);
-      qc.setQueryData(['admin', 'withdrawals'], old => patchWithdrawal(old, id, 'rejected'));
-      return { id, previousItem, optimisticStatus: 'rejected' };
+      await qc.cancelQueries({ queryKey: KEY });
+      const previousItem = captureWithdrawal(qc.getQueryData(KEY), id);
+      qc.setQueryData(KEY, (/** @type {any} */ old) => patchWithdrawal(old, id, 'rejected'));
+      return { id, previousItem };
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin', 'withdrawals'] });
-      toast.success('Withdrawal rejected');
-      setRejectTarget(null);
-      setDetailTarget(null);
+    onSuccess: (res) => { confirmDecision(res, 'Refused and refunded.'); setRefuseTarget(null); setReason(''); setDetail(null); },
+    onError: (e, v, ctx) => {
+      qc.setQueryData(KEY, (/** @type {any} */ cur) => rollbackWithdrawal(cur, ctx?.id ?? v.id, ctx?.previousItem, 'rejected'));
+      onDecisionError(e);
     },
-    onError: (e, _v, ctx) => {
-      qc.setQueryData(['admin', 'withdrawals'], current => rollbackWithdrawal(current, ctx?.id, ctx?.previousItem, ctx?.optimisticStatus));
-      toast.error(e.message || 'Failed to reject withdrawal');
-    },
+    onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 
-  // Compute risk scores for all withdrawals
-  const withdrawals = useMemo(() => {
-    return rawWithdrawals.map(w => ({
-      ...w,
-      risk: computeRiskScore(w),
-    }));
-  }, [rawWithdrawals]);
-
-  // Filter + sort (highest risk first)
-  const filtered = useMemo(() => {
-    let result = withdrawals;
-    if (filterRisk !== 'ALL') result = result.filter(w => w.risk.level === filterRisk);
-    return result.sort((a, b) => b.risk.score - a.risk.score);
-  }, [withdrawals, filterRisk]);
-
-  // Summary stats
-  const summary = useMemo(() => {
-    const total = filtered.length;
-    const totalValue = filtered.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-    const highRisk = filtered.filter(w => w.risk.level === 'HIGH').length;
-    return { total, totalValue, highRisk };
-  }, [filtered]);
-
-  // Batch selection
-  const toggleSelect = (id) => {
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const selectAllLowRisk = () => {
-    const lowRiskIds = filtered.filter(w => w.risk.level === 'LOW').map(w => w.id);
-    setSelected(new Set(lowRiskIds));
-  };
-
-  const clearSelection = () => setSelected(new Set());
-
-  // Batch approve (sequential to avoid overwhelming the API)
-  const batchApprove = useMutation({
+  const batch = useMutation({
     /** @param {Array<string | number>} ids */
     mutationFn: async (ids) => {
+      /** @type {Array<{ id: string | number, ok: boolean, message?: string, status?: number | null }>} */
       const results = [];
       for (const id of ids) {
         try {
-          await financialApi.withdrawals.approve(id);
-          results.push({ id, ok: true });
+          const res = await financialApi.withdrawals.approve(id);
+          results.push({ id, ok: Boolean(readWithdrawalDecision(res)) });
         } catch (e) {
-          results.push({ id, ok: false, error: e.message });
+          const r = refusalOf(e);
+          results.push({ id, ok: false, message: r.message, status: r.status });
+          // A refusal of the right itself will refuse every other one too.
+          if (r.status === 403 && !r.code) { setRefusedRight(r.message); break; }
         }
       }
       return results;
     },
-    onMutate: async (ids) => {
-      await qc.cancelQueries({ queryKey: ['admin', 'withdrawals'] });
-      const previousItems = new Map();
-      const current = qc.getQueryData(['admin', 'withdrawals']);
-      for (const id of ids) {
-        const previousItem = captureWithdrawal(current, id);
-        if (previousItem) previousItems.set(id, previousItem);
-      }
-      qc.setQueryData(['admin', 'withdrawals'], old => {
-        let next = old;
-        for (const id of ids) next = patchWithdrawal(next, id, 'approved');
-        return next;
-      });
-      return { ids, previousItems };
+    onSuccess: (results) => {
+      const done = results.filter((r) => r.ok).length;
+      const notDone = results.filter((r) => !r.ok);
+      if (notDone.length === 0) toast.success(`Approved ${done} payout${done === 1 ? '' : 's'}.`);
+      else toast.warning(`Approved ${done}. Not approved: ${notDone.length}${notDone[0]?.message ? ` (${notDone[0].message})` : ''}.`);
+      setSelected(new Set());
+      setBatchOpen(false);
     },
-    onSuccess: (results, _ids, ctx) => {
-      for (const result of results.filter(r => !r.ok)) {
-        qc.setQueryData(['admin', 'withdrawals'], current => rollbackWithdrawal(current, result.id, ctx?.previousItems?.get(result.id), 'approved'));
-      }
-      const succeeded = results.filter(r => r.ok).length;
-      const failed = results.filter(r => !r.ok).length;
-      qc.invalidateQueries({ queryKey: ['admin', 'withdrawals'] });
-      if (failed === 0) {
-        toast.success(`Batch approved ${succeeded} withdrawals`);
-      } else {
-        toast.warning(`Approved ${succeeded}, ${failed} failed`);
-      }
-      clearSelection();
-      setShowBatchConfirm(false);
-    },
-    onError: (e, _ids, ctx) => {
-      for (const [id, previousItem] of ctx?.previousItems || []) {
-        qc.setQueryData(['admin', 'withdrawals'], current => rollbackWithdrawal(current, id, previousItem, 'approved'));
-      }
-      toast.error(e.message || 'Batch approval failed');
-    },
+    onError: (e) => toast.error(refusalOf(e).message),
+    onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 
-  const selectedArray = Array.from(selected);
+  /** @param {string | number} id */
+  const toggle = (id) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  // Only what one approval can settle: a payout that needs recorded approvals
+  // would be refused, so it is approved on its own.
+  const selectableClear = shown.filter((r) => r.review.level === 'clear' && (!r.tier || r.tier.approvals <= 1) && !sending(r.status));
+  const selectedIds = Array.from(selected);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--f-text)]">Pending Withdrawals</h1>
-          <p className="text-sm text-ink-2 mt-1">
-            {summary.total} pending · ${summary.totalValue.toLocaleString(undefined, { maximumFractionDigits: 2 })} total value
-            {summary.highRisk > 0 && <span className="text-[var(--f-bad)] ml-2">· {summary.highRisk} high-risk</span>}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => refetch()} className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-            <RefreshCw className="w-3.5 h-3.5 mr-2" /> Refresh
-          </Button>
-        </div>
+    <div>
+      <PageHead
+        title="Withdrawals"
+        lede="Payouts waiting for an admin's decision: read the person's record, then approve the payout or refuse it with a reason."
+        actions={<Button icon={RefreshCw} onClick={() => query.refetch()} loading={query.isFetching && !loading}>Refresh</Button>}
+      />
+
+      <div className="i-stat-row">
+        <StatCard
+          label="Waiting"
+          value={queue ? rows.length.toLocaleString() : null}
+          hint={queue?.total != null && queue.total > rows.length ? `${queue.total.toLocaleString()} in the backlog` : undefined}
+          icon={Inbox} loading={loading} failed={failed}
+        />
+        <StatCard label="In USDC" value={queue ? formatMoney(totals.USDC, 'USDC') : null} icon={Wallet} loading={loading} failed={failed} />
+        <StatCard label="In cedis" value={queue ? formatMoney(totals.GHS, 'GHS') : null} hint="Native GHS payouts" icon={Coins} loading={loading} failed={failed} />
+        <StatCard
+          label="Needs care"
+          value={queue ? careCount.toLocaleString() : null}
+          tone={careCount > 0 ? 'stop' : 'neutral'}
+          icon={ShieldAlert} loading={loading} failed={failed}
+        />
       </div>
 
-      {/* Summary stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-3">
-          <div className="flex items-center gap-2 mb-1">
-            <Wallet className="w-3.5 h-3.5 text-[var(--f-info)]" />
-            <span className="text-xs text-ink-3 uppercase">Total Pending</span>
-          </div>
-          <p className="text-xl font-bold text-[var(--f-text)]">{summary.total}</p>
-        </div>
-        <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-3">
-          <div className="flex items-center gap-2 mb-1">
-            <TrendingUp className="w-3.5 h-3.5 text-[var(--f-ok)]" />
-            <span className="text-xs text-ink-3 uppercase">Total Value</span>
-          </div>
-          <p className="text-xl font-bold text-[var(--f-ok)]">${summary.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
-        </div>
-        <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-3">
-          <div className="flex items-center gap-2 mb-1">
-            <ShieldAlert className="w-3.5 h-3.5 text-[var(--f-bad)]" />
-            <span className="text-xs text-ink-3 uppercase">High Risk</span>
-          </div>
-          <p className={`text-xl font-bold ${summary.highRisk > 0 ? 'text-[var(--f-bad)]' : 'text-[var(--f-ok)]'}`}>{summary.highRisk}</p>
-        </div>
-      </div>
+      {failed ? (
+        <section className="i-section">
+          <Failed
+            title={loadErr.status === 403 ? 'The server refused: this queue needs the withdrawals.review permission.' : 'The withdrawal queue could not be loaded just now.'}
+            body={query.isError ? loadErr.message : 'The answer was not in the shape this page reads.'}
+            onRetry={() => query.refetch()}
+          />
+        </section>
+      ) : (
+        <>
+          {!canDecide && !loading && (
+            <section className="i-section">
+              <Failed
+                inline
+                title={refusedRight
+                  ? `The server refused a decision: ${refusedRight} You can still read the queue.`
+                  : 'You can read this queue. Approving and refusing need the withdrawals.approve permission.'}
+              />
+            </section>
+          )}
 
-      {/* Frozen payout exceptions (FROZEN_DISPUTE) — read-only visibility.
-          These are canonical transactions frozen mid-flight; the backend
-          surfaces them on the pending endpoint, and they need manual
-          reconciliation. They are NOT PENDING withdrawals: approve/reject
-          here does not apply to them. */}
-      {queueFrozen.length > 0 && (
-        <div className="bg-[var(--f-bad)]/5 border border-[var(--f-bad)]/40 rounded-xl p-4">
-          <div className="flex items-start gap-3">
-            <div className="shrink-0 w-9 h-9 rounded-lg bg-[var(--f-bad-bg)] border border-[var(--f-bad)] flex items-center justify-center">
-              <Snowflake className="w-4 h-4 text-[var(--f-bad)]" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm font-bold text-[var(--f-text)]">
-                  Frozen payout exceptions ({queueFrozen.length})
-                </h2>
-                <Tag className="border-0 text-xs bg-[var(--f-bad-bg)] text-[var(--f-bad)]">FROZEN_DISPUTE</Tag>
+          {queue && queue.truncated && (
+            <section className="i-section">
+              <Failed inline title={`Showing the newest ${rows.length} requests: the backlog is longer than this page loads. Do not read this as the whole queue.`} />
+            </section>
+          )}
+
+          {queue && queue.frozen.length > 0 && (
+            <section className="i-section">
+              <div className="i-section__head">
+                <div>
+                  <h2 className="i-h2">Frozen payouts ({queue.frozen.length})</h2>
+                  <p className="i-section__lede">
+                    Payouts frozen mid-flight at the provider (FROZEN_DISPUTE). They are settled through reconciliation in the Control Plane; approving or refusing here does not apply to them.
+                  </p>
+                </div>
               </div>
-              <p className="text-xs text-ink-3 mt-1">
-                Payouts frozen mid-flight at the provider boundary. They require manual reconciliation via the
-                Financial reconciliation queue (Control Plane) — approving or rejecting here only applies to PENDING withdrawals.
-              </p>
-              <div className="mt-3 space-y-1.5">
-                {queueFrozen.map((f) => (
-                  <div key={f.id} className="flex items-center justify-between gap-3 bg-[var(--f-surface-raised)] border border-line rounded-lg px-3 py-2">
-                    <span className="text-sm text-[var(--f-text)] truncate">
-                      {f.user?.username || f.user?.email || `user #${f.user?.id ?? '—'}`}
-                      {f.type && <span className="text-ink-3"> · {f.type}</span>}
-                    </span>
-                    <span className="flex items-center gap-3 shrink-0">
-                      {f.amountUsdc != null && (
-                        <span className="text-sm font-semibold text-[var(--f-bad)]">
-                          ${Number(f.amountUsdc).toLocaleString(undefined, { maximumFractionDigits: 2 })}
-                        </span>
-                      )}
-                      <span className="text-xs text-ink-3">{f.createdAt ? new Date(f.createdAt).toLocaleString() : ''}</span>
-                    </span>
-                  </div>
+              <Card>
+                <CardBody className="space-y-2">
+                  {queue.frozen.map((f) => (
+                    <div key={String(f.id)} className="flex items-center justify-between gap-3 rounded-lg px-3 py-2" style={{ background: 'var(--surface-sunk)' }}>
+                      <span className="flex items-center gap-2 min-w-0 text-sm" style={{ color: 'var(--text)' }}>
+                        <Snowflake className="w-4 h-4 shrink-0" style={{ color: 'var(--cool)' }} />
+                        <span className="truncate">{who(f)}{f.type ? <span style={{ color: 'var(--text-3)' }}> · {f.type}</span> : null}</span>
+                      </span>
+                      <span className="flex items-center gap-3 shrink-0">
+                        <span className="text-sm font-semibold f-num" style={{ color: 'var(--text)' }}>{money(f.amount)}</span>
+                        <span className="text-xs" style={{ color: 'var(--text-3)' }}>{whenText(f.createdAt)}</span>
+                      </span>
+                    </div>
+                  ))}
+                </CardBody>
+              </Card>
+            </section>
+          )}
+
+          <section className="i-section">
+            <div className="i-section__head">
+              <div>
+                <h2 className="i-h2">Waiting for a decision</h2>
+                <p className="i-section__lede">The requests with the most checks come first. A check is the portal&apos;s reading of the record, not a verdict.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Segmented ariaLabel="Show" options={FILTERS} value={filter} onChange={(/** @type {string} */ v) => setFilter(v)} />
+                {canDecide && (selectedIds.length > 0 ? (
+                  <>
+                    <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear selection</Button>
+                    <Button variant="primary" size="sm" icon={CheckSquare} onClick={() => setBatchOpen(true)}>Approve {selectedIds.length}</Button>
+                  </>
+                ) : (
+                  <Button size="sm" disabled={selectableClear.length === 0} onClick={() => setSelected(new Set(selectableClear.map((r) => r.id)))}>
+                    Select the clear ones ({selectableClear.length})
+                  </Button>
                 ))}
               </div>
             </div>
-          </div>
-        </div>
+
+            {loading ? (
+              <div className="space-y-2">{[0, 1, 2, 3].map((i) => <div key={i} className="i-skel" style={{ height: 64 }} />)}</div>
+            ) : rows.length === 0 ? (
+              <Card><Empty icon={Inbox} title="No payout is waiting for a decision." body="New withdrawal requests appear here as they come in." /></Card>
+            ) : shown.length === 0 ? (
+              <Card><Empty title="None in this view." body="Choose All to see every waiting request." /></Card>
+            ) : (
+              <div className="space-y-2">
+                {shown.map((r) => {
+                  const lvl = LEVELS[r.review.level];
+                  const isOn = selected.has(r.id);
+                  const busy = sending(r.status);
+                  return (
+                    <div
+                      key={String(r.id)}
+                      className="flex items-center gap-3 rounded-xl border p-3"
+                      style={{ background: 'var(--surface)', borderColor: isOn ? 'var(--line-firm)' : 'var(--line)' }}
+                    >
+                      {canDecide && (
+                        <button type="button" className="shrink-0 p-1" onClick={() => toggle(r.id)} disabled={busy}
+                                aria-label={isOn ? 'Leave out of the batch' : 'Add to the batch'} aria-pressed={isOn}>
+                          {isOn ? <CheckSquare className="w-4 h-4" style={{ color: 'var(--accent-ink)' }} /> : <Square className="w-4 h-4" style={{ color: 'var(--text-3)' }} />}
+                        </button>
+                      )}
+                      <button type="button" className="flex-1 min-w-0 text-left" onClick={() => setDetail(r)}>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>{who(r)}</span>
+                          <span className="text-sm font-bold f-num" style={{ color: 'var(--text)' }}>{money(r.amount)}</span>
+                          <Tag tone={lvl.tone}>{lvl.label}</Tag>
+                          {r.tier && r.tier.approvals > 1 && <Tag tone="info">{`Needs ${r.tier.approvals} approvals`}</Tag>}
+                          {busy && <Tag tone="neutral">Sending…</Tag>}
+                        </div>
+                        <div className="flex flex-wrap gap-3 mt-1 text-xs" style={{ color: 'var(--text-3)' }}>
+                          <span>{r.method || 'Method not stated'}{r.network ? ` · ${r.network}` : ''}</span>
+                          <span>{whenText(r.createdAt)}</span>
+                          {r.review.checks.filter((c) => c.weight > 0).slice(0, 2).map((c) => (
+                            <span key={c.label} style={{ color: TONE_COLOR[c.tone] }}>{c.label}</span>
+                          ))}
+                        </div>
+                      </button>
+                      <div className="flex gap-2 shrink-0">
+                        {canDecide && (
+                          <>
+                            <Button size="sm" variant="primary" icon={CheckCircle2} disabled={busy || approve.isPending} onClick={() => approve.mutate(r.id)}>Approve</Button>
+                            <Button size="sm" variant="danger" icon={XCircle} disabled={busy || refuse.isPending} onClick={() => { setReason(''); setRefuseTarget(r); }}>Refuse</Button>
+                          </>
+                        )}
+                        <Button size="sm" variant="ghost" icon={ChevronRight} aria-label="Details" onClick={() => setDetail(r)} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </>
       )}
 
-      {/* Honest truncation: the queue exceeded the page budget */}
-      {queueTruncated && (
-        <div className="bg-[var(--f-warn-bg)] border border-[var(--f-warn)]/40 rounded-xl p-3 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-[var(--f-warn)] shrink-0" />
-          <p className="text-xs text-ink-2">
-            Showing the most recent {rawWithdrawals.length} pending withdrawals — the backlog is larger than the
-            page budget. Process the newest items or use the backend queue to work the full list; do not treat this
-            list as the complete queue.
-          </p>
-        </div>
-      )}
+      <Sheet open={!!detail} onOpenChange={(/** @type {boolean} */ o) => { if (!o) setDetail(null); }}>
+        <SheetContent className="overflow-y-auto">
+          {detail && <Detail row={detail} canDecide={canDecide} busy={approve.isPending || refuse.isPending || sending(detail.status)}
+                             onApprove={() => approve.mutate(detail.id)} onRefuse={() => { setReason(''); setRefuseTarget(detail); }} />}
+        </SheetContent>
+      </Sheet>
 
-      {/* Filters + batch bar */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-2">
-          {/* Risk filter */}
-          <div className="flex items-center gap-1 bg-[var(--f-surface-raised)] border border-line rounded-lg p-0.5">
-            {['ALL', 'HIGH', 'MEDIUM', 'LOW'].map(risk => (
-              <button
-                key={risk}
-                onClick={() => setFilterRisk(risk)}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                  filterRisk === risk
-                    ? risk === 'HIGH' ? 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]'
-                      : risk === 'MEDIUM' ? 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]'
-                      : risk === 'LOW' ? 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]'
-                      : 'bg-[var(--f-surface-sunken)] text-[var(--f-text)]'
-                    : 'text-ink-3 hover:text-ink-2'
-                }`}
-              >
-                {risk}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Batch actions */}
-        {selectedArray.length > 0 ? (
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-ink-2">{selectedArray.length} selected</span>
-            <button onClick={clearSelection} className="text-xs text-ink-3 hover:text-ink-2">Clear</button>
-            <Button
-              size="sm"
-              onClick={() => setShowBatchConfirm(true)}
-              className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)] h-8"
-            >
-              <CheckSquare className="w-3.5 h-3.5 mr-1.5" />
-              Batch Approve ({selectedArray.length})
+      <Dialog open={!!refuseTarget} onOpenChange={(/** @type {boolean} */ o) => { if (!o && !refuse.isPending) setRefuseTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Refuse this payout?</DialogTitle>
+            <DialogDescription>
+              {refuseTarget ? `${who(refuseTarget)} · ${money(refuseTarget.amount)}. The server refunds the amount to their balance and tells them your reason.` : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <Field label="Reason (sent to the customer)">
+            {({ id }) => <Textarea id={id} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why the payout is refused" />}
+          </Field>
+          <DialogFooter>
+            <Button variant="ghost" disabled={refuse.isPending} onClick={() => setRefuseTarget(null)}>Cancel</Button>
+            <Button variant="danger" loading={refuse.isPending} disabled={!reason.trim()}
+                    onClick={() => refuseTarget && refuse.mutate({ id: refuseTarget.id, reason: reason.trim() })}>
+              Refuse and refund
             </Button>
-          </div>
-        ) : (
-          <button
-            onClick={selectAllLowRisk}
-            className="text-xs text-ink-3 hover:text-[var(--f-ok)] transition-colors"
-          >
-            Select all low-risk
-          </button>
-        )}
-      </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      {/* Withdrawal list */}
-      <div className="space-y-2">
-        {isLoading && <p className="text-ink-3 text-sm">Loading…</p>}
-        {filtered.map((w) => {
-          const riskStyle = RISK_STYLES[w.risk.level];
-          const RiskIcon = riskStyle.icon;
-          const isSelected = selected.has(w.id);
+      <Dialog open={batchOpen} onOpenChange={(/** @type {boolean} */ o) => { if (!o && !batch.isPending) setBatchOpen(false); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{`Approve ${selectedIds.length} payout${selectedIds.length === 1 ? '' : 's'}?`}</DialogTitle>
+            <DialogDescription>Each is sent on its own, one after another; the payout worker then pays them out. Any the server refuses stay in the queue.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" disabled={batch.isPending} onClick={() => setBatchOpen(false)}>Cancel</Button>
+            <Button variant="primary" loading={batch.isPending} onClick={() => batch.mutate(selectedIds)}>Approve {selectedIds.length}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
 
-          return (
-            <div
-              key={w.id}
-              className={`bg-[var(--f-surface-raised)] border rounded-xl p-4 flex items-center gap-3 transition-colors ${
-                isSelected ? 'border-emerald-500/40 bg-[var(--f-ok)]/5' : 'border-line'
-              }`}
-            >
-              {/* Checkbox */}
-              <button
-                onClick={() => toggleSelect(w.id)}
-                className="shrink-0 p-1"
-                title={isSelected ? 'Deselect' : 'Select for batch'}
-              >
-                {isSelected
-                  ? <CheckSquare className="w-4 h-4 text-[var(--f-ok)]" />
-                  : <Square className="w-4 h-4 text-ink-3 hover:text-ink-2" />
-                }
-              </button>
+/** @param {{ row: any, canDecide: boolean, busy: boolean, onApprove: () => void, onRefuse: () => void }} props */
+function Detail({ row, canDecide, busy, onApprove, onRefuse }) {
+  const lvl = LEVELS[row.review.level];
+  const u = row.user;
+  /** @param {{ label: string, children: any }} p */
+  const Line = ({ label, children }) => (
+    <div className="flex items-center justify-between gap-3 text-sm">
+      <span style={{ color: 'var(--text-3)' }}>{label}</span>
+      <span className="text-right truncate" style={{ color: 'var(--text)' }}>{children}</span>
+    </div>
+  );
+  return (
+    <>
+      <SheetHeader>
+        <SheetTitle>{who(row)}</SheetTitle>
+        <SheetDescription>{`Withdrawal #${row.id} · ${lvl.label}`}</SheetDescription>
+      </SheetHeader>
+      <div className="p-4 space-y-5">
+        <div className="rounded-xl p-4" style={{ background: 'var(--surface-sunk)' }}>
+          <p className="text-xs uppercase tracking-wide" style={{ color: 'var(--text-3)' }}>Amount</p>
+          <p className="text-2xl font-bold f-num" style={{ color: 'var(--text)' }}>{money(row.amount)}</p>
+          {row.native && <p className="text-xs mt-1" style={{ color: 'var(--text-3)' }}>Paid from the native GHS balance.</p>}
+        </div>
 
-              {/* Risk badge */}
-              <div className={`shrink-0 w-9 h-9 rounded-lg flex items-center justify-center border ${riskStyle.badge}`}>
-                <RiskIcon className="w-4 h-4" />
-              </div>
+        <div className="space-y-2">
+          <h3 className="i-h2" style={{ fontSize: 13 }}>Approvals the server asks for</h3>
+          {row.tier ? (
+            <p className="text-sm" style={{ color: 'var(--text-2)' }}>
+              {row.tier.approvals <= 1
+                ? 'One admin with withdrawals.approve can approve this.'
+                : `${row.tier.approvals} recorded approvals from eligible admins${row.tier.financeOrCompliance ? ', one of them Finance or Compliance,' : ''} are needed first (Admin roles, Approvals). Without them the server refuses.`}
+            </p>
+          ) : (
+            <p className="text-sm" style={{ color: 'var(--text-2)' }}>
+              The server sizes approvals by the USDC amount, which is 0 for a cedi payout, so it asks for no extra approval whatever the cedi amount. Read the amount above before approving.
+            </p>
+          )}
+        </div>
 
-              {/* Main info */}
-              <div
-                className="flex-1 min-w-0 cursor-pointer"
-                onClick={() => setDetailTarget(w)}
-              >
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-semibold text-[var(--f-text)]">{w.userName || w.user?.username || 'Unknown'}</span>
-                  <Tag className="border-0 text-xs bg-[var(--f-surface-sunken)] text-ink-2">{w.payoutMethod}</Tag>
-                  <span className="text-sm font-bold text-[var(--f-ok)]">
-                    ${Number(w.amount).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC
-                  </span>
-                  <span className={`text-xs px-2 py-0.5 rounded-full border ${riskStyle.badge} font-medium`}>
-                    {w.risk.score}
-                  </span>
-                </div>
-                <div className="flex gap-3 mt-1 text-xs text-ink-3">
-                  <span>{w.payoutMethod || '—'}</span>
-                  <span>{w.createdAt ? new Date(w.createdAt).toLocaleString() : ''}</span>
-                  {w.user?.kycStatus !== 'VERIFIED' && (
-                    <span className="text-[var(--f-warn)]">KYC: {w.user?.kycStatus || 'UNVERIFIED'}</span>
-                  )}
-                  {w.user?.strikeCount > 0 && (
-                    <span className="text-[var(--f-bad)]">{w.user.strikeCount} strike{w.user.strikeCount > 1 ? 's' : ''}</span>
-                  )}
-                </div>
-              </div>
-
-              {/* Actions */}
-              <div className="flex gap-2 shrink-0">
-                <button
-                  onClick={() => setDetailTarget(w)}
-                  className="p-2 rounded-lg hover:bg-[var(--f-surface-sunken)] text-ink-3 hover:text-[var(--f-text)] transition-colors"
-                  title="View details"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-                <Button
-                  size="sm"
-                  onClick={() => approve.mutate(w.id)}
-                  disabled={approve.isPending}
-                  className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)] h-8"
-                >
-                  <CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Approve
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setRejectTarget(w)}
-                  disabled={reject.isPending}
-                  className="border-red-500/50 text-[var(--f-bad)] hover:bg-[var(--f-bad-bg)] h-8"
-                >
-                  <XCircle className="w-3.5 h-3.5 mr-1.5" /> Reject
-                </Button>
-              </div>
+        <div className="space-y-2">
+          <h3 className="i-h2" style={{ fontSize: 13 }}>Account</h3>
+          {u ? (
+            <div className="space-y-2 rounded-xl p-4" style={{ background: 'var(--surface-sunk)' }}>
+              <Line label="Username">{u.username || '—'}</Line>
+              <Line label="Email">{u.email || '—'}</Line>
+              <Line label="Identity (KYC)"><Tag status={u.kycStatus || 'UNVERIFIED'} /></Line>
+              <Line label="Account">{u.banStatus || '—'}</Line>
+              <Line label="Strikes">{u.strikeCount == null ? '—' : u.strikeCount}</Line>
+              <Line label="Completed trades">{u.tradesCompleted == null ? '—' : u.tradesCompleted}</Line>
             </div>
-          );
-        })}
-        {!isLoading && filtered.length === 0 && (
-          <div className="text-center py-12 text-ink-3 text-sm bg-[var(--f-surface-raised)] border border-line rounded-xl">
-            {withdrawals.length === 0 ? 'No pending withdrawals — all clear' : 'No withdrawals match the current filters'}
-          </div>
-        )}
-      </div>
+          ) : <Failed inline title="No account details came with this request." />}
+        </div>
 
-      {/* Reject dialog */}
-      <ActionDialog
-        open={!!rejectTarget}
-        title="Reject Withdrawal"
-        label="Reason for rejection"
-        placeholder="Enter rejection reason…"
-        confirmLabel="Reject"
-        variant="destructive"
-        isPending={reject.isPending}
-        inputType="textarea"
-        onConfirm={(reason) => reject.mutate({ id: rejectTarget.id, reason })}
-        onCancel={() => setRejectTarget(null)}
-      />
+        <div className="space-y-2">
+          <h3 className="i-h2" style={{ fontSize: 13 }}>Checks</h3>
+          {row.review.checks.length === 0 ? (
+            <p className="text-sm flex items-center gap-2" style={{ color: 'var(--go)' }}><ShieldCheck className="w-4 h-4" /> Nothing in the record calls for care.</p>
+          ) : row.review.checks.map((/** @type {any} */ c) => (
+            <div key={c.label} className="flex items-center justify-between rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--surface-sunk)' }}>
+              <span style={{ color: TONE_COLOR[/** @type {'stop'|'hold'|'cool'} */ (c.tone)] }}>{c.label}</span>
+            </div>
+          ))}
+        </div>
 
-      {/* Batch confirm dialog */}
-      {showBatchConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="absolute inset-0 f-scrim" onClick={() => setShowBatchConfirm(false)} />
-          <div className="relative bg-[var(--f-surface-raised)] border border-line rounded-xl w-full max-w-md mx-4 p-6 space-y-4 shadow-2xl">
-            <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-lg bg-[var(--f-ok-bg)] border border-[var(--f-ok)] flex items-center justify-center flex-shrink-0">
-                <CheckSquare className="w-4 h-4 text-[var(--f-ok)]" />
-              </div>
-              <div>
-                <h2 className="text-base font-semibold text-[var(--f-text)]">Batch Approve {selectedArray.length} Withdrawals</h2>
-                <p className="text-sm text-ink-3 mt-1">
-                  This will approve all selected withdrawals sequentially. Each will be processed by the payout worker.
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <Button
-                variant="ghost"
-                className="flex-1 border border-line text-ink-2 hover:text-[var(--f-text)] hover:bg-[var(--f-surface-sunken)]"
-                onClick={() => setShowBatchConfirm(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                className="flex-1 bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)]"
-                disabled={batchApprove.isPending}
-                onClick={() => batchApprove.mutate(selectedArray)}
-              >
-                {batchApprove.isPending ? `Processing… (${selectedArray.length})` : `Approve All (${selectedArray.length})`}
-              </Button>
-            </div>
+        <div className="space-y-2">
+          <h3 className="i-h2" style={{ fontSize: 13 }}>Payment</h3>
+          <div className="space-y-2 rounded-xl p-4" style={{ background: 'var(--surface-sunk)' }}>
+            <Line label="Method">{row.method || '—'}</Line>
+            {row.network && <Line label="Network">{row.network}</Line>}
+            <Line label="Destination">{row.destination || '—'}</Line>
+            <Line label="Requested">{whenText(row.createdAt)}</Line>
           </div>
         </div>
-      )}
 
-      {/* Detail drawer */}
-      {detailTarget && (
-        <WithdrawalDetailDrawer
-          withdrawal={detailTarget}
-          risk={detailTarget.risk}
-          rate={rate}
-          onClose={() => setDetailTarget(null)}
-          onApprove={(id) => approve.mutate(id)}
-          onReject={(w) => setRejectTarget(w)}
-          approvePending={approve.isPending}
-          rejectPending={reject.isPending}
-        />
-      )}
-    </div>
+        {canDecide && (
+          <div className="flex gap-3 pt-1">
+            <Button variant="primary" block icon={CheckCircle2} disabled={busy} onClick={onApprove}>Approve</Button>
+            <Button variant="danger" block icon={XCircle} disabled={busy} onClick={onRefuse}>Refuse</Button>
+          </div>
+        )}
+      </div>
+    </>
   );
 }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Card, CardBody, CardHead, CardTitle, Button, Field, Input, Tag } from '@/components/forge';
+import { CheckCircle2, History, KeyRound, ListChecks, RefreshCw, UserCog, X } from 'lucide-react';
+import { Button, Card, CardBody, CardHead, CardTitle, Field, Input, Tag } from '@/components/forge';
+import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import { useAuth } from '@/lib/AuthContext';
 import { moneySettings as moneySettingsClient } from '@/lib/api';
 import {
@@ -16,14 +18,20 @@ import {
     MONEY_SETTINGS_MODE,
     resolveMoneySettingsGateway,
 } from '@/lib/moneySettingsGateway';
+import { readMoneySettingSave } from '@/lib/readers/finance';
 
 /**
- * Money Settings (directive 1-E).
+ * Money Settings: quote lifetimes, FX spreads and the step-up threshold, as
+ * exact values with a revision history.
  *
- * The live API is not implemented yet, so this screen is honest about that: it
- * asks the gateway for data, and when there is no usable client it renders an
- * unavailable state instead of inventing values. A mock gateway is only used
- * when a development preview selects it explicitly.
+ * GET /api/admin/money-settings and /:key/history (money.settings.view);
+ * PUT /api/admin/money-settings/:key (money.settings.write) with a reason and
+ * an optional time it takes effect. Every refusal carries a typed code
+ * (lib/moneySettingsContract). A change is announced only when the server's
+ * reply carries the stored revision; anything else is said to be unconfirmed.
+ *
+ * A mock gateway is used only when a development preview asks for it
+ * (?preview=money-settings-mock) and never in a production build.
  */
 
 /** Value for a `datetime-local` control (browser local wall clock, no zone). */
@@ -34,10 +42,7 @@ function nowLocalInput() {
 
 /**
  * Convert a `datetime-local` value into an ISO-8601 instant carrying an
- * explicit offset. A timezone-less string would let the server decide which
- * instant the administrator meant; `new Date('2026-11-19T14:30')` is parsed in
- * the browser's own zone, and toISOString() then records that instant in UTC.
- * Returns undefined for an empty input so the backend uses "now".
+ * explicit offset. Returns undefined for an empty input so the backend uses "now".
  */
 function localInputToIso(value) {
     const text = String(value || '').trim();
@@ -46,6 +51,11 @@ function localInputToIso(value) {
     if (Number.isNaN(when.getTime())) return undefined;
     return when.toISOString();
 }
+
+/** @param {string | null | undefined} iso */
+const at = (iso) => (iso ? new Date(iso).toLocaleString() : null);
+
+const SOURCE_LABEL = { revision: 'Set by an admin', owner_decision: 'Owner decision', documented_default: 'Default', default: 'Default', unset: 'Not set', mock: 'Mock' };
 
 export default function MoneySettings() {
     const { user } = useAuth();
@@ -73,10 +83,13 @@ export default function MoneySettings() {
     const [editing, setEditing] = useState(null);
     const [confirmation, setConfirmation] = useState(null);
     const [saveError, setSaveError] = useState(null);
+    const [saved, setSaved] = useState(/** @type {null | { label: string, text: string }} */ (null));
     const [saving, setSaving] = useState(false);
     const [historyFor, setHistoryFor] = useState(null);
     const [historyRows, setHistoryRows] = useState(null);
     const [historyError, setHistoryError] = useState(null);
+    // A write the server refused for want of the right: no more write controls.
+    const [writeRefused, setWriteRefused] = useState(/** @type {string | null} */ (null));
 
     // The backend requires money.settings.view for the read. Fail closed here
     // too: without a user, or without the permission, no GET is issued at all —
@@ -100,7 +113,7 @@ export default function MoneySettings() {
             // A 403 stays an authorization failure, not an empty snapshot.
             setError(
                 err?.statusCode === 403
-                    ? 'You do not have permission to view money settings.'
+                    ? 'The server refused: viewing money settings needs the money.settings.view permission.'
                     : err?.message || 'Money settings are unavailable.',
             );
         } finally {
@@ -111,15 +124,18 @@ export default function MoneySettings() {
     useEffect(() => { load(); }, [load]);
 
     const model = buildMoneySettingsModel({ admin: user, snapshot, mode: gateway.mode, error });
+    const canWrite = model.canWrite && !writeRefused;
+    const settings = model.settings.map((s) => (writeRefused ? { ...s, editable: false, reason: s.reason || 'The server refused a change from this account.' } : s));
 
     const beginEdit = (setting) => {
         setEditing(setting);
         setSaveError(null);
+        setSaved(null);
         setConfirmation(buildConfirmation(setting.key, setting.rawValue ?? '', nowLocalInput()));
     };
 
     const onValueChange = (raw) => {
-        setConfirmation((prev) => (prev ? buildConfirmation(prev.key, raw, prev.effectiveFrom) : prev));
+        setConfirmation((prev) => (prev ? buildConfirmation(prev.key, raw, prev.effectiveFrom, prev.note) : prev));
     };
 
     const onEffectiveChange = (effectiveFrom) => {
@@ -131,7 +147,7 @@ export default function MoneySettings() {
     };
 
     const confirm = async () => {
-        if (!confirmation || !model.canWrite) return;
+        if (!confirmation || !canWrite) return;
         const validated = validateSettingValue(confirmation.key, confirmation.rawValue);
         if (!validated.ok) return;
         if (!confirmation.note || !confirmation.note.trim()) {
@@ -141,15 +157,35 @@ export default function MoneySettings() {
         setSaving(true);
         setSaveError(null);
         try {
-            await gateway.update(confirmation.key, {
+            const res = await gateway.update(confirmation.key, {
                 value: validated.value,
                 effectiveFrom: localInputToIso(confirmation.effectiveFrom),
                 note: confirmation.note.trim(),
+            });
+            const stored = readMoneySettingSave(res);
+            if (gateway.mode === MONEY_SETTINGS_MODE.LIVE && !stored) {
+                // A success status without the stored revision is not a confirmation.
+                setSaveError('The change could not be confirmed. Check History before retrying.');
+                await load();
+                return;
+            }
+            const label = editing?.label || confirmation.key;
+            setSaved({
+                label,
+                text: stored
+                    ? `${displayValue(stored.key, stored.value)} ${stored.scheduled ? `will take effect ${at(stored.effectiveFrom) || 'later'}` : 'is in force now'}.`
+                    : `${confirmation.displayValue} (mock gateway).`,
             });
             setEditing(null);
             setConfirmation(null);
             await load();
         } catch (err) {
+            // A permission refusal comes before anything is stored: say so plainly.
+            if (err?.statusCode === 403) {
+                setWriteRefused('Changing money settings needs the money.settings.write permission.');
+                setSaveError('The server refused: changing money settings needs the money.settings.write permission. Nothing was saved.');
+                return;
+            }
             // A confirmed refusal closes the loop; an UNCONFIRMED outcome keeps
             // the dialog and the last authoritative snapshot visible, because
             // claiming "not saved" would be as false as claiming "saved".
@@ -160,10 +196,6 @@ export default function MoneySettings() {
                         ? 'The change could not be confirmed. Check History before retrying.'
                         : 'The change was not saved.'),
             );
-            if (!unconfirmed) {
-                // Refused before storage: nothing changed, so the snapshot holds.
-                setSnapshot((prev) => prev);
-            }
         } finally {
             setSaving(false);
         }
@@ -181,191 +213,200 @@ export default function MoneySettings() {
         }
     };
 
+    const showing = !model.denied && !model.unavailable;
+    const adminSet = settings.filter((s) => s.source === 'revision').length;
+
     return (
-        <div className="space-y-4 p-4">
-            <header className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                    <h1 className="text-lg font-semibold">Money Settings</h1>
-                    <p className="text-sm text-muted-foreground">
-                        Quote lifetimes, FX spreads and the step-up threshold. Rollout flags below are read-only.
-                    </p>
+        <div>
+            <PageHead
+                title="Money Settings"
+                lede="Quote lifetimes, FX spreads and the step-up threshold: exact values, each change with a reason and a time it takes effect."
+                actions={!model.denied ? (
+                    <>
+                        {model.mode === MONEY_SETTINGS_MODE.MOCK && <Tag tone="warn">Mock data, not the live service</Tag>}
+                        <Button icon={RefreshCw} onClick={load} loading={loading && !!snapshot}>Refresh</Button>
+                    </>
+                ) : null}
+            />
+
+            {!model.denied && (
+                <div className="i-stat-row">
+                    <StatCard label="Settings" value={showing ? settings.length.toLocaleString() : null} icon={ListChecks} loading={loading && !snapshot} failed={!loading && model.unavailable} />
+                    <StatCard label="Set by an admin" value={showing ? adminSet.toLocaleString() : null} hint="The rest use their documented default" icon={UserCog} loading={loading && !snapshot} failed={!loading && model.unavailable} />
+                    <StatCard label="Your access" value={canWrite ? 'Can change' : 'Read only'} hint={canWrite ? 'money.settings.write' : writeRefused || 'money.settings.write not granted'} icon={KeyRound} />
                 </div>
-                <div className="flex items-center gap-2">
-                    {!model.denied && model.mode === MONEY_SETTINGS_MODE.MOCK && <Tag tone="warn">Mock data — not a live integration</Tag>}
-                    {!model.denied && !model.canWrite && <Tag tone="neutral">Read only — money.settings.write not granted</Tag>}
-                    {!model.denied && <Button variant="ghost" onClick={load} disabled={loading}>Refresh</Button>}
-                </div>
-            </header>
+            )}
 
             {model.denied && (
-                <Card>
-                    <CardBody>
-                        <p className="font-medium">Money settings are not available to this account.</p>
-                        <p className="text-sm text-muted-foreground">
-                            Viewing money settings requires the money.settings.view permission. No settings were
-                            requested and none are shown.
-                        </p>
-                    </CardBody>
-                </Card>
+                <section className="i-section">
+                    <Card>
+                        <Empty icon={KeyRound} title="Money settings are not available to this account."
+                               body="Viewing them needs the money.settings.view permission. Nothing was requested and nothing is shown." />
+                    </Card>
+                </section>
             )}
 
-            {!model.denied && model.unavailable && (
-                <Card>
-                    <CardBody>
-                        <p className="font-medium">Money settings are unavailable.</p>
-                        <p className="text-sm text-muted-foreground">
-                            {model.errorText || 'No money-settings API is connected in this environment.'}
-                        </p>
-                        <p className="mt-2 text-sm text-muted-foreground">
-                            Nothing is shown rather than invented values, dates or actors.
-                        </p>
-                    </CardBody>
-                </Card>
+            {!model.denied && !loading && model.unavailable && (
+                <section className="i-section">
+                    <Failed
+                        title="Money settings could not be loaded just now."
+                        body={`${model.errorText || 'No money-settings service is connected here.'} Nothing is shown rather than invented values.`}
+                        onRetry={load}
+                    />
+                </section>
             )}
 
-            {!model.denied && !model.unavailable && model.groups.map((group) => (
-                <Card key={group}>
-                    <CardHead><CardTitle>{group}</CardTitle></CardHead>
-                    <CardBody>
-                        <table className="w-full text-sm">
-                            <thead>
-                                <tr className="text-left text-muted-foreground">
-                                    <th className="py-2">Setting</th>
-                                    <th className="py-2">Current</th>
-                                    <th className="py-2">Effective from</th>
-                                    <th className="py-2">Source</th>
-                                    <th className="py-2" />
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {model.settings.filter((s) => s.group === group).map((setting) => (
-                                    <tr key={setting.key} className="border-t border-border align-top">
-                                        <td className="py-2 pr-3">
-                                            <div className="font-medium">{setting.label}</div>
-                                            <div className="text-xs text-muted-foreground">{setting.key}</div>
-                                            <div className="text-xs text-muted-foreground">{setting.description}</div>
-                                            <div className="text-xs text-muted-foreground">{setting.boundHint}</div>
-                                        </td>
-                                        <td className="py-2 pr-3">
-                                            {setting.ownerDecision && !setting.editable ? (
-                                                <span className="text-muted-foreground">{setting.ownerDecision} (owner decision)</span>
-                                            ) : setting.display}
-                                        </td>
-                                        <td className="py-2 pr-3">{setting.effectiveFrom || '—'}</td>
-                                        <td className="py-2 pr-3">{setting.source || '—'}</td>
-                                        <td className="py-2 text-right">
-                                            {setting.editable && (
-                                                <Button variant="secondary" onClick={() => beginEdit({ ...setting, rawValue: '' })}>
-                                                    Change
-                                                </Button>
-                                            )}
-                                            {!setting.editable && setting.reason && (
-                                                <span className="text-xs text-muted-foreground">{setting.reason}</span>
-                                            )}
-                                            <Button variant="ghost" onClick={() => openHistory(setting.key)}>History</Button>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </CardBody>
-                </Card>
-            ))}
-
-            <Card>
-                <CardHead><CardTitle>Rollout flags (read-only)</CardTitle></CardHead>
-                <CardBody>
-                    <p className="mb-3 text-sm text-muted-foreground">
-                        Informational. This portal has no control that can change these; they are changed by the backend release process.
-                    </p>
-                    <ul className="space-y-2 text-sm">
-                        {model.flags.map((flag) => (
-                            <li key={flag.key} className="border-t border-border pt-2">
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="font-medium">{flag.label}</span>
-                                    <Tag tone={flag.value === true ? 'warn' : 'neutral'}>
-                                        {flag.value === null ? 'unknown' : String(flag.value)}
-                                    </Tag>
-                                </div>
-                                <div className="text-xs text-muted-foreground">{flag.explanation}</div>
-                                <div className="text-xs text-muted-foreground">{flag.key}</div>
-                            </li>
-                        ))}
-                    </ul>
-                </CardBody>
-            </Card>
+            {saved && (
+                <section className="i-section">
+                    <div className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm" role="status" style={{ background: 'var(--go-bg)', color: 'var(--text)' }}>
+                        <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: 'var(--go)' }} />
+                        <span className="flex-1">{`Saved, as the server confirmed: ${saved.label}: ${saved.text}`}</span>
+                        <button type="button" aria-label="Dismiss" onClick={() => setSaved(null)}><X className="w-4 h-4" style={{ color: 'var(--text-3)' }} /></button>
+                    </div>
+                </section>
+            )}
 
             {editing && confirmation && (
-                <Card>
-                    <CardHead><CardTitle>Confirm change — {editing.label}</CardTitle></CardHead>
-                    <CardBody>
-                        <Field label="New value" error={confirmation.error || undefined}>
-                            <Input
-                                value={confirmation.rawValue}
-                                onChange={(e) => onValueChange(e.target.value)}
-                                aria-label="New value"
-                            />
-                        </Field>
-                        <Field label="Effective from">
-                            <Input
-                                type="datetime-local"
-                                value={confirmation.effectiveFrom}
-                                onChange={(e) => onEffectiveChange(e.target.value)}
-                                aria-label="Effective from"
-                            />
-                        </Field>
-                        <Field label="Reason (required)">
-                            <Input
-                                value={confirmation.note}
-                                onChange={(e) => onNoteChange(e.target.value)}
-                                aria-label="Reason"
-                                placeholder="Why this change is being made"
-                            />
-                        </Field>
-                        <div className="mt-3 rounded border border-border p-3 text-sm">
-                            <div><span className="text-muted-foreground">Selected value: </span>{confirmation.displayValue}</div>
-                            <div><span className="text-muted-foreground">Effective from: </span>{confirmation.effectiveFrom || 'immediately'}</div>
-                            <div><span className="text-muted-foreground">Reason: </span>{confirmation.note || '—'}</div>
-                        </div>
-                        {saveError && <p className="mt-2 text-sm text-destructive">{saveError}</p>}
-                        <div className="mt-3 flex gap-2">
-                            <Button variant="primary" onClick={confirm} disabled={!model.canWrite || !confirmation.valid || saving}>
-                                {saving ? 'Saving…' : 'Save change'}
-                            </Button>
-                            <Button variant="ghost" onClick={() => { setEditing(null); setConfirmation(null); setSaveError(null); }}>
-                                Cancel
-                            </Button>
-                        </div>
-                    </CardBody>
-                </Card>
+                <section className="i-section">
+                    <Card>
+                        <CardHead><CardTitle>{`Change ${editing.label}`}</CardTitle></CardHead>
+                        <CardBody className="space-y-3">
+                            <div className="grid gap-3 md:grid-cols-2">
+                                <Field label="New value" hint={editing.boundHint} error={confirmation.error || undefined}>
+                                    {({ id }) => <Input id={id} value={confirmation.rawValue} onChange={(e) => onValueChange(e.target.value)} />}
+                                </Field>
+                                <Field label="Takes effect" hint="Empty or now: at once. A later time schedules it.">
+                                    {({ id }) => <Input id={id} type="datetime-local" value={confirmation.effectiveFrom} onChange={(e) => onEffectiveChange(e.target.value)} />}
+                                </Field>
+                            </div>
+                            <Field label="Reason (required, kept in the audit trail)">
+                                {({ id }) => <Input id={id} value={confirmation.note} onChange={(e) => onNoteChange(e.target.value)} placeholder="Why this change is being made" />}
+                            </Field>
+                            <div className="rounded-lg p-3 text-sm space-y-0.5" style={{ background: 'var(--surface-sunk)' }}>
+                                <div><span style={{ color: 'var(--text-3)' }}>New value: </span>{confirmation.displayValue}</div>
+                                <div><span style={{ color: 'var(--text-3)' }}>Takes effect: </span>{confirmation.effectiveFrom ? at(localInputToIso(confirmation.effectiveFrom)) : 'immediately'}</div>
+                                <div><span style={{ color: 'var(--text-3)' }}>Reason: </span>{confirmation.note || '—'}</div>
+                            </div>
+                            {saveError && <Failed inline title={saveError} />}
+                            <div className="flex gap-2">
+                                <Button variant="primary" onClick={confirm} loading={saving} disabled={!canWrite || !confirmation.valid}>Save change</Button>
+                                <Button variant="ghost" disabled={saving} onClick={() => { setEditing(null); setConfirmation(null); setSaveError(null); }}>Cancel</Button>
+                            </div>
+                        </CardBody>
+                    </Card>
+                </section>
             )}
 
-            {!model.denied && historyFor && (
-                <Card>
-                    <CardHead><CardTitle>History — {historyFor}</CardTitle></CardHead>
-                    <CardBody>
-                        {historyError && <p className="text-sm text-destructive">{historyError}</p>}
-                        {historyRows === null && !historyError && <p className="text-sm text-muted-foreground">Loading history…</p>}
-                        {historyRows && historyRows.length === 0 && (
-                            <p className="text-sm text-muted-foreground">No previous revisions were returned for this setting.</p>
-                        )}
-                        {historyRows && historyRows.length > 0 && (
+            {showing && model.groups.map((group) => (
+                <section className="i-section" key={group}>
+                    <div className="i-section__head">
+                        <div><h2 className="i-h2">{group}</h2></div>
+                    </div>
+                    <Card>
+                        <CardBody className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                                <thead>
+                                    <tr className="text-left" style={{ color: 'var(--text-3)' }}>
+                                        <th className="py-2 pr-3 font-medium">Setting</th>
+                                        <th className="py-2 pr-3 font-medium">In force</th>
+                                        <th className="py-2 pr-3 font-medium">Since</th>
+                                        <th className="py-2 pr-3 font-medium">Source</th>
+                                        <th className="py-2" />
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {settings.filter((s) => s.group === group).map((setting) => (
+                                        <tr key={setting.key} className="border-t border-line align-top">
+                                            <td className="py-2 pr-3">
+                                                <div className="font-medium" style={{ color: 'var(--text)' }}>{setting.label}</div>
+                                                <div className="text-xs" style={{ color: 'var(--text-3)' }}>{setting.description}</div>
+                                                <div className="text-xs" style={{ color: 'var(--text-3)' }}>{setting.boundHint}</div>
+                                            </td>
+                                            <td className="py-2 pr-3 f-num" style={{ color: 'var(--text)' }}>
+                                                {setting.ownerDecision && !setting.editable ? `${setting.ownerDecision} (owner decision)` : setting.display}
+                                            </td>
+                                            <td className="py-2 pr-3" style={{ color: 'var(--text-2)' }}>{at(setting.effectiveFrom) || '—'}</td>
+                                            <td className="py-2 pr-3" style={{ color: 'var(--text-2)' }}>{SOURCE_LABEL[setting.source] || setting.source || '—'}</td>
+                                            <td className="py-2 text-right whitespace-nowrap">
+                                                {setting.editable && (
+                                                    <Button size="sm" onClick={() => beginEdit({ ...setting, rawValue: '' })}>Change</Button>
+                                                )}
+                                                <Button size="sm" variant="ghost" icon={History} onClick={() => openHistory(setting.key)}>History</Button>
+                                                {!setting.editable && setting.reason && (
+                                                    <div className="text-xs mt-1 max-w-[16rem] ml-auto whitespace-normal" style={{ color: 'var(--text-3)' }}>{setting.reason}</div>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </CardBody>
+                    </Card>
+                </section>
+            ))}
+
+            {showing && historyFor && (
+                <section className="i-section">
+                    <div className="i-section__head">
+                        <div>
+                            <h2 className="i-h2">{`History of ${MONEY_SETTING_META[historyFor]?.label || historyFor}`}</h2>
+                            <p className="i-section__lede">Every revision, newest first; a scheduled one is marked as such.</p>
+                        </div>
+                        <Button size="sm" variant="ghost" icon={X} onClick={() => setHistoryFor(null)}>Close</Button>
+                    </div>
+                    <Card>
+                        <CardBody>
+                            {historyError ? <Failed inline title={`History could not be loaded: ${historyError}`} onRetry={() => openHistory(historyFor)} />
+                                : historyRows === null ? <div className="i-skel" style={{ height: 48 }} />
+                                : historyRows.length === 0 ? <Empty icon={History} title="No admin has changed this setting." body="It still has its documented default." />
+                                : (
+                                    <ul className="space-y-2 text-sm">
+                                        {historyRows.map((row, i) => (
+                                            <li key={`${row.key}-${i}`} className="border-t border-line pt-2 first:border-0 first:pt-0">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="f-num" style={{ color: 'var(--text)' }}>{displayValue(row.key, row.value)}</span>
+                                                    <Tag tone={row.status === 'active' ? 'ok' : row.status === 'scheduled' ? 'info' : 'neutral'}>{row.status || 'superseded'}</Tag>
+                                                </div>
+                                                <div className="text-xs" style={{ color: 'var(--text-3)' }}>
+                                                    {`From ${at(row.effectiveFrom) || 'a time not stated'}`}
+                                                    {row.updatedBy?.adminName ? ` · by ${row.updatedBy.adminName}` : ''}
+                                                </div>
+                                                {row.reason && <div className="text-xs" style={{ color: 'var(--text-3)' }}>{`Reason: ${row.reason}`}</div>}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                        </CardBody>
+                    </Card>
+                </section>
+            )}
+
+            {showing && (
+                <section className="i-section">
+                    <div className="i-section__head">
+                        <div>
+                            <h2 className="i-h2">Rollout flags</h2>
+                            <p className="i-section__lede">For reading only: they are changed by the backend release process, never from this portal.</p>
+                        </div>
+                    </div>
+                    <Card>
+                        <CardBody>
                             <ul className="space-y-2 text-sm">
-                                {historyRows.map((row, i) => (
-                                    <li key={`${row.key}-${i}`} className="border-t border-border pt-2">
-                                        <div>{displayValue(row.key, row.value)}</div>
-                                        <div className="text-xs text-muted-foreground">
-                                            {row.status || 'superseded'} · effective {row.effectiveFrom || 'not stated'}
-                                            {row.updatedBy?.adminName ? ` · by ${row.updatedBy.adminName}` : ''}
+                                {model.flags.map((flag) => (
+                                    <li key={flag.key} className="border-t border-line pt-2 first:border-0 first:pt-0">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <span className="font-medium" style={{ color: 'var(--text)' }}>{flag.label}</span>
+                                            <Tag tone={flag.value === true ? 'warn' : 'neutral'}>
+                                                {flag.value === true ? 'On' : flag.value === false ? 'Off' : 'Not known'}
+                                            </Tag>
                                         </div>
-                                        {row.reason && <div className="text-xs text-muted-foreground">reason: {row.reason}</div>}
+                                        <div className="text-xs" style={{ color: 'var(--text-3)' }}>{flag.explanation}</div>
                                     </li>
                                 ))}
                             </ul>
-                        )}
-                        <Button variant="ghost" onClick={() => setHistoryFor(null)}>Close history</Button>
-                    </CardBody>
-                </Card>
+                        </CardBody>
+                    </Card>
+                </section>
             )}
         </div>
     );

@@ -1,400 +1,551 @@
+/**
+ * Fee Engine: the platform settings that shape P2P trades and withdrawals and
+ * are not published from the Fee Lab: the vendor's share of the trade fee and
+ * its tier threshold, vendor collateral, payment-rail margins, the fallback
+ * withdrawal and exit fees, and the payment methods vendors can use.
+ *
+ * GET/PUT /api/admin/settings (platform.settings, reserved to super admins and
+ * legacy full admins). The fee rates the Fee Lab owns (the P2P fee per method,
+ * the wallet platform fee, the per-tier cash-out fee) are shown here read-only:
+ * the server refuses a change to them from this page (409 FEE_MANAGED_IN_FEE_LAB).
+ *
+ * Amounts are USDC; nothing here is converted to cedis (the rate field the old
+ * page used is a legacy one the oracle never writes).
+ */
 import { Link } from 'react-router-dom';
-import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useGlobalSettings, useUpdateSettings, useProfitBreakdown } from '@/lib/useAdminData';
-import { Button, ConfirmDestructive } from '@/components/forge';
-import { Input } from '@/components/forge';
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { ArrowDown, ArrowUp, BarChart3, Calculator, Clock, History, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { Button, Card, CardBody, CardHead, CardTitle, ConfirmDestructive, Field, Input, Tag } from '@/components/forge';
+import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import api from '@/lib/api';
-import { readRevenueBreakdown } from '@/lib/revenueBreakdown';
+import { useProfitBreakdown } from '@/lib/useAdminData';
+import { usePaneActive } from '@/lib/paneActive';
 import { projectFeeEngineRevenue } from '@/lib/feeEngineProjection';
 import { readSettingsChange, SETTINGS_CHANGE_ACTION } from '@/lib/feeChangeHistory';
-import { Calculator, Save, AlertTriangle, TrendingUp, RotateCcw, History, BarChart3, Clock, ArrowUp, ArrowDown } from 'lucide-react';
+import {
+  FEE_LAB_OWNED, formatMoney, fractionPct, readAuditLogs, readRevenue, readSettings, readSettingsSave, refusalOf,
+} from '@/lib/readers/finance';
 
-/** @typedef {import('@/types/adminSettings').AdminSettings} AdminSettings */
-/** @typedef {Record<string, string>} FeeForm */
+/** @typedef {import('@/lib/readers/finance').FinanceSettings} FinanceSettings */
 
-function pct(v) { return (parseFloat(String(v)) * 100).toFixed(2); }
-function asPct(v) { return parseFloat(v) / 100; }
+// The fields this page writes, and how each is typed: a percent of something,
+// or a USD amount.
+const FIELDS = /** @type {const} */ ([
+  ['vendorShareUnder1k', 'pct'], ['vendorShareOver1k', 'pct'], ['tierThreshold', 'usd'], ['vendorMinCollateral', 'usd'],
+  ['bankMargin', 'pct'], ['thirdPartyMargin', 'pct'],
+  ['fiatWithdrawalFeePct', 'pct'], ['cryptoWithdrawalFeePct', 'pct'], ['baseExitFeePct', 'pct'],
+]);
+const SETTINGS_KEY = ['admin', 'settings', 'finance'];
+const FEE_LAB_METHODS = new Set(FEE_LAB_OWNED.feeByPaymentMethod);
+const RISK_TIERS = FEE_LAB_OWNED.withdrawalFeeByRiskTier;
 
-/** The form's text values for the saved settings (what Reset goes back to). @param {AdminSettings} s @returns {FeeForm} */
-function formFromSettings(s) {
-  return {
-    p2pFeePct: pct(s.p2pFeePct),
-    bankMargin: pct(s.bankMargin),
-    thirdPartyMargin: pct(s.thirdPartyMargin),
-    vendorShareUnder1k: pct(s.vendorShareUnder1k),
-    vendorShareOver1k: pct(s.vendorShareOver1k),
-    tierThreshold: String(s.tierThreshold),
-    vendorMinCollateral: String(s.vendorMinCollateral),
-    baseExitFeePct: pct(s.baseExitFeePct),
-    fiatWithdrawalFeePct: pct(s.fiatWithdrawalFeePct),
-    cryptoWithdrawalFeePct: pct(s.cryptoWithdrawalFeePct),
-    cryptoPlatformFeePct: pct(s.cryptoPlatformFeePct),
-  };
+/** @param {number | null} f */
+const pctText = (f) => (f == null ? '' : String(Number((f * 100).toFixed(4))));
+/** @param {unknown} v */
+const usdc = (v) => formatMoney(v, 'USDC');
+
+/** @param {FinanceSettings} s @returns {Record<string, string>} */
+function formFrom(s) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const [key, kind] of FIELDS) out[key] = kind === 'pct' ? pctText(s[key]) : (s[key] == null ? '' : String(s[key]));
+  return out;
 }
 
-/** The form's values as the backend stores them (fractions; amounts as numbers). @param {FeeForm} f */
-function formToFractions(f) {
-  return {
-    bankMargin: asPct(f.bankMargin),
-    thirdPartyMargin: asPct(f.thirdPartyMargin),
-    vendorShareUnder1k: asPct(f.vendorShareUnder1k),
-    vendorShareOver1k: asPct(f.vendorShareOver1k),
-    tierThreshold: parseFloat(f.tierThreshold),
-    vendorMinCollateral: parseFloat(f.vendorMinCollateral),
-    baseExitFeePct: asPct(f.baseExitFeePct),
-    fiatWithdrawalFeePct: asPct(f.fiatWithdrawalFeePct),
-    cryptoWithdrawalFeePct: asPct(f.cryptoWithdrawalFeePct),
-    cryptoPlatformFeePct: asPct(f.cryptoPlatformFeePct),
-  };
-}
-
-/** $1.2M / $3.4K / $12.50 @param {number} n */
-function fmtUSD(n) {
-  const v = Number(n) || 0;
-  const sign = v < 0 ? '−' : '';
-  const a = Math.abs(v);
-  if (a >= 1000000) return `${sign}$${(a / 1000000).toFixed(2)}M`;
-  if (a >= 1000) return `${sign}$${(a / 1000).toFixed(1)}K`;
-  return `${sign}$${a.toFixed(2)}`;
-}
-
-/** One amount, or a range when the low and high ends differ. @param {number} low @param {number} high */
-function fmtRange(low, high) {
-  return Math.abs(high - low) < 0.005 ? fmtUSD(low) : `${fmtUSD(low)} – ${fmtUSD(high)}`;
-}
-
-// P2P methods whose rate the Fee Lab publishes (backend src/lib/feeLabCatalog.js).
-const FEE_LAB_P2P_METHODS = new Set(['ZELLE', 'CASHAPP', 'APPLE_PAY', 'GOOGLE_PAY', 'VENMO', 'PAYPAL', 'WISE', 'REVOLUT', 'WESTERN_UNION', 'WIRE_TRANSFER']);
-
-function SettingRow({ label, description, value, onChange, min = 0, max = 100, unit = '%', warning = '', feeLab = false }) {
-  return (
-    <div className="flex items-start gap-4 py-4 border-b border-line last:border-0">
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-ink-primary">{label}</p>
-        <p className="text-xs text-ink-3 mt-0.5">{description}</p>
-        {feeLab && <p className="text-xs text-ink-3 mt-1">Published from the Fee Lab (second factor, audited). <Link to="/fee-lab" className="underline">Change it in the Fee Lab</Link></p>}
-        {warning && <p className="text-xs text-[var(--f-warn)] mt-1">⚠ {warning}</p>}
-      </div>
-      <div className="flex items-center gap-2 w-32 flex-shrink-0">
-        <Input
-          type="number"
-          min={min}
-          max={max}
-          step="0.01"
-          value={value}
-          disabled={feeLab}
-          onChange={(e) => onChange(e.target.value)}
-          className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-sm text-right"
-        />
-        <span className="text-sm text-ink-2">{unit}</span>
-      </div>
-    </div>
-  );
-}
-
-function P2PCalculator({ settings, rate }) {
-  const [amount, setAmount] = useState(500);
-  const [method, setMethod] = useState('3rd_party');
-
-  const threshold = parseFloat(settings.tierThreshold || 1000);
-  const isCorp = amount >= threshold;
-  const vendorShare = isCorp
-    ? parseFloat(settings.vendorShareOver1k || 0.50)
-    : parseFloat(settings.vendorShareUnder1k || 0.40);
-  const adminShare = 1 - vendorShare;
-  const feePct = parseFloat(settings.p2pFeePct || 0.02);
-  const marginPct = method === 'bank'
-    ? parseFloat(settings.bankMargin || 0.03)
-    : parseFloat(settings.thirdPartyMargin || 0.02);
-
-  const platformFee = amount * feePct;
-  const adminEarns = platformFee * adminShare;
-  const vendorEarns = platformFee * vendorShare;
-  const margin = amount * marginPct;
-  const totalPlatform = adminEarns + margin;
-
-  return (
-    <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-4">
-      <div className="flex items-center gap-2">
-        <Calculator className="w-4 h-4 text-[var(--f-ok)]" />
-        <h3 className="text-sm font-semibold text-ink-2">P2P Trade Simulator</h3>
-        <span className="ml-auto text-xs text-ink-3">Live preview</span>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="text-xs text-ink-2 block mb-1">Trade Amount ($)</label>
-          <Input
-            type="number"
-            value={amount}
-            onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
-            className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]"
-          />
-        </div>
-        <div>
-          <label className="text-xs text-ink-2 block mb-1">Payment Method</label>
-          <select
-            value={method}
-            onChange={(e) => setMethod(e.target.value)}
-            className="w-full bg-[var(--f-surface-sunken)] border border-line rounded-lg px-3 py-2 text-sm text-[var(--f-text)]"
-          >
-            <option value="3rd_party">CashApp / PayPal</option>
-            <option value="bank">Bank Transfer</option>
-          </select>
-        </div>
-      </div>
-
-      <div className={`text-xs px-3 py-1.5 rounded-full inline-flex ${isCorp ? 'bg-[var(--f-surface-sunken)] text-[var(--f-tint-color)]' : 'bg-[var(--f-info-bg)] text-[var(--f-info)]'}`}>
-        {isCorp ? `Over $${threshold} — Corporate tier` : `Under $${threshold} — Standard tier`}
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        {[
-          { label: 'Platform Fee Collected', usd: platformFee, color: 'text-[var(--f-ok)]' },
-          { label: `Margin (${(marginPct * 100).toFixed(1)}%)`, usd: margin, color: 'text-[var(--f-info)]' },
-          { label: `Admin Earnings (${(adminShare * 100).toFixed(0)}%)`, usd: adminEarns, color: 'text-[var(--f-tint-color)]' },
-          { label: `Vendor Earnings (${(vendorShare * 100).toFixed(0)}%)`, usd: vendorEarns, color: 'text-[var(--f-warn)]' },
-        ].map(({ label, usd, color }) => (
-          <div key={label} className="bg-[var(--f-surface-sunken)] rounded-lg p-3">
-            <p className="text-xs text-ink-3">{label}</p>
-            <p className={`text-lg font-bold mt-1 ${color}`}>${usd.toFixed(2)}</p>
-            {rate && <p className="text-xs text-ink-3">GHS {(usd * rate).toFixed(2)}</p>}
-          </div>
-        ))}
-      </div>
-
-      <div className="bg-[var(--f-ok-bg)] border border-[var(--f-ok)] rounded-lg p-3 flex justify-between items-center">
-        <span className="text-sm font-medium text-emerald-300">Total Platform Revenue</span>
-        <div className="text-right">
-          <p className="text-xl font-bold text-[var(--f-ok)]">${totalPlatform.toFixed(2)}</p>
-          {rate && <p className="text-xs text-ink-3">GHS {(totalPlatform * rate).toFixed(2)}</p>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function WithdrawalCalculator({ settings, rate }) {
-  const [amount, setAmount] = useState(200);
-  const [type, setType] = useState('fiat');
-  const fiatFee = parseFloat(settings.fiatWithdrawalFeePct || 0.02);
-  const cryptoGas = parseFloat(settings.cryptoWithdrawalFeePct || 0.01);
-  const cryptoPlatform = parseFloat(settings.cryptoPlatformFeePct || 0.00);
-  const feePct = type === 'fiat' ? fiatFee : cryptoGas + cryptoPlatform;
-  const feeAmount = amount * feePct;
-  const userReceives = amount - feeAmount;
-
-  return (
-    <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-4">
-      <div className="flex items-center gap-2">
-        <TrendingUp className="w-4 h-4 text-[var(--f-info)]" />
-        <h3 className="text-sm font-semibold text-ink-2">Withdrawal Simulator</h3>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="text-xs text-ink-2 block mb-1">Withdrawal Amount ($)</label>
-          <Input type="number" value={amount} onChange={(e) => setAmount(parseFloat(e.target.value) || 0)} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-        </div>
-        <div>
-          <label className="text-xs text-ink-2 block mb-1">Type</label>
-          <select value={type} onChange={(e) => setType(e.target.value)} className="w-full bg-[var(--f-surface-sunken)] border border-line rounded-lg px-3 py-2 text-sm text-[var(--f-text)]">
-            <option value="fiat">Fiat (MTN MoMo)</option>
-            <option value="crypto">Crypto (USDC)</option>
-          </select>
-        </div>
-      </div>
-      {type === 'crypto' && (
-        <div className="bg-[var(--f-surface-sunken)] rounded-lg p-3 text-xs space-y-1">
-          <div className="flex justify-between">
-            <span className="text-ink-2">Gas fee ({(cryptoGas * 100).toFixed(2)}%)</span>
-            <span className="text-[var(--f-warn)]">${(amount * cryptoGas).toFixed(2)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-ink-2">Platform fee ({(cryptoPlatform * 100).toFixed(2)}%)</span>
-            <span className="text-[var(--f-tint-color)]">${(amount * cryptoPlatform).toFixed(2)}</span>
-          </div>
-        </div>
-      )}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          { label: 'Total Fee Rate', value: `${(feePct * 100).toFixed(2)}%`, color: 'text-[var(--f-warn)]' },
-          { label: 'Platform Earns', usd: feeAmount, color: 'text-[var(--f-ok)]' },
-          { label: 'User Receives', usd: userReceives, color: 'text-[var(--f-info)]' },
-        ].map(({ label, value, usd, color }) => (
-          <div key={label} className="bg-[var(--f-surface-sunken)] rounded-lg p-3">
-            <p className="text-xs text-ink-3">{label}</p>
-            <p className={`text-base font-bold mt-1 ${color}`}>{value || `$${usd?.toFixed(2)}`}</p>
-            {usd !== undefined && rate && <p className="text-xs text-ink-3">GHS {(usd * rate).toFixed(2)}</p>}
-          </div>
-        ))}
-      </div>
-      {type === 'crypto' && cryptoPlatform === 0 && (
-        <p className="text-xs text-[var(--f-warn)]">Platform crypto fee is 0% — you only earn gas. Set a platform fee below if desired.</p>
-      )}
-    </div>
-  );
-}
-
-
-// ─── PROJECTED REVENUE IMPACT ────────────────────────────────────────────────
 /**
- * Booked revenue (last 30 days, from the profit breakdown) and what the values
- * on this page would do to it at the same volume (lib/feeEngineProjection).
- * @param {{ saved: AdminSettings | undefined, draft: Record<string, number> }} props
+ * The form as the server stores it, or the first problem.
+ * @param {Record<string, string>} form
+ * @returns {{ ok: true, values: Record<string, number> } | { ok: false, error: string }}
  */
-function ProjectedRevenue({ saved, draft }) {
-  const { data, isLoading, isError, refetch } = useProfitBreakdown('30d');
+function formValues(form) {
+  /** @type {Record<string, number>} */
+  const values = {};
+  for (const [key, kind] of FIELDS) {
+    const t = String(form[key] ?? '').trim();
+    if (!/^\d+(\.\d+)?$/.test(t)) return { ok: false, error: `${LABELS[key]}: enter a number.` };
+    const n = Number(t);
+    if (kind === 'pct') {
+      if (n > 100) return { ok: false, error: `${LABELS[key]} can't be above 100%.` };
+      values[key] = Number((n / 100).toFixed(6));
+    } else {
+      values[key] = n;
+    }
+  }
+  return { ok: true, values };
+}
 
-  if (isLoading || isError) {
+/** @type {Record<string, string>} */
+const LABELS = {
+  vendorShareUnder1k: 'Vendor share under the threshold', vendorShareOver1k: 'Vendor share at or over the threshold',
+  tierThreshold: 'Tier threshold', vendorMinCollateral: 'Vendor minimum collateral',
+  bankMargin: 'Bank transfer margin', thirdPartyMargin: 'Third-party margin',
+  fiatWithdrawalFeePct: 'Fallback cash-out fee', cryptoWithdrawalFeePct: 'Crypto gas fee setting', baseExitFeePct: 'Base exit fee',
+};
+
+export default function FeeEngine() {
+  const qc = useQueryClient();
+  const settings = useQuery({
+    queryKey: SETTINGS_KEY,
+    queryFn: async () => {
+      const read = readSettings(await api.settings.get());
+      if (!read) throw new Error('The settings answer was not in the shape this page reads.');
+      return read;
+    },
+  });
+  const saved = settings.data;
+  const [form, setForm] = useState(/** @type {Record<string, string> | null} */ (null));
+  const [problem, setProblem] = useState(/** @type {string | null} */ (null));
+
+  useEffect(() => { if (saved && !form) setForm(formFrom(saved)); }, [saved, form]);
+
+  const checked = form ? formValues(form) : null;
+  const changed = useMemo(() => {
+    if (!saved || !checked || !checked.ok) return [];
+    const values = /** @type {{ values: Record<string, number> }} */ (checked).values;
+    return FIELDS.map(([k]) => k).filter((k) => saved[k] == null || Math.abs(values[k] - Number(saved[k])) > 1e-9);
+  }, [saved, checked]);
+  const dirty = Boolean(form && saved && JSON.stringify(form) !== JSON.stringify(formFrom(saved)));
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!checked || !checked.ok) throw new Error('Fix the values first.');
+      const values = /** @type {{ values: Record<string, number> }} */ (checked).values;
+      // Only what changed, and never a rate the Fee Lab owns.
+      const body = Object.fromEntries(changed.map((k) => [k, values[k]]));
+      return api.settings.update(body);
+    },
+    onSuccess: async (res) => {
+      const ok = readSettingsSave(res);
+      if (ok) {
+        toast.success(`${ok.message} (${ok.fields.length} value${ok.fields.length === 1 ? '' : 's'})`);
+        setProblem(null);
+      } else {
+        setProblem('The server answered without confirming the save. Reload to see what is live.');
+      }
+      qc.invalidateQueries({ queryKey: ['admin', 'audit-log'] });
+      // Refill the form from what the server now holds, not from the old answer.
+      await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+      setForm(null);
+    },
+    onError: (e) => {
+      const r = refusalOf(e);
+      setProblem(r.status === 403 ? `The server refused: ${r.message}` : r.status && r.status < 500 ? r.message : `Not confirmed: ${r.message} Reload to see what is live.`);
+    },
+  });
+
+  const err = refusalOf(settings.error);
+  const head = (
+    <PageHead
+      title="Fee Engine"
+      lede="The trade and withdrawal settings the Fee Lab does not publish: vendor shares, rail margins, fallback fees and payment methods."
+      actions={form && saved ? (
+        <>
+          <Button icon={RotateCcw} disabled={!dirty || save.isPending} onClick={() => { setForm(formFrom(saved)); setProblem(null); }}>Reset</Button>
+          <Button variant="primary" icon={Save} loading={save.isPending} disabled={!dirty || !checked?.ok || changed.length === 0} onClick={() => save.mutate()}>
+            Save changes
+          </Button>
+        </>
+      ) : null}
+    />
+  );
+
+  if (settings.isLoading || settings.isError || !saved || !form) {
     return (
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-6">
-        <h2 className="text-sm font-semibold text-[var(--f-ok)] uppercase tracking-wide mb-3">Projected Revenue Impact</h2>
-        {isLoading
-          ? <p className="text-ink-3 text-sm">Loading revenue data…</p>
-          : <p className="text-ink-3 text-sm">Revenue data could not load. <button type="button" className="underline" onClick={() => refetch()}>Try again</button></p>}
+      <div>
+        {head}
+        {settings.isError ? (
+          <Failed
+            title={err.status === 403 ? 'The server refused: platform settings need the platform.settings permission, held by super admins.' : 'The platform settings could not be loaded just now.'}
+            body={err.message}
+            onRetry={() => settings.refetch()}
+          />
+        ) : (
+          <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 120 }} />)}</div>
+        )}
       </div>
     );
   }
 
-  const revenue = readRevenueBreakdown(data, '30d');
-  const p = projectFeeEngineRevenue({ breakdown: revenue, saved, draft });
-  const days = revenue.periodDays;
-  const deltaUp = p.deltaHighUsdc > 0.005;
-  const deltaDown = p.deltaLowUsdc < -0.005;
-  const deltaTone = deltaUp && !deltaDown ? 'text-[var(--f-ok)]' : deltaDown && !deltaUp ? 'text-[var(--f-bad)]' : 'text-[var(--f-text)]';
-
-  // Recent daily revenue for the sparkline (below zero on a day refunds outweigh fees).
-  const recentDays = revenue.daily.slice(-14);
-  const maxProfit = Math.max(...recentDays.map((d) => Math.abs(d.profitUsdc)), 0.01);
+  /** @param {string} key @param {string} v */
+  const set = (key, v) => { setForm((f) => ({ .../** @type {Record<string, string>} */ (f), [key]: v })); setProblem(null); };
+  const draft = checked && checked.ok ? /** @type {{ values: Record<string, number> }} */ (checked).values : {};
+  const under = Number(form.vendorShareUnder1k) || 0;
+  const over = Number(form.vendorShareOver1k) || 0;
 
   return (
-    <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-6 space-y-4">
-      <div className="flex items-center gap-2">
-        <BarChart3 className="w-4 h-4 text-[var(--f-ok)]" />
-        <h2 className="text-sm font-semibold text-[var(--f-ok)] uppercase tracking-wide">Projected Revenue Impact</h2>
-        <Link to="/profits" className="ml-auto text-xs text-ink-3 underline">Revenue details</Link>
-      </div>
+    <div>
+      {head}
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="bg-[var(--f-surface-sunken)] rounded-xl p-3 border border-line/50">
-          <p className="text-[10px] uppercase tracking-wide text-ink-3">Booked, last {days} days</p>
-          <p className="text-lg font-bold text-[var(--f-text)] mt-1">{fmtUSD(revenue.totalUsdc)}</p>
-          <p className="text-[10px] text-ink-3 mt-0.5">{fmtUSD(revenue.avgDailyUsdc)}/day avg</p>
-        </div>
-        <div className="bg-[var(--f-surface-sunken)] rounded-xl p-3 border border-line/50">
-          <p className="text-[10px] uppercase tracking-wide text-ink-3">With these values, per month</p>
-          <p className={`text-lg font-bold mt-1 ${deltaTone}`}>{fmtRange(p.projectedLowUsdc, p.projectedHighUsdc)}</p>
-          {deltaUp || deltaDown ? (
-            <p className={`text-[10px] mt-0.5 flex items-center gap-1 ${deltaTone}`}>
-              {deltaUp && !deltaDown ? <ArrowUp className="w-2.5 h-2.5" /> : deltaDown && !deltaUp ? <ArrowDown className="w-2.5 h-2.5" /> : null}
-              {fmtRange(p.deltaLowUsdc, p.deltaHighUsdc)} vs {fmtUSD(p.currentMonthlyUsdc)} today
-            </p>
-          ) : (
-            <p className="text-[10px] text-ink-3 mt-0.5">{p.changed ? 'These changes do not move booked revenue' : 'Change a value to see its impact'}</p>
-          )}
-        </div>
-        <div className="bg-[var(--f-surface-sunken)] rounded-xl p-3 border border-line/50">
-          <p className="text-[10px] uppercase tracking-wide text-ink-3">Charges, last {days} days</p>
-          <p className="text-lg font-bold text-[var(--f-text)] mt-1">{revenue.transactions.toLocaleString()}</p>
-          <p className="text-[10px] text-ink-3 mt-0.5">{(revenue.transactions / days).toFixed(revenue.transactions / days < 10 ? 1 : 0)}/day avg</p>
-        </div>
-      </div>
+      {problem && <section className="i-section"><Failed inline title={problem} /></section>}
+      {checked && !checked.ok && <section className="i-section"><Failed inline title={/** @type {{ error: string }} */ (checked).error} /></section>}
 
-      {(p.levers.length > 0 || p.unaffected.length > 0) && (
-        <div className="space-y-2">
-          {p.levers.map((l) => (
-            <div key={l.source} className="bg-[var(--f-surface-sunken)] rounded-lg p-3 border border-line/30">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[var(--f-text)]">{l.label}</span>
-                <span className="text-xs text-ink-2 font-mono">{fmtUSD(l.bookedMonthlyUsdc)} → {fmtRange(l.lowUsdc, l.highUsdc)} /month</span>
-              </div>
-              <p className="text-[10px] text-ink-3 mt-1">{l.note}</p>
-            </div>
-          ))}
-          {p.unaffected.map((u) => (
-            <p key={u.key} className="text-[10px] text-ink-3"><span className="text-ink-2">{u.key}:</span> {u.why}</p>
-          ))}
-        </div>
-      )}
-
-      {/* Revenue by source */}
-      <div>
-        <h3 className="text-xs text-ink-2 mb-2">Revenue by Source ({days}d)</h3>
-        <div className="space-y-1.5">
-          {revenue.sources.map((src) => {
-            const share = revenue.totalUsdc > 0 ? ((src.totalUsdc / revenue.totalUsdc) * 100) : 0;
-            return (
-              <div key={src.source} className="flex items-center gap-3">
-                <span className="text-xs text-ink-2 w-40 truncate" title={src.source}>{src.label}</span>
-                <div className="flex-1 h-2 bg-[var(--f-surface-sunken)] rounded-full overflow-hidden">
-                  <div className="h-full bg-[var(--f-ok)]/60 rounded-full" style={{ width: `${Math.min(100, Math.max(share, src.totalUsdc > 0 ? 2 : 0))}%` }} />
-                </div>
-                <span className="text-xs text-[var(--f-text)] font-mono w-20 text-right">{fmtUSD(src.totalUsdc)}</span>
-                <span className="text-[10px] text-ink-3 w-10 text-right">{share.toFixed(0)}%</span>
-              </div>
-            );
-          })}
-          {revenue.sources.length === 0 && (
-            <p className="text-xs text-ink-3 text-center py-2">No revenue in this period</p>
-          )}
-        </div>
-        {revenue.excluded.count > 0 && (
-          <p className="text-[10px] text-ink-3 mt-2">
-            Not counted: {fmtUSD(revenue.excluded.totalUsdc)} that passed through ({revenue.excluded.items.map((i) => i.label.toLowerCase()).join(', ')}).
-          </p>
-        )}
-      </div>
-
-      {/* 14-day sparkline */}
-      {recentDays.length > 0 && (
-        <div>
-          <h3 className="text-xs text-ink-2 mb-2">Daily Revenue (last {recentDays.length} days)</h3>
-          <div className="flex items-end gap-1 h-16">
-            {recentDays.map((d) => {
-              const height = Math.max((Math.abs(d.profitUsdc) / maxProfit) * 100, 2);
-              return (
-                <div key={d.date} className={`flex-1 ${d.profitUsdc < 0 ? 'bg-[var(--f-bad)]/40' : 'bg-[var(--f-ok)]/40 hover:bg-[var(--f-ok)]/70'} rounded-t transition-colors group relative`} style={{ height: `${height}%` }}>
-                  <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-[var(--f-surface-sunken)] border border-line rounded px-1.5 py-0.5 text-[10px] text-[var(--f-text)] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
-                    {d.date}: {fmtUSD(d.profitUsdc)}
-                  </div>
-                </div>
-              );
-            })}
+      <section className="i-section">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">P2P trades</h2>
+            <p className="i-section__lede">The trade fee rates are published from the Fee Lab; this page sets how the fee is split and when the higher tier applies. A Fee Profile that matches a trade keeps its own split.</p>
           </div>
         </div>
-      )}
-
-      {(deltaUp || deltaDown) && (
-        <div className={`rounded-lg p-3 flex items-center gap-2 ${deltaDown && !deltaUp ? 'bg-[var(--f-bad-bg)] border border-[var(--f-bad)]' : 'bg-[var(--f-ok-bg)] border border-[var(--f-ok)]'}`}>
-          <AlertTriangle className={`w-4 h-4 flex-shrink-0 ${deltaTone}`} />
-          <p className="text-xs text-ink-2">
-            At the same volume, these values would change monthly revenue by {fmtRange(p.deltaLowUsdc, p.deltaHighUsdc)}. Save to apply them.
-          </p>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card>
+            <CardHead><CardTitle>Trade fee and its split</CardTitle></CardHead>
+            <CardBody className="space-y-1">
+              <ReadOnlyRow label="Trade fee, other methods" value={fractionPct(saved.p2pFeePct)} note="Per-method rates and this default are published from the Fee Lab." />
+              <SettingRow label={LABELS.vendorShareUnder1k} unit="%" value={form.vendorShareUnder1k} onChange={(v) => set('vendorShareUnder1k', v)}
+                note={`Trades under ${usdc(Number(form.tierThreshold) || 0)}: Azaman keeps ${Number((100 - under).toFixed(2))}% of the fee.`} />
+              <SettingRow label={LABELS.vendorShareOver1k} unit="%" value={form.vendorShareOver1k} onChange={(v) => set('vendorShareOver1k', v)}
+                note={`Trades at or over the threshold: Azaman keeps ${Number((100 - over).toFixed(2))}% of the fee.`} />
+              <SettingRow label={LABELS.tierThreshold} unit="USD" value={form.tierThreshold} onChange={(v) => set('tierThreshold', v)} note="The trade size where the second split starts." />
+              <SettingRow label={LABELS.vendorMinCollateral} unit="USD" value={form.vendorMinCollateral} onChange={(v) => set('vendorMinCollateral', v)} note="What a vendor must hold in their trading pool to post an ad. Not a fee." />
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHead><CardTitle>Payment rail margins</CardTitle></CardHead>
+            <CardBody className="space-y-1">
+              <p className="text-xs pb-2" style={{ color: 'var(--text-3)' }}>The spread added to the rate on a vendor&apos;s ad by payment method. The vendor keeps it: it is not Azaman revenue.</p>
+              <SettingRow label={LABELS.bankMargin} unit="%" value={form.bankMargin} onChange={(v) => set('bankMargin', v)} note="Bank transfers." />
+              <SettingRow label={LABELS.thirdPartyMargin} unit="%" value={form.thirdPartyMargin} onChange={(v) => set('thirdPartyMargin', v)} note="Cash App, PayPal and the like." />
+            </CardBody>
+          </Card>
         </div>
-      )}
+        <TradeSimulator settings={saved} draft={draft} />
+      </section>
+
+      <section className="i-section">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Withdrawals and exits</h2>
+            <p className="i-section__lede">The cash-out fee is set per risk tier in the Fee Lab; the fallback here applies only to a tier without its own rate.</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card>
+            <CardHead><CardTitle>Cash-out to MoMo, by risk tier</CardTitle></CardHead>
+            <CardBody className="space-y-1">
+              {RISK_TIERS.map((t) => {
+                const own = saved.withdrawalFeeByRiskTier?.[t];
+                return (
+                  <ReadOnlyRow key={t} label={t.replace('_', ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}
+                    value={own != null ? fractionPct(own) : `${form.fiatWithdrawalFeePct || '?'}% (fallback)`}
+                    note={own != null ? 'Its own rate, from the Fee Lab.' : 'No rate of its own: the fallback below applies.'} />
+                );
+              })}
+              <ReadOnlyRow label="Wallet withdrawal platform fee" value={fractionPct(saved.cryptoPlatformFeePct)} note="On every wallet withdrawal; published from the Fee Lab." />
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHead><CardTitle>Fallbacks set here</CardTitle></CardHead>
+            <CardBody className="space-y-1">
+              <SettingRow label={LABELS.fiatWithdrawalFeePct} unit="%" value={form.fiatWithdrawalFeePct} onChange={(v) => set('fiatWithdrawalFeePct', v)} note="For a risk tier with no cash-out rate of its own." />
+              <SettingRow label={LABELS.baseExitFeePct} unit="%" value={form.baseExitFeePct} onChange={(v) => set('baseExitFeePct', v)} note="Used only when the fallback cash-out fee is empty." />
+              <SettingRow label={LABELS.cryptoWithdrawalFeePct} unit="%" value={form.cryptoWithdrawalFeePct} onChange={(v) => set('cryptoWithdrawalFeePct', v)} note="Stored, but the app does not read it: the network charge comes from the network price (see the Fee Lab)." />
+            </CardBody>
+          </Card>
+        </div>
+      </section>
+
+      <PaymentMethods saved={saved} onSaved={() => qc.invalidateQueries({ queryKey: SETTINGS_KEY })} />
+
+      <ProjectedRevenue saved={saved} draft={draft} />
+
+      <ChangeHistory />
     </div>
   );
 }
 
-// ─── CHANGE HISTORY ──────────────────────────────────────────────────────────
+/** @param {{ label: string, value: string, onChange: (v: string) => void, unit: string, note?: string }} props */
+function SettingRow({ label, value, onChange, unit, note }) {
+  return (
+    <div className="flex items-start gap-4 py-2 border-b border-line last:border-0">
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>{label}</p>
+        {note && <p className="text-xs mt-0.5" style={{ color: 'var(--text-3)' }}>{note}</p>}
+      </div>
+      <div className="flex items-center gap-2 w-32 flex-shrink-0">
+        <Input inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className="text-right" />
+        <span className="text-sm" style={{ color: 'var(--text-2)' }}>{unit}</span>
+      </div>
+    </div>
+  );
+}
+
+/** @param {{ label: string, value: string, note?: string }} props */
+function ReadOnlyRow({ label, value, note }) {
+  return (
+    <div className="flex items-start gap-4 py-2 border-b border-line last:border-0">
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>{label}</p>
+        {note && <p className="text-xs mt-0.5" style={{ color: 'var(--text-3)' }}>{note} <Link to="/fee-lab" className="underline">Fee Lab</Link></p>}
+      </div>
+      <span className="text-sm font-semibold f-num shrink-0" style={{ color: 'var(--text)' }}>{value}</span>
+    </div>
+  );
+}
+
+/**
+ * One trade, with the saved trade fee for its method and the split as typed.
+ * @param {{ settings: FinanceSettings, draft: Record<string, number> }} props
+ */
+function TradeSimulator({ settings, draft }) {
+  const methods = settings.supportedPaymentMethods || [];
+  const [amountText, setAmountText] = useState('500');
+  const [method, setMethod] = useState(methods[0]?.key || '');
+  const amount = Number(amountText);
+  const threshold = draft.tierThreshold ?? settings.tierThreshold;
+  const feeRate = settings.feeByPaymentMethod?.[method] ?? settings.p2pFeePct;
+  const vendorShare = threshold != null && amount >= threshold
+    ? (draft.vendorShareOver1k ?? settings.vendorShareOver1k)
+    : (draft.vendorShareUnder1k ?? settings.vendorShareUnder1k);
+  const ready = Number.isFinite(amount) && amount > 0 && feeRate != null && vendorShare != null;
+  const fee = ready ? amount * /** @type {number} */ (feeRate) : null;
+  const azaman = fee != null ? fee * (1 - /** @type {number} */ (vendorShare)) : null;
+  const vendor = fee != null ? fee * /** @type {number} */ (vendorShare) : null;
+
+  return (
+    <Card>
+      <CardHead><CardTitle><Calculator className="mr-1 inline h-4 w-4" aria-hidden />One trade, with these values</CardTitle></CardHead>
+      <CardBody className="space-y-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Trade amount (USD)">{({ id }) => <Input id={id} className="w-32" inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} />}</Field>
+          <Field label="Payment method">
+            {({ id }) => (
+              <select id={id} className="f-input" value={method} onChange={(e) => setMethod(e.target.value)}>
+                {methods.length === 0 && <option value="">Other methods</option>}
+                {methods.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+              </select>
+            )}
+          </Field>
+        </div>
+        {ready ? (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <StatCard label={`Trade fee (${fractionPct(feeRate)})`} value={usdc(fee)} />
+            <StatCard label={`Azaman keeps (${fractionPct(1 - /** @type {number} */ (vendorShare))})`} value={usdc(azaman)} />
+            <StatCard label={`Vendor gets (${fractionPct(vendorShare)})`} value={usdc(vendor)} />
+          </div>
+        ) : <p className="text-sm" style={{ color: 'var(--text-3)' }}>Enter an amount above zero.</p>}
+        <p className="text-xs" style={{ color: 'var(--text-3)' }}>A Fee Profile that matches the trade replaces this fee and split. The rail margin is in the vendor&apos;s price and is not counted here.</p>
+      </CardBody>
+    </Card>
+  );
+}
+
+/**
+ * The payment methods vendors can use, and the rate of a method the Fee Lab
+ * does not publish. Saved with one PUT, on purpose (never per keystroke).
+ * @param {{ saved: FinanceSettings, onSaved: () => void }} props
+ */
+function PaymentMethods({ saved, onSaved }) {
+  const inUse = usePaneActive();
+  const [methods, setMethods] = useState(() => saved.supportedPaymentMethods || []);
+  const [rates, setRates] = useState(() => /** @type {Record<string, string>} */ (Object.fromEntries(
+    Object.entries(saved.feeByPaymentMethod || {}).map(([k, v]) => [k, pctText(v)]),
+  )));
+  const [adding, setAdding] = useState(/** @type {null | { key: string, label: string, riskLevel: string, rate: string, fields: string }} */ (null));
+  const [removeKey, setRemoveKey] = useState(/** @type {string | null} */ (null));
+  const [problem, setProblem] = useState(/** @type {string | null} */ (null));
+  const [busy, setBusy] = useState(false);
+  const unreadable = saved.supportedPaymentMethods == null || saved.feeByPaymentMethod == null;
+
+  const reset = () => {
+    setMethods(saved.supportedPaymentMethods || []);
+    setRates(Object.fromEntries(Object.entries(saved.feeByPaymentMethod || {}).map(([k, v]) => [k, pctText(v)])));
+    setProblem(null);
+  };
+  const dirty = JSON.stringify(methods) !== JSON.stringify(saved.supportedPaymentMethods || [])
+    || Object.entries(rates).some(([k, v]) => pctText(saved.feeByPaymentMethod?.[k] ?? null) !== v);
+
+  const submit = async () => {
+    /** @type {Record<string, number>} */
+    const fees = { ...(saved.feeByPaymentMethod || {}) };
+    for (const [k, v] of Object.entries(rates)) {
+      if (FEE_LAB_METHODS.has(k)) continue; // the Fee Lab's, sent as the server has them
+      if (!methods.some((m) => m.key === k)) { delete fees[k]; continue; }
+      if (!/^\d+(\.\d+)?$/.test(v.trim()) || Number(v) > 100) { setProblem(`The rate for ${k} is not a percent from 0 to 100.`); return; }
+      fees[k] = Number((Number(v) / 100).toFixed(6));
+    }
+    setBusy(true);
+    setProblem(null);
+    try {
+      const ok = readSettingsSave(await api.settings.update({ supportedPaymentMethods: methods, feeByPaymentMethod: fees }));
+      if (ok) toast.success('Payment methods saved.');
+      else setProblem('The server answered without confirming the save. Reload to see what is live.');
+      onSaved();
+    } catch (e) {
+      const r = refusalOf(e);
+      setProblem(r.status && r.status < 500 ? `The server refused: ${r.message}` : `Not confirmed: ${r.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addMethod = () => {
+    if (!adding) return;
+    const key = adding.key.trim().toUpperCase().replace(/[\s-]+/g, '_');
+    if (!key || !adding.label.trim()) { setProblem('A new method needs a key and a label.'); return; }
+    if (methods.some((m) => m.key === key)) { setProblem(`${key} is already listed.`); return; }
+    if (!/^\d+(\.\d+)?$/.test(adding.rate.trim()) || Number(adding.rate) > 100) { setProblem('Give the new method a fee rate from 0 to 100%.'); return; }
+    const fields = adding.fields.split(',').map((s) => s.trim()).filter(Boolean)
+      .map((label) => ({ name: label.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label, type: 'text', placeholder: '' }));
+    setMethods((m) => [...m, { key, label: adding.label.trim(), riskLevel: adding.riskLevel, requiredFields: fields }]);
+    if (!FEE_LAB_METHODS.has(key)) setRates((r) => ({ ...r, [key]: adding.rate.trim() }));
+    setAdding(null);
+    setProblem(null);
+  };
+
+  return (
+    <section className="i-section">
+      <div className="i-section__head">
+        <div>
+          <h2 className="i-h2">Payment methods</h2>
+          <p className="i-section__lede">The methods vendors can offer and what each asks for. The main methods&apos; rates come from the <Link to="/fee-lab" className="underline">Fee Lab</Link>; a method it does not list is priced here.</p>
+        </div>
+        <div className="flex gap-2">
+          <Button size="sm" icon={Plus} disabled={unreadable} onClick={() => setAdding({ key: '', label: '', riskLevel: 'MEDIUM', rate: '', fields: '' })}>Add a method</Button>
+          <Button size="sm" disabled={!dirty || busy} onClick={reset}>Undo</Button>
+          <Button size="sm" variant="primary" icon={Save} loading={busy} disabled={!dirty || unreadable} onClick={submit}>Save methods</Button>
+        </div>
+      </div>
+      <Card>
+        <CardBody className="space-y-2">
+          {unreadable ? (
+            <Failed inline title="The payment methods or their rates came back in a shape this page cannot read, so they cannot be edited here." />
+          ) : methods.length === 0 ? (
+            <Empty title="No payment methods are set up." body="Add one so vendors can offer it." />
+          ) : methods.map((m) => {
+            const fromLab = FEE_LAB_METHODS.has(m.key);
+            return (
+              <div key={m.key} className="flex items-center gap-3 rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium" style={{ color: 'var(--text)' }}>{m.label}</span>
+                    <Tag status={m.riskLevel} />
+                  </div>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-3)' }}>Asks for: {m.requiredFields.map((f) => f.label).filter(Boolean).join(', ') || 'nothing'}</p>
+                </div>
+                <div className="flex items-center gap-2 w-28">
+                  <Input inputMode="decimal" className="text-right" aria-label={`${m.label} fee rate`}
+                         value={fromLab ? pctText(saved.feeByPaymentMethod?.[m.key] ?? saved.p2pFeePct) : (rates[m.key] ?? '')}
+                         disabled={fromLab} title={fromLab ? 'Published from the Fee Lab' : undefined}
+                         onChange={(e) => setRates((r) => ({ ...r, [m.key]: e.target.value }))} />
+                  <span className="text-xs" style={{ color: 'var(--text-2)' }}>%</span>
+                </div>
+                <Button size="sm" variant="ghost" icon={Trash2} aria-label={`Remove ${m.label}`} onClick={() => setRemoveKey(m.key)} />
+              </div>
+            );
+          })}
+
+          {adding && (
+            <div className="rounded-xl border border-line p-4 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-4">
+                <Field label="Key">{({ id }) => <Input id={id} placeholder="CHIPPER" value={adding.key} onChange={(e) => setAdding({ ...adding, key: e.target.value })} />}</Field>
+                <Field label="Label">{({ id }) => <Input id={id} placeholder="Chipper Cash" value={adding.label} onChange={(e) => setAdding({ ...adding, label: e.target.value })} />}</Field>
+                <Field label="Risk">
+                  {({ id }) => (
+                    <select id={id} className="f-input" value={adding.riskLevel} onChange={(e) => setAdding({ ...adding, riskLevel: e.target.value })}>
+                      <option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option>
+                    </select>
+                  )}
+                </Field>
+                <Field label="Fee rate (%)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="2" value={adding.rate} onChange={(e) => setAdding({ ...adding, rate: e.target.value })} />}</Field>
+              </div>
+              <Field label="What the vendor must give (labels, separated by commas)">
+                {({ id }) => <Input id={id} placeholder="Chipper tag, Phone number" value={adding.fields} onChange={(e) => setAdding({ ...adding, fields: e.target.value })} />}
+              </Field>
+              <div className="flex gap-2">
+                <Button size="sm" variant="primary" onClick={addMethod}>Add to the list</Button>
+                <Button size="sm" variant="ghost" onClick={() => setAdding(null)}>Cancel</Button>
+              </div>
+            </div>
+          )}
+          {problem && <Failed inline title={problem} />}
+          {dirty && <p className="text-xs" style={{ color: 'var(--hold)' }}>Not saved yet: vendors still see the list as it was.</p>}
+        </CardBody>
+      </Card>
+      <ConfirmDestructive
+        open={!!removeKey && inUse}
+        title="Take this method off the list?"
+        body={removeKey ? `${removeKey} will no longer be offered once you save. Vendors who use it will need another method.` : ''}
+        confirmLabel="Take it off"
+        loading={false}
+        onConfirm={() => { setMethods((m) => m.filter((x) => x.key !== removeKey)); setRemoveKey(null); }}
+        onClose={() => setRemoveKey(null)}
+      />
+    </section>
+  );
+}
+
+/**
+ * Booked revenue (last 30 days) and what the values typed on this page would
+ * do to it at the same volume (lib/feeEngineProjection).
+ * @param {{ saved: FinanceSettings, draft: Record<string, number> }} props
+ */
+function ProjectedRevenue({ saved, draft }) {
+  const q = useProfitBreakdown('30d');
+  const revenue = q.data ? readRevenue(q.data, '30d') : null;
+  const failed = q.isError || (!q.isLoading && !revenue);
+  const p = revenue ? projectFeeEngineRevenue({ breakdown: revenue, saved, draft }) : null;
+  /** @param {number} low @param {number} high */
+  const range = (low, high) => (Math.abs(high - low) < 0.005 ? usdc(low) : `${usdc(low)} – ${usdc(high)}`);
+
+  return (
+    <section className="i-section">
+      <div className="i-section__head">
+        <div>
+          <h2 className="i-h2">What these values would do to revenue</h2>
+          <p className="i-section__lede">Booked revenue from the last 30 days, and the same volume under the values typed above. <Link to="/profits" className="underline">Revenue details</Link></p>
+        </div>
+      </div>
+      <div className="i-stat-row">
+        <StatCard label="Booked, last 30 days" value={revenue ? usdc(revenue.totalUsdc) : null} hint={revenue ? `${usdc(revenue.avgDailyUsdc)} a day` : undefined} icon={BarChart3} loading={q.isLoading} failed={failed} />
+        <StatCard
+          label="With these values, a month"
+          value={p ? range(p.projectedLowUsdc, p.projectedHighUsdc) : null}
+          hint={p ? (p.levers.length ? `${range(p.deltaLowUsdc, p.deltaHighUsdc)} against ${usdc(p.currentMonthlyUsdc)} today` : p.changed ? 'These changes do not move booked revenue' : 'Change a value to see its effect') : undefined}
+          loading={q.isLoading} failed={failed}
+        />
+        <StatCard label="Charges, last 30 days" value={revenue ? revenue.transactions.toLocaleString() : null} loading={q.isLoading} failed={failed} />
+      </div>
+      {failed && (
+        <Failed inline title={q.isError ? `Revenue could not be loaded: ${refusalOf(q.error).message}` : 'The revenue answer was not in the shape this page reads.'} onRetry={() => q.refetch()} />
+      )}
+      {p && (p.levers.length > 0 || p.unaffected.length > 0) && (
+        <Card>
+          <CardBody className="space-y-2">
+            {p.levers.map((l) => (
+              <div key={l.source} className="rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium" style={{ color: 'var(--text)' }}>{l.label}</span>
+                  <span className="text-sm f-num" style={{ color: 'var(--text-2)' }}>{usdc(l.bookedMonthlyUsdc)} → {range(l.lowUsdc, l.highUsdc)} a month</span>
+                </div>
+                <p className="text-xs mt-1" style={{ color: 'var(--text-3)' }}>{l.note}</p>
+              </div>
+            ))}
+            {p.unaffected.map((u) => (
+              <p key={u.key} className="text-xs" style={{ color: 'var(--text-3)' }}><span style={{ color: 'var(--text-2)' }}>{LABELS[u.key] || u.key}:</span> {u.why}</p>
+            ))}
+          </CardBody>
+        </Card>
+      )}
+    </section>
+  );
+}
+
 /** @param {unknown} key @param {unknown} v */
 function fmtValue(key, v) {
   if (v === undefined || v === null || v === '') return '?';
   const n = typeof v === 'number' || typeof v === 'string' ? parseFloat(String(v)) : NaN;
   if (isNaN(n)) return String(v);
   const k = String(key).toLowerCase();
-  if (k.includes('pct') || k.includes('margin') || k.includes('share')) return `${(n * 100).toFixed(2)}%`;
+  if (k.includes('pct') || k.includes('margin') || k.includes('share')) return `${Number((n * 100).toFixed(4))}%`;
   return String(n);
 }
 
 /** @param {string | null} d */
 function timeAgo(d) {
   if (!d) return '—';
-  const diff = Date.now() - new Date(d).getTime();
-  const mins = Math.floor(diff / 60000);
+  const mins = Math.floor((Date.now() - new Date(d).getTime()) / 60000);
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
@@ -407,405 +558,61 @@ function timeAgo(d) {
 function ChangeHistory() {
   // Every settings change (this page, a Fee Lab publish, money settings) is
   // logged as UPDATE_SETTINGS; lib/feeChangeHistory reads each origin's shape.
-  const { data, isLoading, isError } = useQuery({
+  const q = useQuery({
     queryKey: ['admin', 'audit-log', 'fee-changes'],
-    queryFn: () => api.auditLog.list(1, { action: SETTINGS_CHANGE_ACTION }),
-    staleTime: 30000,
+    queryFn: async () => {
+      const logs = readAuditLogs(await api.auditLog.list(1, { action: SETTINGS_CHANGE_ACTION }));
+      if (!logs) throw new Error('The change log was not in the shape this page reads.');
+      return logs.map(readSettingsChange);
+    },
+    staleTime: 30_000,
   });
-
-  const entries = (Array.isArray(data?.logs) ? data.logs : []).map(readSettingsChange);
+  const entries = q.data || [];
 
   return (
-    <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-6 space-y-3">
-      <div className="flex items-center gap-2">
-        <History className="w-4 h-4 text-[var(--f-info)]" />
-        <h2 className="text-sm font-semibold text-[var(--f-info)] uppercase tracking-wide">Fee Change History</h2>
+    <section className="i-section">
+      <div className="i-section__head">
+        <div>
+          <h2 className="i-h2">Recent settings changes</h2>
+          <p className="i-section__lede">From this page, the Fee Lab and Money Settings, newest first. Reading it needs audit.view.</p>
+        </div>
       </div>
-
-      {isLoading && <p className="text-ink-3 text-sm">Loading…</p>}
-      {isError && <p className="text-ink-3 text-sm">The change history could not load.</p>}
-
-      {!isLoading && !isError && entries.length === 0 && (
-        <p className="text-ink-3 text-sm text-center py-3">No fee changes logged</p>
-      )}
-
-      {!isLoading && entries.length > 0 && (
-        <div className="space-y-2">
-          {entries.slice(0, 10).map((entry) => (
-            <div key={entry.id} className="bg-[var(--f-surface-sunken)] rounded-lg p-3 border border-line/30">
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-3 h-3 text-ink-3" />
-                  <span className="text-xs text-ink-2">{entry.who}</span>
-                  <span className="text-[10px] text-ink-3">{timeAgo(entry.at)}</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-line/50 text-ink-3">{entry.origin}</span>
-                </div>
-                <span className="text-[10px] text-ink-3">{entry.items.length} field{entry.items.length !== 1 ? 's' : ''} changed</span>
-              </div>
-              {entry.reason && <p className="text-[10px] text-ink-3 mt-0.5">“{entry.reason}”</p>}
-              <div className="flex flex-wrap gap-1.5 mt-1.5">
-                {entry.items.slice(0, 5).map((item) => (
-                  <span key={item.key} title={`${fmtValue(item.key, item.old)} → ${fmtValue(item.key, item.new)}`}
-                    className="text-[10px] px-2 py-0.5 rounded-full bg-line/50 text-ink-2 inline-flex items-center gap-1">
-                    {item.key}
-                    {item.direction === 'up' && <ArrowUp className="w-2.5 h-2.5 text-[var(--f-ok)]" />}
-                    {item.direction === 'down' && <ArrowDown className="w-2.5 h-2.5 text-[var(--f-bad)]" />}
-                  </span>
+      <Card>
+        <CardBody>
+          {q.isLoading ? <div className="i-skel" style={{ height: 60 }} />
+            : q.isError ? <Failed inline title={`The change log could not be loaded: ${refusalOf(q.error).message}`} onRetry={() => q.refetch()} />
+            : entries.length === 0 ? <Empty icon={History} title="No settings change has been logged yet." />
+            : (
+              <div className="space-y-2">
+                {entries.slice(0, 10).map((entry) => (
+                  <div key={entry.id} className="rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Clock className="w-3 h-3 shrink-0" style={{ color: 'var(--text-3)' }} />
+                        <span className="text-xs" style={{ color: 'var(--text-2)' }}>{entry.who}</span>
+                        <span className="text-xs" style={{ color: 'var(--text-3)' }}>{timeAgo(entry.at)}</span>
+                        <Tag tone="neutral" dot={false}>{entry.origin}</Tag>
+                      </div>
+                      <span className="text-xs shrink-0" style={{ color: 'var(--text-3)' }}>{entry.items.length} field{entry.items.length !== 1 ? 's' : ''}</span>
+                    </div>
+                    {entry.reason && <p className="text-xs mt-0.5" style={{ color: 'var(--text-3)' }}>“{entry.reason}”</p>}
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {entry.items.slice(0, 5).map((item) => (
+                        <span key={item.key} title={`${fmtValue(item.key, item.old)} → ${fmtValue(item.key, item.new)}`}
+                              className="text-xs px-2 py-0.5 rounded-full inline-flex items-center gap-1" style={{ background: 'var(--surface)', color: 'var(--text-2)' }}>
+                          {item.key}
+                          {item.direction === 'up' && <ArrowUp className="w-2.5 h-2.5" style={{ color: 'var(--go)' }} />}
+                          {item.direction === 'down' && <ArrowDown className="w-2.5 h-2.5" style={{ color: 'var(--stop)' }} />}
+                        </span>
+                      ))}
+                      {entry.items.length > 5 && <span className="text-xs px-2 py-0.5" style={{ color: 'var(--text-3)' }}>+{entry.items.length - 5} more</span>}
+                    </div>
+                  </div>
                 ))}
-                {entry.items.length > 5 && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-line/50 text-ink-3">
-                    +{entry.items.length - 5} more
-                  </span>
-                )}
               </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export default function FeeEngine() {
-  const globalSettings = useGlobalSettings();
-  const { isLoading } = globalSettings;
-  /** @type {AdminSettings | undefined} */
-  const serverSettings = globalSettings.data;
-  const { mutate: updateSettings, isPending } = useUpdateSettings();
-  // Cedi amounts use the live rate from settings, never a made-up default.
-  const liveRate = Number(serverSettings?.liveUsdToGhs);
-  const rate = Number.isFinite(liveRate) && liveRate > 0 ? liveRate : null;
-
-  const [form, setForm] = useState(/** @type {FeeForm} */ ({}));
-  const [dirty, setDirty] = useState(false);
-
-  useEffect(() => {
-    if (serverSettings && Object.keys(form).length === 0) {
-      setForm(formFromSettings(serverSettings));
-    }
-  }, [serverSettings]);
-
-  function set(key, val) {
-    setForm((f) => ({ ...f, [key]: val }));
-    setDirty(true);
-  }
-
-  function handleSave() {
-    const payload = {
-      p2pFeePct: asPct(form.p2pFeePct),
-      bankMargin: asPct(form.bankMargin),
-      thirdPartyMargin: asPct(form.thirdPartyMargin),
-      vendorShareUnder1k: asPct(form.vendorShareUnder1k),
-      vendorShareOver1k: asPct(form.vendorShareOver1k),
-      tierThreshold: parseFloat(form.tierThreshold),
-      vendorMinCollateral: parseFloat(form.vendorMinCollateral),
-      baseExitFeePct: asPct(form.baseExitFeePct),
-      fiatWithdrawalFeePct: asPct(form.fiatWithdrawalFeePct),
-      cryptoWithdrawalFeePct: asPct(form.cryptoWithdrawalFeePct),
-      cryptoPlatformFeePct: asPct(form.cryptoPlatformFeePct),
-    };
-    updateSettings(payload, {
-      onSuccess: () => { toast.success('Settings saved — applies to next transaction immediately'); setDirty(false); },
-      onError: (e) => toast.error(e.message),
-    });
-  }
-
-  const liveSettings = {
-    p2pFeePct: asPct(form.p2pFeePct || 2),
-    bankMargin: asPct(form.bankMargin || 3),
-    thirdPartyMargin: asPct(form.thirdPartyMargin || 2),
-    vendorShareUnder1k: asPct(form.vendorShareUnder1k || 40),
-    vendorShareOver1k: asPct(form.vendorShareOver1k || 50),
-    tierThreshold: form.tierThreshold || 1000,
-    fiatWithdrawalFeePct: asPct(form.fiatWithdrawalFeePct || 2),
-    cryptoWithdrawalFeePct: asPct(form.cryptoWithdrawalFeePct || 1),
-    cryptoPlatformFeePct: asPct(String(form.cryptoPlatformFeePct || 0)),
-  };
-
-  const vendorUnder = parseFloat(String(form.vendorShareUnder1k || 0));
-  const vendorOver = parseFloat(String(form.vendorShareOver1k || 0));
-
-  if (isLoading) return <div className="text-ink-2 text-sm p-8 text-center">Loading settings…</div>;
-
-  return (
-    <div className="space-y-6 max-w-5xl">
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--f-text)]">Fee Engine</h1>
-          <p className="text-sm text-ink-2 mt-1">Every value is fully adjustable. Changes apply to the very next transaction — no restart needed.</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => { if (serverSettings) setForm(formFromSettings(serverSettings)); setDirty(false); }} className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-            <RotateCcw className="w-3.5 h-3.5 mr-2" /> Reset
-          </Button>
-          {dirty && (
-            <Button onClick={handleSave} disabled={isPending} className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)]">
-              <Save className="w-3.5 h-3.5 mr-2" /> Save Changes
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {dirty && (
-        <div className="bg-[var(--f-warn-bg)] border border-amber-500/30 rounded-xl p-3 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-[var(--f-warn)] flex-shrink-0" />
-          <p className="text-xs text-amber-300">Unsaved changes — simulators already reflect your new values. Save to apply to live transactions.</p>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="space-y-4">
-          {/* P2P Fees */}
-          <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5">
-            <h2 className="text-sm font-semibold text-[var(--f-ok)] uppercase tracking-wide mb-1">P2P Trade Fees</h2>
-            <p className="text-xs text-ink-3 mb-4">Charged to the buyer on every trade completion.</p>
-            <SettingRow
-              label="Base P2P Fee"
-              description="Percentage of trade amount collected as platform fee"
-              value={form.p2pFeePct || ''} onChange={(v) => set('p2pFeePct', v)}
-              feeLab
-              warning={parseFloat(form.p2pFeePct) > 5 ? 'High fee may discourage trades' : undefined}
-            />
-          </div>
-
-          {/* Revenue Split */}
-          <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5">
-            <h2 className="text-sm font-semibold text-[var(--f-info)] uppercase tracking-wide mb-1">Revenue Split</h2>
-            <p className="text-xs text-ink-3 mb-4">How the platform fee is divided. Admin share = 100% minus Vendor share.</p>
-            <SettingRow
-              label="Vendor Share (Under Threshold)"
-              description={`Trades under $${form.tierThreshold || 1000} — Admin gets ${(100 - vendorUnder).toFixed(2)}%`}
-              value={form.vendorShareUnder1k || ''} onChange={(v) => set('vendorShareUnder1k', v)}
-              warning={vendorUnder < 30 ? 'Very low vendor share may discourage vendor participation' : undefined}
-            />
-            <SettingRow
-              label="Vendor Share (Over Threshold)"
-              description={`Trades at or over $${form.tierThreshold || 1000} — Admin gets ${(100 - vendorOver).toFixed(2)}%`}
-              value={form.vendorShareOver1k || ''} onChange={(v) => set('vendorShareOver1k', v)}
-            />
-            <SettingRow
-              label="Tier Threshold"
-              description="USD amount above which the higher-value split applies"
-              value={form.tierThreshold || ''} onChange={(v) => set('tierThreshold', v)}
-              unit="USD" min={0} max={100000}
-            />
-            <SettingRow
-              label="Vendor Min Collateral"
-              description="Minimum trading pool balance required for a vendor to post an ad"
-              value={form.vendorMinCollateral || ''} onChange={(v) => set('vendorMinCollateral', v)}
-              unit="USD" min={0} max={100000}
-            />
-          </div>
-
-          {/* Margins */}
-          <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5">
-            <h2 className="text-sm font-semibold text-[var(--f-tint-color)] uppercase tracking-wide mb-1">Payment Rail Margins</h2>
-            <p className="text-xs text-ink-3 mb-4">Spread added on top of oracle rate per payment method.</p>
-            <SettingRow label="Bank Transfer Margin" description="Applied when payment method is bank transfer" value={form.bankMargin || ''} onChange={(v) => set('bankMargin', v)} />
-            <SettingRow label="3rd Party Margin" description="Applied for CashApp, PayPal, and similar" value={form.thirdPartyMargin || ''} onChange={(v) => set('thirdPartyMargin', v)} />
-          </div>
-
-          {/* Withdrawal and Exit Fees */}
-          <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5">
-            <h2 className="text-sm font-semibold text-[var(--f-warn)] uppercase tracking-wide mb-1">Withdrawal and Exit Fees</h2>
-            <p className="text-xs text-ink-3 mb-4">Charged when users or vendors withdraw from the platform. All can be set to zero.</p>
-            <SettingRow label="Fiat Withdrawal Fee" description="Fee on GHS withdrawals via MTN MoMo" value={form.fiatWithdrawalFeePct || ''} onChange={(v) => set('fiatWithdrawalFeePct', v)} />
-            <SettingRow label="Crypto Gas Fee (network cost)" description="Covers blockchain gas — goes to SystemProfitFees" value={form.cryptoWithdrawalFeePct || ''} onChange={(v) => set('cryptoWithdrawalFeePct', v)}
-              warning="The app does not read this value: the network charge is set in code from the network price (see the Fee Lab)." />
-            <SettingRow
-              label="Wallet withdrawal platform fee"
-              description="A percentage on every wallet withdrawal (MoMo, Binance ID or an external wallet), on top of any gas. A rejected withdrawal gets it back."
-              value={form.cryptoPlatformFeePct || ''} onChange={(v) => set('cryptoPlatformFeePct', v)}
-              feeLab
-            />
-            <SettingRow label="Exit Fee (P2P trade exit)" description="Charged when a user exits an active trade early" value={form.baseExitFeePct || ''} onChange={(v) => set('baseExitFeePct', v)} />
-          </div>
-        </div>
-
-        {/* Calculators — sticky right column */}
-        <div className="space-y-4 lg:sticky lg:top-0 self-start">
-          <P2PCalculator settings={liveSettings} rate={rate} />
-          <WithdrawalCalculator settings={liveSettings} rate={rate} />
-        </div>
-      </div>
-
-      {/* Payment Methods Management */}
-      <PaymentMethodsManager settings={serverSettings} onSave={(data) => updateSettings(data, { onSuccess: () => toast.success('Payment methods updated'), onError: (e) => toast.error(e.message) })} />
-
-      {/* Projected Revenue Impact */}
-      <ProjectedRevenue saved={serverSettings} draft={formToFractions(form)} />
-
-      {/* Change History */}
-      <ChangeHistory />
-    </div>
-  );
-}
-
-
-function PaymentMethodsManager({ settings, onSave }) {
-  const [methods, setMethods] = useState([]);
-  const [fees, setFees] = useState({});
-  const [editingMethod, setEditingMethod] = useState(null);
-  const [removeKey, setRemoveKey] = useState(null);
-
-  const [newMethod, setNewMethod] = useState(null);
-
-  useEffect(() => {
-    if (settings) {
-      const m = typeof settings.supportedPaymentMethods === 'string'
-        ? JSON.parse(settings.supportedPaymentMethods)
-        : (settings.supportedPaymentMethods || []);
-      setMethods(m);
-
-      const f = typeof settings.feeByPaymentMethod === 'string'
-        ? JSON.parse(settings.feeByPaymentMethod)
-        : (settings.feeByPaymentMethod || {});
-      setFees(f);
-    }
-  }, [settings]);
-
-  const riskColors = { LOW: 'text-[var(--f-ok)] bg-[var(--f-ok)]/15', MEDIUM: 'text-[var(--f-warn)] bg-[var(--f-warn)]/15', HIGH: 'text-[var(--f-bad)] bg-[var(--f-bad)]/15' };
-
-  function saveAll(updatedMethods, updatedFees) {
-    onSave({
-      supportedPaymentMethods: updatedMethods,
-      feeByPaymentMethod: updatedFees,
-    });
-  }
-
-  function handleFeeChange(key, value) {
-    const updated = { ...fees, [key]: parseFloat(value) / 100 };
-    setFees(updated);
-    saveAll(methods, updated);
-  }
-
-  function handleRemoveMethod(key) {
-    setRemoveKey(key);
-  }
-
-  function confirmRemoveMethod() {
-    const key = removeKey;
-    const updated = methods.filter(m => m.key !== key);
-    const updatedFees = { ...fees };
-    // A Fee Lab method's rate stays (it is published from the Fee Lab and
-    // harmless without the method); other rates go with their method.
-    if (!FEE_LAB_P2P_METHODS.has(key)) delete updatedFees[key];
-    setMethods(updated);
-    setFees(updatedFees);
-    saveAll(updated, updatedFees);
-    setRemoveKey(null);
-  }
-
-  function handleAddMethod() {
-    setNewMethod({ key: '', label: '', riskLevel: 'MEDIUM', requiredFields: [{ name: '', label: '', type: 'text', placeholder: '' }] });
-  }
-
-  function handleSaveNewMethod() {
-    if (!newMethod.key || !newMethod.label) { toast.error('Key and label are required'); return; }
-    const key = newMethod.key.toUpperCase().replace(/[\s-]/g, '_');
-    const updated = [...methods, { ...newMethod, key }];
-    const updatedFees = { ...fees, [key]: 0.02 };
-    setMethods(updated);
-    setFees(updatedFees);
-    setNewMethod(null);
-    saveAll(updated, updatedFees);
-  }
-
-  return (
-    <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5 space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-semibold text-cyan-400 uppercase tracking-wide">Payment Methods & Per-Method Fees</h2>
-          <p className="text-xs text-ink-3 mt-1">Define which payment methods vendors can use. Rates for the main methods are published from the <Link to="/fee-lab" className="underline">Fee Lab</Link>; a new method's rate can be set here.</p>
-        </div>
-        <Button size="sm" onClick={handleAddMethod} className="bg-cyan-600 hover:bg-cyan-500 text-[var(--f-text)] h-8">
-          + Add Method
-        </Button>
-      </div>
-
-      <div className="space-y-2">
-        {methods.map((m) => (
-          <div key={m.key} className="flex items-center gap-3 bg-[var(--f-surface-sunken)] rounded-lg p-3">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-[var(--f-text)]">{m.label}</span>
-                <span className={`text-xs px-2 py-0.5 rounded-full ${riskColors[m.riskLevel] || riskColors.MEDIUM}`}>{m.riskLevel}</span>
-              </div>
-              <p className="text-xs text-ink-3 mt-0.5">
-                Fields: {m.requiredFields?.map(f => f.label).join(', ') || 'None'}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 w-24">
-              <Input
-                type="number"
-                step="0.1"
-                min="0"
-                max="100"
-                value={((fees[m.key] || 0) * 100).toFixed(1)}
-                disabled={FEE_LAB_P2P_METHODS.has(m.key)}
-                title={FEE_LAB_P2P_METHODS.has(m.key) ? 'Published from the Fee Lab' : undefined}
-                onChange={(e) => handleFeeChange(m.key, e.target.value)}
-                className="bg-line border-line-bright text-[var(--f-text)] text-sm text-right h-8"
-              />
-              <span className="text-xs text-ink-2">%</span>
-            </div>
-            <button onClick={() => handleRemoveMethod(m.key)} className="text-[var(--f-bad)] hover:text-red-300 text-xs px-2">✕</button>
-          </div>
-        ))}
-      </div>
-
-      {newMethod && (
-        <div className="bg-[var(--f-surface-sunken)] border border-cyan-500/30 rounded-xl p-4 space-y-3">
-          <p className="text-sm font-medium text-cyan-400">Add New Payment Method</p>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="text-xs text-ink-2">Key (e.g. APPLE_PAY)</label>
-              <Input value={newMethod.key} onChange={(e) => setNewMethod({ ...newMethod, key: e.target.value })} className="bg-line border-line-bright text-[var(--f-text)] mt-1" />
-            </div>
-            <div>
-              <label className="text-xs text-ink-2">Display Label</label>
-              <Input value={newMethod.label} onChange={(e) => setNewMethod({ ...newMethod, label: e.target.value })} className="bg-line border-line-bright text-[var(--f-text)] mt-1" />
-            </div>
-            <div>
-              <label className="text-xs text-ink-2">Risk Level</label>
-              <select value={newMethod.riskLevel} onChange={(e) => setNewMethod({ ...newMethod, riskLevel: e.target.value })} className="w-full bg-line border border-line-bright rounded-lg px-3 py-2 text-sm text-[var(--f-text)] mt-1">
-                <option value="LOW">LOW</option>
-                <option value="MEDIUM">MEDIUM</option>
-                <option value="HIGH">HIGH</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="text-xs text-ink-2">Required Fields (what vendors must provide)</label>
-            {newMethod.requiredFields.map((f, i) => (
-              <div key={i} className="grid grid-cols-4 gap-2 mt-2">
-                <Input placeholder="Field name" value={f.name} onChange={(e) => { const rf = [...newMethod.requiredFields]; rf[i] = { ...rf[i], name: e.target.value }; setNewMethod({ ...newMethod, requiredFields: rf }); }} className="bg-line border-line-bright text-[var(--f-text)] text-xs" />
-                <Input placeholder="Label" value={f.label} onChange={(e) => { const rf = [...newMethod.requiredFields]; rf[i] = { ...rf[i], label: e.target.value }; setNewMethod({ ...newMethod, requiredFields: rf }); }} className="bg-line border-line-bright text-[var(--f-text)] text-xs" />
-                <select value={f.type} onChange={(e) => { const rf = [...newMethod.requiredFields]; rf[i] = { ...rf[i], type: e.target.value }; setNewMethod({ ...newMethod, requiredFields: rf }); }} className="bg-line border border-line-bright rounded-lg px-2 text-xs text-[var(--f-text)]">
-                  <option value="text">Text</option>
-                  <option value="email">Email</option>
-                  <option value="phone">Phone</option>
-                </select>
-                <Input placeholder="Placeholder" value={f.placeholder} onChange={(e) => { const rf = [...newMethod.requiredFields]; rf[i] = { ...rf[i], placeholder: e.target.value }; setNewMethod({ ...newMethod, requiredFields: rf }); }} className="bg-line border-line-bright text-[var(--f-text)] text-xs" />
-              </div>
-            ))}
-            <Button size="sm" variant="ghost" onClick={() => setNewMethod({ ...newMethod, requiredFields: [...newMethod.requiredFields, { name: '', label: '', type: 'text', placeholder: '' }] })} className="text-cyan-400 text-xs mt-2">+ Add Field</Button>
-          </div>
-          <div className="flex gap-2 pt-2">
-            <Button size="sm" onClick={handleSaveNewMethod} className="bg-cyan-600 hover:bg-cyan-500 text-[var(--f-text)]">Save Method</Button>
-            <Button size="sm" variant="ghost" onClick={() => setNewMethod(null)} className="text-ink-2">Cancel</Button>
-          </div>
-        </div>
-      )}
-      <ConfirmDestructive
-        open={!!removeKey}
-        title="Remove Payout Method"
-        body={removeKey ? `Remove ${removeKey}? Vendors with this method will need to update their accounts.` : ''}
-        confirmLabel="Remove"
-        loading={false}
-        onConfirm={confirmRemoveMethod}
-        onClose={() => setRemoveKey(null)}
-      />
-    </div>
+            )}
+        </CardBody>
+      </Card>
+    </section>
   );
 }
