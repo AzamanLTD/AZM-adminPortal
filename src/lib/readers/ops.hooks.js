@@ -103,6 +103,15 @@ export function useEscrowStatusCounts() {
 
 // ── Queue counts for the Command Center ──────────────────────────────────────
 
+/** GET /api/admin/disputes?page=1&limit=1 (disputes.view): the exact number of trades in dispute. */
+export function useOpenDisputeCount() {
+  return useRead(useQuery({
+    queryKey: ['admin', 'disputes', 'count'],
+    queryFn: () => read(() => opsReads.disputes({ page: 1, limit: 1 }), R.readTotal, 'the dispute count'),
+    refetchInterval: 30_000,
+  }));
+}
+
 export function usePendingWithdrawalCount() {
   return useRead(useQuery({
     queryKey: ['admin', 'withdrawals', 'ops-count'],

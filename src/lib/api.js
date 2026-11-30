@@ -432,7 +432,6 @@ export const businesses = {
 export const aiOps = {
   cfoInsights: () => request('/api/admin/ai/cfo-insights'),
   discountCandidates: () => request('/api/admin/ai/discount-candidates'),
-  approveDiscount: (userId, amount, duration) => request('/api/admin/ai/approve-discount', { method: 'POST', body: JSON.stringify({ userId, amount, duration }) }),
   // Runs the CFO worker once (workers/cfoWorker.js analyzeExpenses).
   runCfoAnalysis: () => request('/api/admin/ai/cfo/analyze', { method: 'POST' }),
 };
