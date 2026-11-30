@@ -32,14 +32,14 @@ function AdminCard({ user }) {
 
 /**
  * @param {object} props
- * @param {Record<string, number>} props.counts   what is waiting, by the menu's count keys
+ * @param {Record<string, number|string|undefined>} props.counts   what is waiting, by the menu's count keys (absent when not known)
  * @param {object} props.user
  * @param {() => void} props.onLogout
  * @param {(location: object) => import('react').ReactNode} props.renderPage
  */
 export function AdminDesk({ counts, user, onLogout, renderPage }) {
   const nav = useMemo(() => resolveNav({ counts }), [counts]);
-  // Every signed-in admin is answered the stats the spines read.
+  // A count this admin is refused is left off its spine by the count itself.
   const may = useCallback(() => true, []);
   return (
     <>

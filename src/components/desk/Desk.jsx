@@ -30,6 +30,8 @@ import { Weave } from './Weave';
 import { Workspace } from './Workspace';
 
 const cx = (...names) => names.filter(Boolean).join(' ');
+/** A badge is something waiting: a count above 0, or "50+". */
+const waits = (/** @type {unknown} */ badge) => (typeof badge === 'number' ? badge > 0 : typeof badge === 'string' && badge !== '');
 
 function MenuItem({ item, current, refusedBecause, onDesk, onChosen }) {
   const Icon = item.icon;
@@ -48,7 +50,7 @@ function MenuItem({ item, current, refusedBecause, onDesk, onChosen }) {
     >
       <span className="az-menu-item__icon"><Icon size={15} strokeWidth={2} /></span>
       <span className="az-menu-item__label">{item.label}</span>
-      {item.badge != null && item.badge > 0 && <span className="az-menu-item__badge i-num">{item.badge}</span>}
+      {waits(item.badge) && <span className="az-menu-item__badge i-num">{item.badge}</span>}
       {onDesk && <span className="az-menu-item__open" title="On the desk" aria-label="On the desk" />}
     </Link>
   );
@@ -220,7 +222,7 @@ export function Desk({
             {nav.length > 0 && <span className="az-rail__bead" aria-hidden />}
             {nav.map((domain) => {
               const Icon = domain.icon;
-              const waiting = domain.groups.some((g) => g.items.some((i) => i.badge > 0));
+              const waiting = domain.groups.some((g) => g.items.some((i) => waits(i.badge)));
               return (
                 <button
                   key={domain.id}

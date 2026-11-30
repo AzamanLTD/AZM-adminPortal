@@ -4,16 +4,19 @@
 // sheets and every page, without a server. Test infrastructure only: nothing
 // here is imported by the app.
 //
-// The one answer it gives is the admin stats, in the shape the server sends
-// (controllers/adminController.js getStats: { success, stats: {...} }). Every
-// other request is a 404, as it would be from a server without that route,
-// and each page shows its own failure state.
+// Each area's stand-in (e2e/standin/<area>.js) answers its routes in the
+// shapes, guards and refusals of the backend on main. Anything no stand-in
+// answers is a 404, as it would be from a server without that route, and is
+// listed in window.__harnessRequests so it gets noticed.
 //
 //   /e2e/desk-harness.html
 //   /e2e/desk-harness.html?look=atlantic      start from a ready-made look
 //   /e2e/desk-harness.html?theme=dark
 //   /e2e/desk-harness.html?fresh=1            forget the look and the open sheets first
-//   /e2e/desk-harness.html?fail=stats         the stats answer 500
+//   /e2e/desk-harness.html?empty              every queue and list empty (true zeros)
+//   /e2e/desk-harness.html?fail=stats,kyc     those feeds answer 500 (each stand-in names its feeds)
+//   /e2e/desk-harness.html?perms=users.view   an admin whose role grants only these rights
+//                                             (absent: a legacy full ADMIN)
 //
 // The address of the page in use is after the '#', so Back and Forward work.
 // =============================================================================
@@ -32,34 +35,47 @@ import { TooltipProvider } from '../src/components/forge/Tooltip';
 import { ForgeLayout } from '../src/components/forge/ForgeLayout';
 import { renderAdminPage } from '../src/App.jsx';
 
+import { serve } from './standin/serve.js';
+import { opsStandIn } from './standin/ops.js';
+import { complianceStandIn } from './standin/compliance.js';
+import { financeStandIn } from './standin/finance.js';
+import { systemStandIn } from './standin/system.js';
+
 const q = new URLSearchParams(window.location.search);
 const failing = new Set((q.get('fail') || '').split(',').filter(Boolean));
+const permissions = (q.get('perms') || '').split(',').filter(Boolean);
+const who = { isAdmin: true, permissions };
 
-const stats = {
-  totalUsers: 1840, newUsersToday: 12, activeVendors: 96,
-  totalTrades: 5340, liveTrades: 7, completedToday: 31, completedAllTime: 5120, activeDisputes: 2,
-  totalFiatVolume: 2841200.5, totalCryptoVolume: 189400.25, fiatVolume24h: 41200, cryptoVolume24h: 2750,
-  totalAdminProfit: 31240.75, totalVendorProfit: 88410.1, estimatedDailyRevenue: '618.00',
-  pendingKyc: 5, pendingWithdrawals: 3,
-  activeEscrows: 14, disputedEscrows: 1, pendingBusinessKyb: 4,
-  activeInvoices: 9, paidInvoicesToday: 2, totalActiveLocations: 40,
+// Some routes are read by more than one area's pages. The area whose page
+// acts on the route answers it; the others' copies are left out, so one
+// request always gets one answer.
+const OWNER = {
+  'GET /api/admin/business-kyb': 'compliance',
+  'GET /api/admin/kyc/pending': 'compliance',
+  'GET /api/vendor/applications': 'compliance',
+  'GET /api/admin/proof-of-residency/queue': 'compliance',
+  'GET /api/admin/profit-breakdown': 'finance',
+  'GET /api/admin/withdrawals/pending': 'finance',
+  'GET /api/admin/system-health': 'ops',
+  'GET /api/admin/audit-log': 'ops',
+  'GET /api/admin/war-room/alerts': 'ops',
+  'GET /api/admin/payouts/settings': 'finance',
+  'GET /api/admin/settings': 'system',
+  'PUT /api/admin/settings': 'system',
 };
+const keyOf = (route) => `${route.verb} ${route.pattern.source.replace(/^\^/, '').replace(/\$$/, '').replace(/\\\//g, '/')}`;
 
-window.__harnessRequests = [];
-window.fetch = async (input, init = {}) => {
-  const url = typeof input === 'string' ? input : input.url;
-  const method = (init.method || 'GET').toUpperCase();
-  const path = url.replace(/^https?:\/\/[^/]+/, '');
-  await new Promise((r) => setTimeout(r, 90));
-  let status = 404;
-  let body = { success: false, message: 'Not found' };
-  if (method === 'GET' && /^\/api\/admin\/stats(\?|$)/.test(path)) {
-    status = failing.has('stats') ? 500 : 200;
-    body = failing.has('stats') ? { success: false, message: 'Internal error' } : { success: true, stats };
-  }
-  window.__harnessRequests.push(`${status} ${method} ${path}`);
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const areas = {
+  ops: opsStandIn(q, who),
+  compliance: complianceStandIn(q, who),
+  finance: financeStandIn(q, who),
+  system: systemStandIn(q, who),
 };
+const routes = Object.entries(areas).flatMap(([area, { routes: own }]) => own.filter((route) => {
+  const owner = OWNER[keyOf(route)];
+  return !owner || owner === area;
+}));
+serve(routes, { failing, delay: 90 });
 
 if (q.has('fresh')) {
   window.localStorage.removeItem('az-look:admin');
@@ -75,7 +91,7 @@ if (q.get('theme')) {
 }
 
 const auth = {
-  user: { id: 1, role: 'ADMIN', username: 'ops', fullName: 'Ama Owusu', email: 'ama@azaman.example', permissions: [] },
+  user: { id: 1, role: 'ADMIN', username: 'ops', fullName: 'Ama Owusu', email: 'ama@azaman.example', permissions },
   isAuthenticated: true, isLoadingAuth: false, authError: null,
   login: async () => {}, logout: () => window.alert('Signed out (harness).'),
 };
