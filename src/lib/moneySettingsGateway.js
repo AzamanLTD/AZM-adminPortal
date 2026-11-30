@@ -104,6 +104,16 @@ export function createLiveMoneySettingsGateway(client) {
                     rejected.statusCode = statusCode;
                     throw rejected;
                 }
+                // A permission refusal is decided before anything is stored:
+                // it is a refusal, not an unknown outcome.
+                if (statusCode === 403) {
+                    const forbidden = new MoneySettingsRejected(
+                        'The server refused: changing money settings needs the money.settings.write permission. Nothing was saved.'
+                    );
+                    forbidden.code = code || 'MONEY_SETTINGS_FORBIDDEN';
+                    forbidden.statusCode = 403;
+                    throw forbidden;
+                }
                 // No typed code: the change may or may not have landed. Never
                 // claim it was refused outright — say it is unconfirmed.
                 const unconfirmed = new MoneySettingsRejected(

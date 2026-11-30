@@ -1,6 +1,5 @@
-import { escrow, feeProfiles, payouts, settings, trades, admin, users, withdrawals } from './api';
+import { escrow, feeProfiles, payouts, settings, trades, admin, withdrawals } from './api';
 import {
-  adminCreditSchema,
   disputeListResponseSchema,
   escrowDisputeListResponseSchema,
   escrowResolveSchema,
@@ -64,8 +63,6 @@ export const financialApi = {
     updateSettings: (data) => payouts.updateSettings(parse(payoutSettingsUpdateSchema, data)),
     batchProcess: () => payouts.batchProcess(),
   },
-
-  userCredit: (id, amount, reason) => { const input = parse(adminCreditSchema, { amount, reason }); return users.credit(parse(userIdSchema, id), input.amount); },
 
   escrow: {
     disputes: async (status, page = 1, limit = 100) => parse(escrowDisputeListResponseSchema, await escrow.disputes(status, page, limit)),

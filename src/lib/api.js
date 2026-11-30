@@ -83,7 +83,8 @@ export async function logoutAdminSession() {
  *   detail?: unknown,
  *   violations?: unknown,
  *   tier?: unknown,
- *   stakedBalance?: unknown
+ *   stakedBalance?: unknown,
+ *   requiredPermissions?: string[]
  * }} ApiRequestError
  */
 
@@ -91,6 +92,15 @@ export async function logoutAdminSession() {
 // bodies are pinned for the apps, so they are recognised here as they are.
 const FACTOR_CODES = new Set(['2FA_REQUIRED', 'PASSWORD_REQUIRED']);
 const FACTOR_MESSAGES = new Set(['Invalid 2FA token.', 'Invalid password.']);
+
+// middleware/validate.js refuses with { success:false, errors:{ field:[msg] } }
+// and no message: say the first field's first complaint, not "Request failed".
+function firstFieldError(errors) {
+  if (!errors || typeof errors !== 'object' || Array.isArray(errors)) return null;
+  const [field, list] = Object.entries(errors)[0] || [];
+  const msg = Array.isArray(list) ? list[0] : list;
+  return field && typeof msg === 'string' ? `${field}: ${msg}` : null;
+}
 
 /**
  * @param {string} path
@@ -160,8 +170,11 @@ async function request(path, options = {}) {
       throw new Error('Session expired. Please log in again.');
     }
     /** @type {ApiRequestError} */
-    const error = new Error(data.message || data.error || 'Request failed');
+    const error = new Error(data.message || data.error || firstFieldError(data.errors) || 'Request failed');
     error.statusCode = res.status;
+    // A permission refusal (middleware/requireEffectivePermission) names the
+    // permissions it wanted, so a page can say which and stop offering it.
+    if (Array.isArray(data.requiredPermissions)) error.requiredPermissions = data.requiredPermissions;
     // Typed refusal codes (e.g. MONEY_SETTING_*): the backend's contract says
     // callers must branch on the code, never parse the prose. Carry it through.
     if (typeof data.code === 'string' && data.code) error.code = data.code;
@@ -175,6 +188,10 @@ async function request(path, options = {}) {
   }
   return data;
 }
+
+// The one authenticated request, for request modules outside this file
+// (controlPlaneApi.js) so none of them reads a token of its own.
+export { request as apiRequest };
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 export const auth = {
@@ -227,7 +244,8 @@ export const feeLab = {
 
 // ── Fee Profiles ──────────────────────────────────────────────────────────────
 export const feeProfiles = {
-  list: () => request('/api/admin/fee-profiles'),
+  // The server lists active profiles only, unless asked for the inactive too.
+  list: (includeInactive = false) => request(`/api/admin/fee-profiles${includeInactive ? '?includeInactive=true' : ''}`),
   create: (data) => request('/api/admin/fee-profiles', { method: 'POST', body: JSON.stringify(data) }),
   update: (id, data) => request(`/api/admin/fee-profiles/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id) => request(`/api/admin/fee-profiles/${id}`, { method: 'DELETE' }),
@@ -248,18 +266,28 @@ export const trades = {
 // ── Users ─────────────────────────────────────────────────────────────────────
 export const users = {
   list: (page = 1, search = '') => request(`/api/admin/users?page=${page}&search=${encodeURIComponent(search)}`),
-  ban: (id, duration) => request(`/api/admin/users/${id}/ban`, { method: 'POST', body: JSON.stringify({ duration }) }),
+  // The server takes { action: 'BAN_24H'|'BAN_1W'|'BAN_INDEF'|'UNBAN', reason? }
+  // (services/validation/financialSchemas.js banUserSchema).
+  ban: (id, action, reason) => request(`/api/admin/users/${id}/ban`, { method: 'POST', body: JSON.stringify({ action, ...(reason ? { reason } : {}) }) }),
   changeRole: (id, role) => request(`/api/admin/users/${id}/role`, { method: 'POST', body: JSON.stringify({ role }) }),
   setRiskTier: (id, tier) => request(`/api/admin/users/${id}/risk-tier`, { method: 'POST', body: JSON.stringify({ tier }) }),
   detail: (id) => request(`/api/admin/users/${id}/detail`),
-  credit: (id, amount) => request(`/api/admin/users/${id}/credit`, { method: 'POST', body: JSON.stringify({ amount, reason: 'Admin credit via portal' }) }),
+  // The route runs under the idempotency authority and refuses a request
+  // without an Idempotency-Key (IDEMPOTENCY_KEY_REQUIRED). Send one key per
+  // credit the admin means; a retry of that same credit sends the same key.
+  credit: (id, amount, { reason = 'Admin credit via portal', idempotencyKey = '' } = {}) => request(`/api/admin/users/${id}/credit`, {
+    method: 'POST',
+    body: JSON.stringify({ amount, reason }),
+    ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
+  }),
 };
 
 // ── KYC ───────────────────────────────────────────────────────────────────────
 export const kyc = {
   pending: () => request('/api/admin/kyc/pending'),
-  approve: (id) => request('/api/admin/kyc/approve', { method: 'POST', body: JSON.stringify({ id }) }),
-  reject: (id, reason) => request('/api/admin/kyc/reject', { method: 'POST', body: JSON.stringify({ id, reason }) }),
+  // The server reads { userId } (approveKycSchema / rejectKycSchema); { id } is refused.
+  approve: (id) => request('/api/admin/kyc/approve', { method: 'POST', body: JSON.stringify({ userId: id }) }),
+  reject: (id, reason) => request('/api/admin/kyc/reject', { method: 'POST', body: JSON.stringify({ userId: id, ...(reason ? { reason } : {}) }) }),
 };
 
 // ── Withdrawals ───────────────────────────────────────────────────────────────
@@ -283,7 +311,8 @@ export const payouts = {
 // ── Vendors ───────────────────────────────────────────────────────────────────
 export const vendors = {
   applications: (status = 'PENDING') => request(`/api/vendor/applications?status=${status}`),
-  review: (id, action, reason) => request(`/api/vendor/applications/${id}/review`, { method: 'POST', body: JSON.stringify({ action, reason }) }),
+  // The server reads { decision: 'APPROVED'|'REJECTED', reason? } (vendorApplicationController.reviewApplication).
+  review: (id, decision, reason) => request(`/api/vendor/applications/${id}/review`, { method: 'POST', body: JSON.stringify({ decision, ...(reason ? { reason } : {}) }) }),
 };
 
 // ── Trade Accounts ────────────────────────────────────────────────────────────
@@ -295,7 +324,13 @@ export const tradeAccounts = {
 
 // ── War Room ──────────────────────────────────────────────────────────────────
 export const warRoom = {
-  corporatePurchase: (data) => request('/api/war-room/corporate-purchase', { method: 'POST', body: JSON.stringify(data) }),
+  // The server requires an Idempotency-Key (one per purchase, reused on a retry
+  // of the same purchase) and refuses the request without one.
+  corporatePurchase: (data, idempotencyKey) => request('/api/war-room/corporate-purchase', {
+    method: 'POST',
+    body: JSON.stringify(data),
+    ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
+  }),
   liquidateProfits: (data) => request('/api/war-room/liquidate-profits', { method: 'POST', body: JSON.stringify(data) }),
   coldStorage: (data) => request('/api/war-room/cold-storage', { method: 'POST', body: JSON.stringify(data) }),
 };
@@ -307,6 +342,12 @@ export const susuIncidents = {
     return request(`/api/admin/war-room/alerts${qs}`);
   },
   acknowledge: (id) => request(`/api/admin/war-room/alerts/${id}/acknowledge`, { method: 'POST' }),
+  // One page, newest first; the next page starts after the last alert's id.
+  page: (/** @type {{ acknowledged?: boolean, take?: number, cursor?: string }} */ { acknowledged, take = 50, cursor } = {}) => request(`/api/admin/war-room/alerts?${new URLSearchParams({
+    take: String(take),
+    ...(acknowledged === undefined ? {} : { acknowledged: String(acknowledged) }),
+    ...(cursor ? { cursor } : {}),
+  })}`),
 };
 
 // ── Private Susu Ecosystem ────────────────────────────────────────────────────
@@ -315,6 +356,12 @@ export const susuAdmin = {
   detail: (id) => request(`/api/admin/susu/${id}`),
   member: (userId) => request(`/api/admin/susu/members/${userId}`),
   resolve: (id, action, notes, alertId) => request(`/api/admin/susu/${id}/resolve`, { method: 'POST', body: JSON.stringify({ action, notes, alertId }) }),
+  // One page (take ≤ 100), newest first; the next page starts after the last row's id.
+  page: (/** @type {{ status?: string, take?: number, cursor?: string }} */ { status, take = 50, cursor } = {}) => request(`/api/admin/susu?${new URLSearchParams({
+    take: String(take),
+    ...(status ? { status } : {}),
+    ...(cursor ? { cursor } : {}),
+  })}`),
 };
 
 export const proofOfResidency = {
@@ -333,7 +380,9 @@ export const auditLog = {
 };
 
 export const businessKyb = {
-  queue: (status = 'PENDING') => request(`/api/admin/business-kyb?status=${status}`),
+  // One page of the queue (the server's largest page is 50); pass the last
+  // answer's nextCursor for the next page.
+  queue: (status = 'PENDING', cursor = '') => request(`/api/admin/business-kyb?status=${encodeURIComponent(status)}&limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
   reviewDoc: (documentId, status, reviewNotes) => request(`/api/admin/business-kyb/${documentId}/review`, { method: 'POST', body: JSON.stringify({ status, reviewNotes }) }),
   approve: (bizId) => request(`/api/admin/business-kyb/${bizId}/approve`, { method: 'POST' }),
   reject: (bizId, reason) => request(`/api/admin/business-kyb/${bizId}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
@@ -370,12 +419,30 @@ export const businesses = {
   suspend: (bizId, reason) => request(`/api/admin/businesses/${bizId}/suspend`, { method: 'POST', body: JSON.stringify({ reason }) }),
   unsuspend: (bizId) => request(`/api/admin/businesses/${bizId}/unsuspend`, { method: 'POST' }),
   resetKyb: (bizId) => request(`/api/admin/businesses/${bizId}/kyb-reset`, { method: 'POST' }),
+  // The admin list, filtered (q matches the name or the BIZ id); its `total`
+  // is the count of every match, so limit=1 answers "how many".
+  find: (params = {}) => request(`/api/admin/businesses?${new URLSearchParams(params)}`),
+  // GET /api/admin/marketplace-businesses/:id takes the BusinessProfile uuid.
+  profile: (id) => request(`/api/admin/marketplace-businesses/${encodeURIComponent(id)}`),
 };
 
 export const aiOps = {
   cfoInsights: () => request('/api/admin/ai/cfo-insights'),
   discountCandidates: () => request('/api/admin/ai/discount-candidates'),
   approveDiscount: (userId, amount, duration) => request('/api/admin/ai/approve-discount', { method: 'POST', body: JSON.stringify({ userId, amount, duration }) }),
+  // Runs the CFO worker once (workers/cfoWorker.js analyzeExpenses).
+  runCfoAnalysis: () => request('/api/admin/ai/cfo/analyze', { method: 'POST' }),
+};
+
+// ── QR Forge (routes/qrRoutes.js, mounted at /api/qr) ─────────────────────────
+export const qr = {
+  destination: () => request('/api/qr/destination'),
+  setDestination: (url, label) => request('/api/qr/destination', { method: 'PATCH', body: JSON.stringify({ url, label }) }),
+  analytics: (days = 30) => request(`/api/qr/analytics?days=${days}`),
+  campaigns: () => request('/api/qr/campaigns'),
+  createCampaign: (data) => request('/api/qr/campaigns', { method: 'POST', body: JSON.stringify(data) }),
+  updateCampaign: (id, data) => request(`/api/qr/campaigns/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteCampaign: (id) => request(`/api/qr/campaigns/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 
 export const twoFactor = {
@@ -395,11 +462,39 @@ export const storefronts = {
   enable: (businessProfileId) => request(`/api/admin/storefront/${businessProfileId}/enable`, { method: 'PATCH' }),
   revert: (businessProfileId, versionId) => request(`/api/admin/storefront/${businessProfileId}/revert/${versionId}`, { method: 'POST' }),
   getMedia: (businessProfileId) => request(`/api/admin/storefront/${businessProfileId}/media`),
+  // There is no admin list of versions; the owner's history route serves an
+  // admin acting for the business (middleware/adminBusinessScope.js).
+  history: (businessProfileId) => request('/api/storefront/me/history?limit=20', { headers: { 'x-admin-business-id': String(businessProfileId) } }),
+};
+
+// ── Operations desk reads (Command Center, War Room, Escrow Disputes,
+// Notifications, Audit Log). Each returns the server's own body; the pages
+// read it with src/lib/readers/ops.js. `params` become the query string.
+const opsQuery = (params = {}) => {
+  const p = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') p.set(k, String(v)); });
+  const s = p.toString();
+  return s ? `?${s}` : '';
+};
+export const opsReads = {
+  disputes: (params) => request(`/api/admin/disputes${opsQuery(params)}`),
+  liveTrades: (params) => request(`/api/admin/trades/live${opsQuery(params)}`),
+  pendingKyc: (params) => request(`/api/admin/kyc/pending${opsQuery(params)}`),
+  pendingWithdrawals: (params) => request(`/api/admin/withdrawals/pending${opsQuery(params)}`),
+  needsReview: (params) => request(`/api/admin/payouts/needs-review${opsQuery(params)}`),
+  escrowDisputes: (params) => request(`/api/admin/escrow-disputes${opsQuery(params)}`),
+  businessKyb: (params) => request(`/api/admin/business-kyb${opsQuery(params)}`),
+  vendorApplications: (params) => request(`/api/vendor/applications${opsQuery(params)}`),
+  disputeResolutions: (params) => request(`/api/admin/disputes/resolutions${opsQuery(params)}`),
+  warRoomAlerts: (params) => request(`/api/admin/war-room/alerts${opsQuery(params)}`),
+  residencyQueue: () => request('/api/admin/proof-of-residency/queue'),
+  settingsAuditLog: (params) => request(`/api/admin/audit-log${opsQuery(params)}`),
+  generalAuditLog: (params) => request(`/api/admin/audit-log/general${opsQuery(params)}`),
 };
 
 export default {
   auth, admin, settings, feeProfiles, trades, users, kyc, withdrawals,
   payouts, vendors, tradeAccounts, warRoom, susuIncidents, susuAdmin,
   proofOfResidency, versionGate, auditLog, aiOps, twoFactor,
-  businessKyb, escrow, businesses, paymentHealth, storefronts,
+  businessKyb, escrow, businesses, paymentHealth, storefronts, qr,
 };

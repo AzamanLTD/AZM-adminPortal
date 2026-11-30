@@ -4,6 +4,15 @@ const optionalString = z.string().nullable().optional();
 const percentage = z.number().finite().min(0).max(1);
 const nonNegative = z.number().finite().nonnegative();
 
+// A payment method as the server keeps it (schema.prisma PlatformSettings
+// supportedPaymentMethods): { key, label, riskLevel, requiredFields: [...] }.
+const paymentMethod = z.object({
+  key: z.string(),
+  label: z.string(),
+  riskLevel: z.string().optional(),
+  requiredFields: z.array(z.object({ name: z.string(), label: z.string() }).passthrough()).optional(),
+}).passthrough();
+
 export const adminSettingsSchema = z.object({
   p2pFeePct: percentage,
   bankMargin: percentage,
@@ -18,7 +27,7 @@ export const adminSettingsSchema = z.object({
   cryptoPlatformFeePct: percentage,
   withdrawalFeeByRiskTier: z.record(z.string(), nonNegative),
   feeByPaymentMethod: z.record(z.string(), nonNegative),
-  supportedPaymentMethods: z.array(z.string()),
+  supportedPaymentMethods: z.array(paymentMethod),
   gasFeeTrc20: nonNegative,
   gasFeeErc20: nonNegative,
   gasFeeBep20: nonNegative,
@@ -59,7 +68,7 @@ export const adminSettingsUpdateSchema = z.object({
   cryptoPlatformFeePct: percentage.optional(),
   withdrawalFeeByRiskTier: z.record(z.string(), nonNegative).optional(),
   feeByPaymentMethod: z.record(z.string(), nonNegative).optional(),
-  supportedPaymentMethods: z.array(z.string()).optional(),
+  supportedPaymentMethods: z.array(paymentMethod).optional(),
   gasFeeTrc20: nonNegative.optional(),
   gasFeeErc20: nonNegative.optional(),
   gasFeeBep20: nonNegative.optional(),
