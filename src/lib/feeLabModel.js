@@ -277,6 +277,22 @@ const sameValue = (unit, a, b) => {
 };
 
 /**
+ * Whether every change of a publish request is what the catalog now has live:
+ * after a publish whose answer was lost, this is how the page learns that it
+ * went through. False when any change is not live, or its key is not in the
+ * catalog.
+ * @param {any[]} catalog @param {Array<{key: string, to: unknown}>} changes
+ */
+export function changesAreLive(catalog, changes) {
+    if (!Array.isArray(changes) || changes.length === 0) return false;
+    const params = new Map((catalog || []).flatMap((p) => (p.params || []).map((/** @type {any} */ x) => [x.key, x])));
+    return changes.every((c) => {
+        const param = params.get(c.key);
+        return Boolean(param) && sameValue(param.unit, param.live ?? null, c.to);
+    });
+}
+
+/**
  * Exactly what a publish would change. Each row says whether it can be
  * published: only parameters the app reads today (a live target) can.
  */
@@ -367,6 +383,10 @@ export function publishErrorCopy(err) {
         default:
             if (err && err.statusCode === 401) {
                 return { title: 'Not confirmed', body: (err && err.message) || 'The second factor was not accepted.', reload: false, askFactor: true };
+            }
+            // The rate limiter answers before the route runs: nothing happened.
+            if (err && err.statusCode === 429) {
+                return { title: 'Too many requests', body: 'The server is limiting requests from this connection just now. Nothing was published; wait a minute and try again.', reload: false, askFactor: true };
             }
             return { title: 'Publish not confirmed', body: 'We could not confirm whether this published. Reload the Fee Lab and check the live values and history before trying again.', reload: true, askFactor: false };
     }

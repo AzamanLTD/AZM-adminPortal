@@ -102,7 +102,12 @@ export function createLiveMoneySettingsGateway(client) {
                 const statusCode = /** @type {{ code?: string, statusCode?: number }} */ (err)?.statusCode;
                 const mapped = refusalCopyForCode(code ?? null);
                 if (mapped) {
-                    const rejected = new MoneySettingsRejected(mapped);
+                    // The operator sentence, then the server's own words (they
+                    // carry the specifics, such as the bounds it enforces).
+                    const said = /** @type {{ message?: string }} */ (err)?.message;
+                    const rejected = new MoneySettingsRejected(
+                        typeof said === 'string' && said.trim() && said !== 'Request failed' ? `${mapped} The server said: ${said.trim()}` : mapped,
+                    );
                     // Preserve the backend's exact code and status so callers can
                     // branch on them; the message is only the operator sentence.
                     rejected.code = code || 'MONEY_SETTINGS_REJECTED';
@@ -116,6 +121,10 @@ export function createLiveMoneySettingsGateway(client) {
                     '2FA_REQUIRED': 'This change needs your authenticator code. Nothing was saved.',
                     PASSWORD_REQUIRED: 'This change needs your password (your account has no authenticator). Nothing was saved.',
                     FACTOR_REJECTED: 'The code or password was not accepted. Nothing was saved.',
+                    // require2FA refuses a code already used (409), and one it
+                    // could not check (503), before the change is looked at.
+                    TOTP_REPLAYED: 'That authenticator code was already used, so this request saved nothing. Wait for the next code, then confirm again.',
+                    TOTP_CLAIM_STORE_UNAVAILABLE: 'Your code could not be checked just now. Nothing was saved; try again shortly.',
                     SESSION_RENEWED: 'Your session had lapsed and has been renewed. Nothing was saved: confirm the change again.',
                     SESSION_EXPIRED: 'Your session has expired. Sign in again; nothing was saved.',
                 };
@@ -134,6 +143,15 @@ export function createLiveMoneySettingsGateway(client) {
                     forbidden.code = code || 'MONEY_SETTINGS_FORBIDDEN';
                     forbidden.statusCode = 403;
                     throw forbidden;
+                }
+                // The rate limiter answers before the route runs.
+                if (statusCode === 429) {
+                    const limited = new MoneySettingsRejected(
+                        'The server is limiting requests from this connection just now. Nothing was saved; wait a minute and confirm again.'
+                    );
+                    limited.code = 'RATE_LIMITED';
+                    limited.statusCode = 429;
+                    throw limited;
                 }
                 // No typed code: the change may or may not have landed. Never
                 // claim it was refused outright — say it is unconfirmed.

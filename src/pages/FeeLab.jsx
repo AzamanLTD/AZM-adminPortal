@@ -7,11 +7,11 @@ import {
     AXIS, Button, Card, CardBody, CardHead, CardTitle, ChartTooltip, Dialog, DialogContent, DialogDescription,
     DialogFooter, DialogHeader, DialogTitle, Field, GRID, Input, Segmented, Tag, Textarea,
 } from '@/components/forge';
-import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { feeLab as feeLabClient } from '@/lib/api';
 import {
     ROLES, UNITS,
-    bpsToPercent, buildPublishRequest, compareScenario, deleteScenario, diffValues, examplesFor,
+    bpsToPercent, buildPublishRequest, changesAreLive, compareScenario, deleteScenario, diffValues, examplesFor,
     formatUsdc, formatValue, liveValues, loadScenarios, makeScenario, mergeValues, parseScenario,
     percentToBps, publishErrorCopy, ruleFor, saveScenario, applyScenario, validateParamValue, volumeFor,
 } from '@/lib/feeLabModel';
@@ -109,7 +109,11 @@ export default function FeeLab() {
 
     const per = horizon === 'year' ? 'per year' : 'per month';
     const loading = overview.isLoading;
-    const failed = overview.isError;
+    // A refresh that fails keeps what the page last read (and the publish
+    // panel's outcome on screen) with a notice; only a first load that fails
+    // has nothing to show.
+    const failed = overview.isError && !data;
+    const staleSince = overview.isError && data ? overview.dataUpdatedAt : null;
     const err = refusalOf(overview.error);
 
     const head = (
@@ -121,15 +125,16 @@ export default function FeeLab() {
     );
     const stats = (
         <div className="i-stat-row">
-            <StatCard label={`Booked, last ${data?.periodDays ?? '…'} days`} value={booked != null ? formatUsdc(booked) : null} icon={Landmark} loading={loading} failed={failed} />
-            <StatCard label={`Today's settings, ${per}`} value={cmp ? formatUsdc(cmp.currentUsdc) : null} icon={TrendingUp} loading={loading} failed={failed} />
-            <StatCard label={`This scenario, ${per}`} value={cmp ? formatUsdc(cmp.scenarioUsdc) : null} icon={Wand2} loading={loading} failed={failed} />
+            <StatCard label={`Booked, last ${data?.periodDays ?? '…'} days`} value={booked != null ? formatUsdc(booked) : null} icon={Landmark} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
+            <StatCard label={`Today's settings, ${per}`} value={cmp ? formatUsdc(cmp.currentUsdc) : null} icon={TrendingUp} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
+            <StatCard label={`This scenario, ${per}`} value={cmp ? formatUsdc(cmp.scenarioUsdc) : null} icon={Wand2} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
             <StatCard
                 label="Change"
                 value={cmp ? `${cmp.deltaUsdc > 0 ? '+' : ''}${formatUsdc(cmp.deltaUsdc)}` : null}
                 delta={cmp && cmp.currentUsdc > 0 && cmp.deltaUsdc !== 0 ? (cmp.deltaUsdc / cmp.currentUsdc) * 100 : null}
                 icon={FlaskConical}
                 loading={loading}
+                refused={refusedBy(overview.error)}
                 failed={failed}
             />
         </div>
@@ -165,6 +170,15 @@ export default function FeeLab() {
         <div>
             {head}
             {stats}
+            {staleSince != null && (
+                <section className="i-section">
+                    <Failed
+                        inline
+                        title={`The Fee Lab could not be refreshed just now: these are the values read at ${new Date(staleSince).toLocaleTimeString()}. ${err.message}`}
+                        onRetry={() => overview.refetch()}
+                    />
+                </section>
+            )}
 
             <section className="i-section">
                 <div className="i-section__head">
@@ -592,6 +606,45 @@ function publishProblem(e) {
     return publishErrorCopy(e);
 }
 
+/**
+ * A FEE_CHANGED_MEANWHILE refusal whose live values are exactly the ones being
+ * published: an earlier publish of the same change landed (an answer lost on
+ * the way back, or a colleague's identical change). Nothing new was published,
+ * and "someone changed these fees" would send the admin looking for a conflict
+ * that is not there.
+ * @param {any} e @param {{changes: Array<{key: string, to: unknown}>}} body
+ */
+function alreadyLive(e, body) {
+    const stale = e?.code === 'FEE_CHANGED_MEANWHILE' && Array.isArray(e?.detail?.stale) ? e.detail.stale : null;
+    if (!stale || !stale.length) return null;
+    const same = (/** @type {unknown} */ a, /** @type {unknown} */ b) => a != null && b != null && String(a) === String(b);
+    const allLive = body.changes.every((c) => {
+        const s = stale.find((/** @type {any} */ x) => x.key === c.key);
+        return s ? same(s.live, c.to) : true;
+    });
+    if (!allLive) return null;
+    return {
+        title: 'Already live',
+        body: 'These values are already the live ones: an earlier publish of this change went through (see the history below). Nothing more was published.',
+        reload: true,
+    };
+}
+
+/**
+ * Whether the changes of a publish are now live, read afresh from the server:
+ * true or false, or null when the server could not be read.
+ * @param {Array<{key: string, to: unknown}>} changes
+ * @returns {Promise<boolean|null>}
+ */
+async function changesLiveNow(changes) {
+    try {
+        const read = readFeeLab(await feeLabClient.get('30d'));
+        return read ? changesAreLive(read.catalog, changes) : null;
+    } catch {
+        return null;
+    }
+}
+
 /** @param {{diff: any[], hasErrors: boolean, onPublished: (keys: string[]) => void, onReload: () => void}} props */
 function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
     const [reason, setReason] = useState('');
@@ -599,7 +652,7 @@ function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
     const [mode, setMode] = useState('totp');
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState(/** @type {{title: string, body: string}|null} */ (null));
+    const [problem, setProblem] = useState(/** @type {{title: string, body: string, ok?: boolean}|null} */ (null));
     const publishable = diff.filter((d) => d.publishable);
     const modelledOnly = diff.filter((d) => !d.publishable);
 
@@ -628,9 +681,35 @@ function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
                 onPublished(confirmed.published.map((p) => p.key));
             }
         } catch (e) {
-            const copy = publishProblem(e);
-            if (/** @type {any} */ (e)?.code === 'PASSWORD_REQUIRED') setMode('password');
-            if (/** @type {any} */ (e)?.code === '2FA_REQUIRED') setMode('totp');
+            const err = /** @type {any} */ (e);
+            /** @type {{title: string, body: string, reload?: boolean, ok?: boolean}} */
+            let copy = alreadyLive(err, body) || publishProblem(err);
+            // No answer, or a refusal of a code already used: an earlier send of
+            // this same publish may have gone through (a browser resends a
+            // request whose connection dropped, code and all). Read the live
+            // values before saying anything.
+            const replayed = err?.code === 'TOTP_REPLAYED';
+            if (replayed || copy.title === 'Publish not confirmed') {
+                const landed = await changesLiveNow(body.changes);
+                if (landed === true) {
+                    const n = body.changes.length;
+                    toast.success(n === 1 ? 'Published 1 change. New payments use it now.' : `Published ${n} changes. New payments use them now.`);
+                    copy = {
+                        title: 'Published',
+                        body: `The live values are now the ones you published, as the server shows them on a fresh read. The answer to your publish was lost on the way back${replayed ? ', and the repeat your browser sent was refused because its code had already been used' : ''}: it was not published twice.`,
+                        reload: false,
+                        ok: true,
+                    };
+                    setReason('');
+                    onPublished(body.changes.map((c) => c.key));
+                } else if (replayed) {
+                    copy = landed === false
+                        ? { title: 'Code already used', body: 'That code was already used, and the live values do not have this change: nothing was published. Wait for the next code, then publish.', reload: true }
+                        : { title: 'Code already used', body: 'That code was already used, so this request published nothing; an earlier send of it may have. Reload the Fee Lab and check the live values and history before publishing again.', reload: true };
+                }
+            }
+            if (err?.code === 'PASSWORD_REQUIRED') setMode('password');
+            if (err?.code === '2FA_REQUIRED') setMode('totp');
             setProblem(copy);
             if (copy.reload) onReload();
         } finally {
@@ -691,8 +770,8 @@ function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
                     </div>
                     {hasErrors && <p className="text-xs" style={{ color: 'var(--stop)' }}>Fix the highlighted values first.</p>}
                     {problem && (
-                        <div role="alert" className="rounded-md border p-3 text-sm" style={{ borderColor: 'var(--stop-edge)', background: 'var(--stop-bg)' }}>
-                            <div className="font-semibold" style={{ color: 'var(--stop)' }}>{problem.title}</div>
+                        <div role={problem.ok ? 'status' : 'alert'} className="rounded-md border p-3 text-sm" style={problem.ok ? { borderColor: 'var(--line)', background: 'var(--go-bg)' } : { borderColor: 'var(--stop-edge)', background: 'var(--stop-bg)' }}>
+                            <div className="font-semibold" style={{ color: problem.ok ? 'var(--go)' : 'var(--stop)' }}>{problem.title}</div>
                             <div style={{ color: 'var(--text-2)' }}>{problem.body}</div>
                         </div>
                     )}

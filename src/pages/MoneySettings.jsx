@@ -166,6 +166,7 @@ export default function MoneySettings() {
         }
         setSaving(true);
         setSaveError(null);
+        const startedAt = Date.now();
         try {
             const res = await gateway.update(confirmation.key, {
                 value: validated.value,
@@ -205,6 +206,25 @@ export default function MoneySettings() {
             // the dialog and the last authoritative snapshot visible, because
             // claiming "not saved" would be as false as claiming "saved".
             const unconfirmed = err?.code === 'MONEY_SETTINGS_UNCONFIRMED';
+            if (unconfirmed || err?.code === 'TOTP_REPLAYED') {
+                // The answer may have been lost after the server stored the
+                // change (a browser resends a request whose connection dropped,
+                // code and all, and the server refuses the repeat as a used
+                // code). The server keeps no guard against a second write of
+                // the same change, so look in its history before offering a
+                // retry that would record it twice.
+                const landed = await findStoredRevision(confirmation.key, validated.value, confirmation.note.trim(), startedAt);
+                if (landed) {
+                    setSaved({
+                        label: editing?.label || confirmation.key,
+                        text: `${displayValue(landed.key, landed.value)} ${landed.status === 'scheduled' ? `will take effect ${at(landed.effectiveFrom) || 'later'}` : 'is in force now'}. The answer to the save was lost on the way back; the history shows it was stored, so it was not sent again.`,
+                    });
+                    setEditing(null);
+                    setConfirmation(null);
+                    await load();
+                    return;
+                }
+            }
             setSaveError(
                 err?.message
                     || (unconfirmed
@@ -213,6 +233,25 @@ export default function MoneySettings() {
             );
         } finally {
             setSaving(false);
+        }
+    };
+
+    /**
+     * The revision this admin's save stored, if the server's history has it:
+     * the same value and reason, recorded since the save began (a few minutes'
+     * grace for clocks that disagree). Null when it is not there or the
+     * history cannot be read.
+     */
+    const findStoredRevision = async (key, value, note, startedAt) => {
+        try {
+            const rows = await gateway.history(key);
+            if (!Array.isArray(rows)) return null;
+            return rows.find((row) => row
+                && String(row.value) === String(value)
+                && (row.reason || '') === note
+                && (!row.createdAt || Date.parse(row.createdAt) >= startedAt - 5 * 60_000)) || null;
+        } catch {
+            return null;
         }
     };
 

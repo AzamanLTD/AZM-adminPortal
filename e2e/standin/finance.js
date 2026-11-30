@@ -11,8 +11,11 @@
 // as the business harness passes, is used when there is one.) A missing right
 // is refused as middleware/requireEffectivePermission refuses it (403).
 //
-// The second factor: the account has an authenticator; the code 123456 is
-// accepted, any other is refused as middleware/require2FA refuses it.
+// The second factor (middleware/require2FA), on the Fee Lab publish and on a
+// money-setting change: the account has an authenticator; the codes 123456,
+// 234567, 345678 and 456789 are accepted, each once (a code used again is
+// refused 409 TOTP_REPLAYED, as src/services/totpStepClaimService refuses it);
+// any other is refused 401 'Invalid 2FA token.'.
 //
 //   ?empty      queues and lists empty, no revenue (figures are true zeros)
 //   ?fail=<feed>[,<feed>]  that feed answers 500. Feeds: profit, withdrawals,
@@ -44,6 +47,18 @@ export function financeStandIn(q, who = { isAdmin: true, permissions: [] }) {
   const empty = q?.has?.('empty');
   const holds = rights(who);
   const isAdmin = who?.isAdmin !== false;
+  // middleware/require2FA.js for an account with an authenticator.
+  const GOOD_CODES = new Set(['123456', '234567', '345678', '456789']);
+  const usedCodes = new Set();
+  /** @returns {{ status: number, body: object } | null} null when the factor passes */
+  const secondFactor = (/** @type {any} */ body) => {
+    if (!body?.totpToken) return { status: 401, body: { success: false, code: '2FA_REQUIRED', message: 'Two-factor authentication token required for this operation.' } };
+    const code = String(body.totpToken).trim();
+    if (!GOOD_CODES.has(code)) return { status: 401, body: { success: false, message: 'Invalid 2FA token.' } };
+    if (usedCodes.has(code)) return { status: 409, body: { success: false, code: 'TOTP_REPLAYED', message: 'This authenticator code has already been used. Wait for the next code and try again.' } };
+    usedCodes.add(code);
+    return null;
+  };
   // routes/adminRoutes.js: router.use(protect, adminOnly) before every gate.
   const adminOnly = (fn) => (m, b, url) => (isAdmin ? fn(m, b, url) : { status: 403, body: { success: false, message: 'Admin access required.' } });
   // middleware/requireEffectivePermission.js
@@ -438,9 +453,9 @@ export function financeStandIn(q, who = { isAdmin: true, permissions: [] }) {
         if (!p.publishable) return refuse('FEE_NOT_PUBLISHABLE', `${p.label} is modelled only: the app does not charge it yet.`, 409, { key: p.key });
         if (!Number.isInteger(Number(c.to)) || Number(c.to) < p.min || Number(c.to) > p.max) return refuse('FEE_LAB_OUT_OF_BOUNDS', `${p.label}: the new value is not allowed.`, 400, { key: p.key, min: p.min, max: p.max });
       }
-      // require2FA: this account has an authenticator.
-      if (!body.totpToken) return { status: 401, body: { success: false, code: '2FA_REQUIRED', message: 'Two-factor authentication token required for this operation.' } };
-      if (String(body.totpToken) !== '123456') return { status: 401, body: { success: false, message: 'Invalid 2FA token.' } };
+      // require2FA (after precheckPublish): this account has an authenticator.
+      const factor = secondFactor(body);
+      if (factor) return factor;
       // publish: refuse a value someone changed meanwhile.
       const stale = body.changes.filter((c) => Number(params.get(c.key).live) !== Number(c.from)).map((c) => ({ key: c.key, from: c.from, live: params.get(c.key).live }));
       if (stale.length) return refuse('FEE_CHANGED_MEANWHILE', 'Someone changed these fees after you loaded them. Reload and check before publishing.', 409, { stale });
@@ -587,6 +602,9 @@ export function financeStandIn(q, who = { isAdmin: true, permissions: [] }) {
       return ok({ success: true, key, history, data: { key, history } });
     })) },
     { verb: 'PUT', pattern: /^\/api\/admin\/money-settings\/([^/]+)$/, feed: null, answer: adminOnly(gate('money.settings.write', (m, body) => {
+      // require2FA runs before the controller: a refused value has spent the code.
+      const factor = secondFactor(body);
+      if (factor) return factor;
       const key = canon(decodeURIComponent(m[1]));
       if (!key) return moneyRefusal(400, 'MONEY_SETTING_UNKNOWN_KEY', `Unknown money setting: ${decodeURIComponent(m[1])}`);
       if (key === 'balanceHeadlineMode') return moneyRefusal(409, 'MONEY_SETTING_OWNER_RESOLVED', `${key} is an owner-resolved decision (NATIVE_ONLY) and cannot be changed through this API. A change requires the separate owner procedure.`, { key, currentValue: 'NATIVE_ONLY', editableThroughThisApi: false });

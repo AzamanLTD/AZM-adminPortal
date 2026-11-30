@@ -6,7 +6,9 @@ export const queryClientInstance = new QueryClient({
       staleTime: 30_000,
       gcTime: 5 * 60_000,
       refetchOnWindowFocus: true,
-      retry: (count, err) => err?.status >= 500 && count < 2,
+      // api.js errors carry the HTTP status as statusCode: a server failure
+      // is tried twice more, a refusal (4xx) never.
+      retry: (count, err) => (err?.statusCode ?? err?.status) >= 500 && count < 2,
       placeholderData: keepPreviousData,
     },
     mutations: { retry: 0 },
