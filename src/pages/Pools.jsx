@@ -20,7 +20,7 @@ import {
   Button, Card, CardBody, CardHead, CardTitle, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader,
   DialogTitle, Field, Input,
 } from '@/components/forge';
-import { Failed, PageHead, StatCard } from '@/components/kit';
+import { Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import api from '@/lib/api';
 import {
   coldStorageBody, corporatePurchaseBody, formatMoney, readColdStorage, readCorporatePurchase, readPayoutSettings,
@@ -75,21 +75,21 @@ export default function Pools() {
       />
 
       <div className="i-stat-row">
-        <StatCard label="Master crypto" value={h ? formatMoney(h.masterCryptoUsdc, 'USDC') : null} hint="USDC, cold and corporate" icon={Landmark} loading={loading} failed={failed || (h != null && h.masterCryptoUsdc == null)} />
-        <StatCard label="Hot wallet" value={h ? formatMoney(h.hotWalletUsdc, 'USDC') : null} hint="USDC, on-chain payouts" icon={Flame} loading={loading} failed={failed || (h != null && h.hotWalletUsdc == null)} />
+        <StatCard label="Master crypto" value={h ? formatMoney(h.masterCryptoUsdc, 'USDC') : null} hint="USDC, cold and corporate" icon={Landmark} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.masterCryptoUsdc == null)} />
+        <StatCard label="Hot wallet" value={h ? formatMoney(h.hotWalletUsdc, 'USDC') : null} hint="USDC, on-chain payouts" icon={Flame} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.hotWalletUsdc == null)} />
         <StatCard
           label="Fiat pool"
           value={fiat?.value != null ? formatMoney(fiat.value, fiat.unit === 'GHS' ? 'GHS' : 'USDC') : 'Not known'}
           hint={fiat ? (fiat.value == null ? 'The server could not establish the pool state.' : fiat.regime === 'GHS_AUTHORITY' ? 'GHS, mobile-money payouts' : 'Legacy pool, in USDC') : undefined}
           tone={fiatLow ? 'stop' : 'neutral'}
-          icon={Banknote} loading={loading} failed={failed}
+          icon={Banknote} loading={loading} refused={refusedBy(health.error)} failed={failed}
         />
-        <StatCard label="Profit and fees" value={h ? formatMoney(h.profitFeesUsdc, 'USDC') : null} hint="USDC" icon={PiggyBank} loading={loading} failed={failed || (h != null && h.profitFeesUsdc == null)} />
+        <StatCard label="Profit and fees" value={h ? formatMoney(h.profitFeesUsdc, 'USDC') : null} hint="USDC" icon={PiggyBank} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.profitFeesUsdc == null)} />
         <StatCard
           label="System total"
           value={h ? formatMoney(h.totalUsdc, 'USDC') : null}
           hint={h ? (h.fiatExcluded ? 'USDC pools only: the GHS fiat pool is not added in' : 'All four pools, USDC') : undefined}
-          icon={Sigma} loading={loading} failed={failed || (h != null && h.totalUsdc == null)}
+          icon={Sigma} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.totalUsdc == null)}
         />
       </div>
 

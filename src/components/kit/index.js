@@ -2,5 +2,5 @@
 // say when they failed, and the empty and failed states. Styles in
 // src/styles/kit.css; colours from the look (src/lib/look).
 export { PageHead } from './PageHead';
-export { StatCard } from './StatCard';
+export { StatCard, refusedBy } from './StatCard';
 export { Empty, Failed } from './Empty';

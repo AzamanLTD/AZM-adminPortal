@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import api from '@/lib/api';
 import { Button, Card, Input, Segmented, Skel, Tag, TableSkeleton } from '@/components/forge';
-import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import UserDetailDrawer from '@/components/UserDetailDrawer';
 import { DocPreview } from '@/components/compliance/DocPreview';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
@@ -407,16 +407,16 @@ export default function Users() {
       <div className="i-stat-row">
         <StatCard label={debounced ? 'Matching people' : 'People'} icon={UsersIcon}
           value={people ? people.total.toLocaleString('en-US') : null}
-          loading={users.isLoading} failed={users.isError || (users.isSuccess && !people)} />
+          loading={users.isLoading} refused={refusedBy(users.error)} failed={users.isError || (users.isSuccess && !people)} />
         <StatCard label="KYC waiting" icon={FileSearch} tone={kycCount ? 'hold' : 'neutral'}
           value={countLabel(kycCount, kycRead?.total == null && kycRead?.hasMore)}
-          loading={kyc.isLoading} failed={kyc.isError || (kyc.isSuccess && !kycRead)} />
+          loading={kyc.isLoading} refused={refusedBy(kyc.error)} failed={kyc.isError || (kyc.isSuccess && !kycRead)} />
         <StatCard label="Vendor applications" icon={Store} tone={vendorRead?.total ? 'hold' : 'neutral'}
           value={vendorRead ? countLabel(vendorRead.total) : null}
-          loading={vendors.isLoading} failed={vendors.isError || (vendors.isSuccess && !vendorRead)} />
+          loading={vendors.isLoading} refused={refusedBy(vendors.error)} failed={vendors.isError || (vendors.isSuccess && !vendorRead)} />
         <StatCard label="Trade accounts waiting" icon={CreditCard} tone={accountRows?.length ? 'hold' : 'neutral'}
           value={accountRows ? countLabel(accountRows.length) : null}
-          loading={accounts.isLoading} failed={accounts.isError || (accounts.isSuccess && !accountRows)} />
+          loading={accounts.isLoading} refused={refusedBy(accounts.error)} failed={accounts.isError || (accounts.isSuccess && !accountRows)} />
       </div>
 
       <section className="i-section" style={{ marginTop: 26 }}>

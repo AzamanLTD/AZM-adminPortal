@@ -21,7 +21,7 @@ import {
   Swords, Clock, Coins, Activity, RefreshCw, ChevronDown, ChevronUp, MessageSquare, Scale,
   ShieldAlert, CheckCircle2, XCircle, AlertTriangle, Paperclip, Send,
 } from 'lucide-react';
-import { PageHead, StatCard, Empty } from '@/components/kit';
+import { PageHead, StatCard, Empty, refusedBy } from '@/components/kit';
 import {
   Button, Card, CardBody, Tag, Segmented, Input, Textarea,
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
@@ -333,14 +333,14 @@ export default function WarRoom() {
       />
 
       <div className="i-stat-row">
-        <StatCard testId="war-disputes" label="In dispute" icon={Swords} loading={disputes.loading} failed={disputes.failed}
+        <StatCard testId="war-disputes" label="In dispute" icon={Swords} loading={disputes.loading} refused={refusedBy(disputes.error)} failed={disputes.failed}
           value={count(total)} tone={total ? 'stop' : 'neutral'}
           hint={disputes.value && total !== null && total > items.length ? `Showing the newest ${items.length}` : 'Trades waiting for a ruling'} />
-        <StatCard testId="war-older" label="Began over 4 h ago" icon={Clock} loading={disputes.loading} failed={disputes.failed}
+        <StatCard testId="war-older" label="Began over 4 h ago" icon={Clock} loading={disputes.loading} refused={refusedBy(disputes.error)} failed={disputes.failed}
           value={count(older)} tone={older ? 'hold' : 'neutral'} hint="Counted from when the trade began" />
-        <StatCard testId="war-held" label="Crypto in these disputes" icon={Coins} loading={disputes.loading} failed={disputes.failed}
+        <StatCard testId="war-held" label="Crypto in these disputes" icon={Coins} loading={disputes.loading} refused={refusedBy(disputes.error)} failed={disputes.failed}
           value={held} hint={total !== null && total > items.length ? 'In the disputes shown' : 'Per currency, never added together'} />
-        <StatCard testId="war-live" label="Trades not finished" icon={Activity} loading={live.loading} failed={live.failed}
+        <StatCard testId="war-live" label="Trades not finished" icon={Activity} loading={live.loading} refused={refusedBy(live.error)} failed={live.failed}
           value={live.value ? count(live.value.total ?? liveItems.length) : null}
           hint={autoCancelled ? `${autoCancelled} of those shown were auto-cancelled` : 'Neither completed nor cancelled'} />
       </div>

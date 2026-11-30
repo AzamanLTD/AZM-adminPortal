@@ -37,6 +37,24 @@ function decodeJwtPayload(token) {
 // Exported so a harness can stand in a signed-in admin without a server.
 export const AuthContext = createContext(/** @type {AuthContextValue | null} */ (null));
 
+/**
+ * The signed-in admin's effective role and permissions, from the server's
+ * role assignment. Every admin's account role is ADMIN, so the session alone
+ * cannot tell a finance admin from a read-only one: without this, every page
+ * would offer every action and learn the truth only from a refusal.
+ * Unknown (null) when the server cannot say; pages then ask and show its refusal.
+ * @returns {Promise<{ adminRole: string | null, permissions: string[] } | null>}
+ */
+async function loadAdminRights() {
+  try {
+    const res = await api.admin.myPermissions();
+    if (!res || !Array.isArray(res.permissions) || !res.permissions.every((p) => typeof p === 'string')) return null;
+    return { adminRole: typeof res.role === 'string' ? res.role : null, permissions: res.permissions };
+  } catch {
+    return null;
+  }
+}
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -44,12 +62,15 @@ export const AuthProvider = ({ children }) => {
   const [isLoadingPublicSettings, setIsLoadingPublicSettings] = useState(false);
   const [authError, setAuthError] = useState(null);
 
-  const applySession = useCallback((session) => {
+  const applySession = useCallback((session, rights = null) => {
     const token = session?.accessToken;
     if (!token) throw new Error('No access token returned from server');
     const payload = decodeJwtPayload(token);
     const sessionUser = session.user || payload || {};
-    if (String(sessionUser.role || payload?.role || '').toUpperCase() !== 'ADMIN') {
+    // Who signed in is read from the signed token first: the login answer's
+    // `user` can lack role, username and email (authController.login's normal
+    // path answers with the lockout check's row).
+    if (String(payload?.role || sessionUser.role || '').toUpperCase() !== 'ADMIN') {
       throw new Error('Access denied. Admin credentials required.');
     }
 
@@ -60,10 +81,11 @@ export const AuthProvider = ({ children }) => {
     connectAdminSocket(token);
 
     setUser({
+      ...sessionUser,
       role: 'ADMIN',
       id: payload?.id ?? sessionUser.id,
       username: payload?.username ?? sessionUser.username,
-      ...sessionUser,
+      ...(rights ? { adminRole: rights.adminRole, permissions: rights.permissions } : {}),
     });
     setIsAuthenticated(true);
     setAuthError(null);
@@ -75,7 +97,7 @@ export const AuthProvider = ({ children }) => {
       // No localStorage token is trusted. The backend validates and rotates the
       // HttpOnly refresh cookie, then returns a short-lived access JWT.
       const session = await api.auth.restore();
-      applySession(session);
+      applySession(session, await loadAdminRights());
     } catch (error) {
       clearAccessToken();
       disconnectAdminSocket();
@@ -95,7 +117,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const data = await api.auth.login(email, password);
       if (!data.success) throw new Error(data.message || 'Login failed');
-      applySession(data);
+      applySession(data, await loadAdminRights());
       return { success: true };
     } catch (error) {
       return { success: false, message: error.message };

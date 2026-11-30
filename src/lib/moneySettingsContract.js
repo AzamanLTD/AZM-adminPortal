@@ -364,10 +364,13 @@ export function editableState(key) {
  */
 function holdsWildcard(admin) {
     if (!admin) return false;
+    const perms = admin.permissions ?? admin.permission_ids ?? null;
+    // A known list decides. Every admin's ACCOUNT role is ADMIN, finance and
+    // read-only admins included, so the role says nothing once the server has
+    // said which permissions this admin holds (GET /api/admin/me/permissions).
+    if (Array.isArray(perms) && perms.length > 0) return perms.includes('*');
     const role = String(admin.role ?? '').toUpperCase();
-    if (role === 'ADMIN' || role === 'SUPER_ADMIN') return true;
-    const perms = admin.permissions ?? admin.permission_ids ?? [];
-    return Array.isArray(perms) && perms.includes('*');
+    return role === 'ADMIN' || role === 'SUPER_ADMIN';
 }
 
 export function canViewMoneySettings(admin) {

@@ -12,9 +12,23 @@ import { useSystemHealth } from '@/lib/useAdminData';
  * or read, or when that status says anything else; it never invents an issue.
  */
 export default function SystemStatusRail() {
-  const { data, isLoading, isError, refetch } = useSystemHealth();
+  const { data, isLoading, isError, error, refetch } = useSystemHealth();
 
   if (isLoading) return null;
+
+  // A refusal is not an outage: an admin whose role lacks reports.view
+  // (finance, support) is told quietly that health is not shown to them,
+  // never that the health service could not be reached.
+  const failure = /** @type {any} */ (error);
+  if (isError && (failure?.statusCode ?? failure?.status) === 403) {
+    const perms = Array.isArray(failure?.requiredPermissions) ? failure.requiredPermissions : [];
+    const need = perms.length ? perms.join(' or ') : 'a permission this account does not hold';
+    return (
+      <div role="note" className="mx-4 mb-3 text-xs" style={{ color: 'var(--f-text-3)' }}>
+        {`System health is not shown to you: the server asks for ${need}.`}
+      </div>
+    );
+  }
 
   const engineStatus = typeof data?.engine?.status === 'string' ? data.engine.status : null;
   const unreadable = !isError && engineStatus === null;

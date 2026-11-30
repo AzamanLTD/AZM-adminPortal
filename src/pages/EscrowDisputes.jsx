@@ -21,7 +21,7 @@ import {
   Lock, Hourglass, UserCheck, Search, CheckCircle2, RefreshCw, ChevronDown, ChevronUp, ArrowRight,
   Scale, ShieldAlert, AlertTriangle, ChevronLeft, ChevronRight,
 } from 'lucide-react';
-import { PageHead, StatCard, Empty } from '@/components/kit';
+import { PageHead, StatCard, Empty, refusedBy } from '@/components/kit';
 import {
   Button, Card, Tag, Segmented, Input, Textarea,
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
@@ -218,13 +218,13 @@ export default function EscrowDisputes() {
       />
 
       <div className="i-stat-row">
-        <StatCard testId="escrow-pending" label="Waiting" icon={Hourglass} loading={counts.loading} failed={counts.failed}
+        <StatCard testId="escrow-pending" label="Waiting" icon={Hourglass} loading={counts.loading} refused={refusedBy(counts.error)} failed={counts.failed}
           value={c ? count(c.PENDING) : null} tone={c && c.PENDING > 0 ? 'hold' : 'neutral'} hint="Raised, nobody on it yet" />
-        <StatCard testId="escrow-assigned" label="Assigned" icon={UserCheck} loading={counts.loading} failed={counts.failed}
+        <StatCard testId="escrow-assigned" label="Assigned" icon={UserCheck} loading={counts.loading} refused={refusedBy(counts.error)} failed={counts.failed}
           value={c ? count(c.ASSIGNED) : null} hint="With an admin" />
-        <StatCard testId="escrow-review" label="Under review" icon={Search} loading={counts.loading} failed={counts.failed}
+        <StatCard testId="escrow-review" label="Under review" icon={Search} loading={counts.loading} refused={refusedBy(counts.error)} failed={counts.failed}
           value={c ? count(c.UNDER_REVIEW) : null} />
-        <StatCard testId="escrow-resolved" label="Resolved" icon={CheckCircle2} loading={counts.loading} failed={counts.failed}
+        <StatCard testId="escrow-resolved" label="Resolved" icon={CheckCircle2} loading={counts.loading} refused={refusedBy(counts.error)} failed={counts.failed}
           value={c ? count(c.RESOLVED) : null} hint="All time" />
       </div>
 

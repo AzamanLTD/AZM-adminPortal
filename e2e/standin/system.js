@@ -455,6 +455,14 @@ export function systemStandIn(q, who = {}) {
       Object.assign(gs, { liveUsdToGhs: v, lastAdminSetAt: new Date().toISOString(), liveRateSource: 'AZM_ADMIN_OVERRIDE' });
       return ok({ success: true, message: 'Settings updated. Changes apply to the next transaction immediately.', settings: { liveUsdToGhs: v, lastAdminSetAt: gs.lastAdminSetAt, liveRateSource: gs.liveRateSource } });
     }) },
+    // routes/adminRoutes.js GET /me/permissions: the effective role and its
+    // list, as AuthContext reads them at sign-in ('*' for SUPER_ADMIN and the
+    // legacy full ADMIN, whom an absent or empty list stands for here).
+    { verb: 'GET', pattern: /^\/api\/admin\/me\/permissions$/, feed: null, answer: adminOnly(() => ok({
+      success: true,
+      role: perms.length === 0 ? 'ADMIN' : perms.includes('*') ? 'SUPER_ADMIN' : (who.role || 'READ_ONLY_ADMIN'),
+      permissions: perms.length === 0 ? ['*'] : perms,
+    })) },
     { verb: 'GET', pattern: /^\/api\/admin\/2fa\/status$/, feed: '2fa', answer: adminOnly(() => ok({ success: true, enabled: twoFa.enabled, hasSecret: !!twoFa.secret })) },
     { verb: 'POST', pattern: /^\/api\/security\/2fa\/setup$/, feed: null, answer: () => {
       if (twoFa.enabled) return invalid('2FA is already enabled');

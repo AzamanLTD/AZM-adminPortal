@@ -23,7 +23,7 @@ import {
   Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
   Field, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Tag, Textarea,
 } from '@/components/forge';
-import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { useAuth } from '@/lib/AuthContext';
 import { useWithdrawals } from '@/lib/useAdminData';
 import { financialApi } from '@/lib/financialApi';
@@ -189,15 +189,15 @@ export default function Withdrawals() {
           label="Waiting"
           value={queue ? rows.length.toLocaleString() : null}
           hint={queue?.total != null && queue.total > rows.length ? `${queue.total.toLocaleString()} in the backlog` : undefined}
-          icon={Inbox} loading={loading} failed={failed}
+          icon={Inbox} loading={loading} refused={refusedBy(query.error)} failed={failed}
         />
-        <StatCard label="In USDC" value={queue ? formatMoney(totals.USDC, 'USDC') : null} icon={Wallet} loading={loading} failed={failed} />
-        <StatCard label="In cedis" value={queue ? formatMoney(totals.GHS, 'GHS') : null} hint="Native GHS payouts" icon={Coins} loading={loading} failed={failed} />
+        <StatCard label="In USDC" value={queue ? formatMoney(totals.USDC, 'USDC') : null} icon={Wallet} loading={loading} refused={refusedBy(query.error)} failed={failed} />
+        <StatCard label="In cedis" value={queue ? formatMoney(totals.GHS, 'GHS') : null} hint="Native GHS payouts" icon={Coins} loading={loading} refused={refusedBy(query.error)} failed={failed} />
         <StatCard
           label="Needs care"
           value={queue ? careCount.toLocaleString() : null}
           tone={careCount > 0 ? 'stop' : 'neutral'}
-          icon={ShieldAlert} loading={loading} failed={failed}
+          icon={ShieldAlert} loading={loading} refused={refusedBy(query.error)} failed={failed}
         />
       </div>
 
