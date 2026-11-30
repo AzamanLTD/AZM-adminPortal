@@ -103,9 +103,11 @@ describe('money and counts', () => {
 });
 
 describe('rights and refusals', () => {
-  it('lets the server decide when the portal knows no permission list', () => {
-    expect(adminMay({ role: 'ADMIN' }, 'disputes.resolve')).toBe(true);
-    expect(adminMay({ role: 'ADMIN', permissions: [] }, 'disputes.resolve')).toBe(true);
+  it('while the list is not known: a ruling is not offered, other actions are and the server decides', () => {
+    expect(adminMay({ role: 'ADMIN' }, 'disputes.resolve')).toBe(false);
+    expect(adminMay({ role: 'ADMIN', permissions: [] }, 'disputes.resolve')).toBe(false);
+    expect(adminMay({ role: 'ADMIN', rights: 'unknown' }, 'disputes.resolve')).toBe(false);
+    expect(adminMay({ role: 'ADMIN' }, 'messages.inject')).toBe(true);
   });
   it('follows a known permission list', () => {
     expect(adminMay({ permissions: ['disputes.view'] }, 'disputes.resolve')).toBe(false);
@@ -144,7 +146,8 @@ describe('Command Center readers', () => {
     expect(h.lastDeposit).toBeNull();
     expect(h.pools.fiatPoolUnit).toBe('GHS');
     expect(h.pools.profitFees).toBe(1520.75);
-    expect(h.rate).toEqual({ usdToGhs: 15.42, source: 'BINANCE_P2P', lastSync: '2026-11-30T09:00:00.000Z' });
+    // The rate quoted to a customer is the retail rate, not the old admin fallback (liveUsdToGhs).
+    expect(h.rate).toEqual({ retailGhsPerUsdc: 15.6, source: 'BINANCE_P2P', lastSync: '2026-11-30T09:00:00.000Z' });
     expect(readHealth(HEALTH.data)).toEqual(h);
     expect(readHealth({ success: true, data: { status: 'ok' } })).toBeNull();
   });
@@ -170,7 +173,7 @@ describe('Command Center readers', () => {
     });
     expect(d.openTabs).toBe(2);
     expect(d.volumeUsdc).toBe(88.4);
-    expect(d.recent[0]).toEqual({ id: 'tab-0001-abcdef', status: 'OPEN', business: 'Kumasi Chop Bar', invoiceStatus: null, totalUsdc: 11.5, openedAt: '2026-11-30T08:00:00.000Z' });
+    expect(d.recent[0]).toEqual({ id: 'tab-0001-abcdef', status: 'OPEN', business: 'Kumasi Chop Bar', invoiceStatus: null, total: { amount: 11.5, currency: 'USDC', note: null }, openedAt: '2026-11-30T08:00:00.000Z' });
     expect(readDineIn({ success: true, overview: { openTabs: 0 } })).toBeNull();
   });
   it('reads a queue total from page 1, or nothing', () => {

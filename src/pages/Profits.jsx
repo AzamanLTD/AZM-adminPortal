@@ -5,7 +5,8 @@ import { AXIS, Card, CardBody, CardHead, CardTitle, ChartTooltip, GRID, Segmente
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import { useProfitBreakdown } from '@/lib/useAdminData';
 import { PERIODS, PERIOD_LABELS } from '@/lib/revenueBreakdown';
-import { formatMoney, readRevenue, refusalOf } from '@/lib/readers/finance';
+import { formatMoney, refusalOf, revenueForPeriod } from '@/lib/readers/finance';
+import { refusedBy } from '@/components/kit';
 
 /**
  * Revenue: what Azaman kept in the period, per source and per day, from
@@ -25,11 +26,13 @@ const usdc = (v) => formatMoney(v, 'USDC');
 export default function Profits() {
   const [period, setPeriod] = useState('30d');
   const breakdown = useProfitBreakdown(period);
-  const r = useMemo(() => (breakdown.data ? readRevenue(breakdown.data, period) : null), [breakdown.data, period]);
-  const loading = breakdown.isLoading;
+  // Only this period's answer is shown under this period's label: while the
+  // new period loads, the tiles say so (never the last period's figures).
+  const { revenue: r, loading } = revenueForPeriod(breakdown, period);
   // A request that failed, or an answer this page cannot read: never zeros.
   const failed = breakdown.isError || (!loading && !r);
   const err = refusalOf(breakdown.error);
+  const refused = refusedBy(breakdown.error, 'fees.manage');
 
   const chartData = useMemo(() => (r ? r.daily.map((d) => ({ date: d.date.slice(5), Revenue: d.profitUsdc })) : []), [r]);
   const maxSource = r ? Math.max(...r.sources.map((s) => s.totalUsdc), 0) : 0;
@@ -44,9 +47,9 @@ export default function Profits() {
       />
 
       <div className="i-stat-row">
-        <StatCard label={`Revenue, ${label}`} value={r ? usdc(r.totalUsdc) : null} icon={BarChart3} loading={loading} failed={failed} />
-        <StatCard label="Average per day" value={r ? usdc(r.avgDailyUsdc) : null} icon={CalendarDays} loading={loading} failed={failed} />
-        <StatCard label="Charges" value={r ? r.transactions.toLocaleString() : null} icon={Receipt} loading={loading} failed={failed} />
+        <StatCard label={`Revenue, ${label}`} value={r ? usdc(r.totalUsdc) : null} icon={BarChart3} loading={loading} failed={failed} refused={refused} />
+        <StatCard label="Average per day" value={r ? usdc(r.avgDailyUsdc) : null} icon={CalendarDays} loading={loading} failed={failed} refused={refused} />
+        <StatCard label="Charges" value={r ? r.transactions.toLocaleString() : null} icon={Receipt} loading={loading} failed={failed} refused={refused} />
         <StatCard
           label="Refunded"
           value={r ? usdc(r.reversals.totalUsdc) : null}
@@ -54,6 +57,7 @@ export default function Profits() {
           icon={Undo2}
           loading={loading}
           failed={failed}
+          refused={refused}
         />
       </div>
 

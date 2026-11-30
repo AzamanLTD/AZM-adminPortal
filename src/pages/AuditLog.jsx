@@ -147,7 +147,7 @@ export default function AuditLog() {
         </div>
         <Card>
           {q.loading ? <CardBody><div className="i-skel" style={{ height: 220 }} /></CardBody>
-            : q.failed ? <ReadFailed error={q.error} what={kind === 'general' ? 'the audit log' : 'the settings log'} onRetry={() => q.refetch()} testId="audit-failed" />
+            : q.failed || !v ? <ReadFailed error={q.error} what={kind === 'general' ? 'the audit log' : 'the settings log'} onRetry={() => q.refetch()} testId="audit-failed" />
               : v.rows.length === 0 ? (
                 <Empty icon={FileText}
                   title={filtered ? 'No entry matches these filters' : 'Nothing has been recorded yet'}

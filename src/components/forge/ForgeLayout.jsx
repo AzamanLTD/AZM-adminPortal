@@ -5,6 +5,26 @@ import { CommandProvider } from '@/lib/command';
 import { useQueueCounts, badgeFor } from '@/lib/readers/queueCounts';
 import { useAuth } from '@/lib/AuthContext';
 import SystemStatusRail from '@/components/forge/SystemStatusRail';
+import { Failed } from '@/components/kit';
+
+/**
+ * Said above every page while the admin's rights could not be read: the
+ * portal keeps money and irreversible actions off until they are (lib/rights),
+ * and keeps trying on its own.
+ * @param {{ state?: string, error?: string | null, onRetry?: () => void }} props
+ */
+export function RightsNotice({ state, error, onRetry }) {
+  if (state !== 'unknown') return null;
+  return (
+    <div style={{ margin: '0 0 12px' }} data-testid="rights-unknown">
+      <Failed
+        inline
+        title={`Your admin rights could not be read${error ? ` (${error})` : ''}. Actions that move money or cannot be undone are off until they are; the portal keeps trying.`}
+        onRetry={onRetry}
+      />
+    </div>
+  );
+}
 
 /**
  * The signed-in portal: the desk, and on it the pages.
@@ -14,7 +34,7 @@ import SystemStatusRail from '@/components/forge/SystemStatusRail';
  */
 export function ForgeLayout({ renderPage }) {
   const queues = useQueueCounts();
-  const { user, logout } = useAuth();
+  const { user, logout, rightsState, rightsError, retryRights } = useAuth();
 
   // Only a count the server gave is a badge; one that failed shows none.
   const counts = useMemo(() => Object.fromEntries(
@@ -25,9 +45,10 @@ export function ForgeLayout({ renderPage }) {
   const renderSheet = useCallback((location) => (
     <>
       <SystemStatusRail />
+      <RightsNotice state={rightsState} error={rightsError} onRetry={retryRights} />
       {renderPage(location)}
     </>
-  ), [renderPage]);
+  ), [renderPage, rightsState, rightsError, retryRights]);
 
   return (
     <CommandProvider>

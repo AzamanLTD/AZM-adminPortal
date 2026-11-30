@@ -18,14 +18,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowDown, ArrowUp, BarChart3, Calculator, Clock, History, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { Button, Card, CardBody, CardHead, CardTitle, ConfirmDestructive, Field, Input, Tag } from '@/components/forge';
-import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import api from '@/lib/api';
 import { useProfitBreakdown } from '@/lib/useAdminData';
 import { usePaneActive } from '@/lib/paneActive';
+import { useAuth } from '@/lib/AuthContext';
+import { whyNot } from '@/lib/rights';
+import { useGate, sendOnce } from '@/lib/inFlight';
 import { projectFeeEngineRevenue } from '@/lib/feeEngineProjection';
 import { readSettingsChange, SETTINGS_CHANGE_ACTION } from '@/lib/feeChangeHistory';
 import {
-  FEE_LAB_OWNED, formatMoney, fractionPct, readAuditLogs, readRevenue, readSettings, readSettingsSave, refusalOf,
+  FEE_LAB_OWNED, formatMoney, fractionPct, holdsRight, readAuditLogs, readRevenue, readSettings, readSettingsSave, refusalOf,
 } from '@/lib/readers/finance';
 
 /** @typedef {import('@/lib/readers/finance').FinanceSettings} FinanceSettings */
@@ -86,6 +89,11 @@ const LABELS = {
 
 export default function FeeEngine() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  // These values set what trades and cash-outs cost: off until the admin's
+  // rights are known to include platform.settings (lib/rights).
+  const writeOff = holdsRight(user, 'platform.settings') ? null : whyNot(user, 'platform.settings');
+  const saveGate = useGate();
   const settings = useQuery({
     queryKey: SETTINGS_KEY,
     queryFn: async () => {
@@ -143,7 +151,7 @@ export default function FeeEngine() {
       actions={form && saved ? (
         <>
           <Button icon={RotateCcw} disabled={!dirty || save.isPending} onClick={() => { setForm(formFrom(saved)); setProblem(null); }}>Reset</Button>
-          <Button variant="primary" icon={Save} loading={save.isPending} disabled={!dirty || !checked?.ok || changed.length === 0} onClick={() => save.mutate()}>
+          <Button variant="primary" icon={Save} loading={save.isPending} disabled={!!writeOff || !dirty || !checked?.ok || changed.length === 0} onClick={() => sendOnce(saveGate, save)}>
             Save changes
           </Button>
         </>
@@ -178,6 +186,7 @@ export default function FeeEngine() {
     <div>
       {head}
 
+      {writeOff && <section className="i-section"><Failed inline title={`Changes cannot be saved from this account: ${writeOff}`} /></section>}
       {problem && <section className="i-section"><Failed inline title={problem} /></section>}
       {checked && !checked.ok && <section className="i-section"><Failed inline title={/** @type {{ error: string }} */ (checked).error} /></section>}
 
@@ -246,7 +255,7 @@ export default function FeeEngine() {
         </div>
       </section>
 
-      <PaymentMethods saved={saved} onSaved={() => qc.invalidateQueries({ queryKey: SETTINGS_KEY })} />
+      <PaymentMethods saved={saved} writeOff={writeOff} onSaved={() => qc.invalidateQueries({ queryKey: SETTINGS_KEY })} />
 
       <ProjectedRevenue saved={saved} draft={draft} />
 
@@ -334,9 +343,9 @@ function TradeSimulator({ settings, draft }) {
 /**
  * The payment methods vendors can use, and the rate of a method the Fee Lab
  * does not publish. Saved with one PUT, on purpose (never per keystroke).
- * @param {{ saved: FinanceSettings, onSaved: () => void }} props
+ * @param {{ saved: FinanceSettings, writeOff?: string | null, onSaved: () => void }} props
  */
-function PaymentMethods({ saved, onSaved }) {
+function PaymentMethods({ saved, writeOff = null, onSaved }) {
   const inUse = usePaneActive();
   const [methods, setMethods] = useState(() => saved.supportedPaymentMethods || []);
   const [rates, setRates] = useState(() => /** @type {Record<string, string>} */ (Object.fromEntries(
@@ -356,7 +365,10 @@ function PaymentMethods({ saved, onSaved }) {
   const dirty = JSON.stringify(methods) !== JSON.stringify(saved.supportedPaymentMethods || [])
     || Object.entries(rates).some(([k, v]) => pctText(saved.feeByPaymentMethod?.[k] ?? null) !== v);
 
-  const submit = async () => {
+  const gate = useGate();
+  // One save at a time: a second press while the first is out does nothing.
+  const submit = () => (writeOff ? undefined : gate.run(saveMethods));
+  const saveMethods = async () => {
     /** @type {Record<string, number>} */
     const fees = { ...(saved.feeByPaymentMethod || {}) };
     for (const [k, v] of Object.entries(rates)) {
@@ -404,7 +416,7 @@ function PaymentMethods({ saved, onSaved }) {
         <div className="flex gap-2">
           <Button size="sm" icon={Plus} disabled={unreadable} onClick={() => setAdding({ key: '', label: '', riskLevel: 'MEDIUM', rate: '', fields: '' })}>Add a method</Button>
           <Button size="sm" disabled={!dirty || busy} onClick={reset}>Undo</Button>
-          <Button size="sm" variant="primary" icon={Save} loading={busy} disabled={!dirty || unreadable} onClick={submit}>Save methods</Button>
+          <Button size="sm" variant="primary" icon={Save} loading={busy} disabled={!!writeOff || !dirty || unreadable} onClick={submit}>Save methods</Button>
         </div>
       </div>
       <Card>
@@ -485,6 +497,8 @@ function ProjectedRevenue({ saved, draft }) {
   const q = useProfitBreakdown('30d');
   const revenue = q.data ? readRevenue(q.data, '30d') : null;
   const failed = q.isError || (!q.isLoading && !revenue);
+  // A refusal is not a failure: it names the right revenue needs.
+  const refused = refusedBy(q.error, 'fees.manage');
   const p = revenue ? projectFeeEngineRevenue({ breakdown: revenue, saved, draft }) : null;
   /** @param {number} low @param {number} high */
   const range = (low, high) => (Math.abs(high - low) < 0.005 ? usdc(low) : `${usdc(low)} – ${usdc(high)}`);
@@ -498,17 +512,18 @@ function ProjectedRevenue({ saved, draft }) {
         </div>
       </div>
       <div className="i-stat-row">
-        <StatCard label="Booked, last 30 days" value={revenue ? usdc(revenue.totalUsdc) : null} hint={revenue ? `${usdc(revenue.avgDailyUsdc)} a day` : undefined} icon={BarChart3} loading={q.isLoading} failed={failed} />
+        <StatCard label="Booked, last 30 days" value={revenue ? usdc(revenue.totalUsdc) : null} hint={revenue ? `${usdc(revenue.avgDailyUsdc)} a day` : undefined} icon={BarChart3} loading={q.isLoading} failed={failed} refused={refused} />
         <StatCard
           label="With these values, a month"
           value={p ? range(p.projectedLowUsdc, p.projectedHighUsdc) : null}
           hint={p ? (p.levers.length ? `${range(p.deltaLowUsdc, p.deltaHighUsdc)} against ${usdc(p.currentMonthlyUsdc)} today` : p.changed ? 'These changes do not move booked revenue' : 'Change a value to see its effect') : undefined}
-          loading={q.isLoading} failed={failed}
+          loading={q.isLoading} failed={failed} refused={refused}
         />
-        <StatCard label="Charges, last 30 days" value={revenue ? revenue.transactions.toLocaleString() : null} loading={q.isLoading} failed={failed} />
+        <StatCard label="Charges, last 30 days" value={revenue ? revenue.transactions.toLocaleString() : null} loading={q.isLoading} failed={failed} refused={refused} />
       </div>
-      {failed && (
-        <Failed inline title={q.isError ? `Revenue could not be loaded: ${refusalOf(q.error).message}` : 'The revenue answer was not in the shape this page reads.'} onRetry={() => q.refetch()} />
+      {failed && (refused
+        ? <Failed inline title={`Revenue was refused for this admin. ${refused}`} />
+        : <Failed inline title={q.isError ? `Revenue could not be loaded: ${refusalOf(q.error).message}` : 'The revenue answer was not in the shape this page reads.'} onRetry={() => q.refetch()} />
       )}
       {p && (p.levers.length > 0 || p.unaffected.length > 0) && (
         <Card>

@@ -21,6 +21,7 @@ import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import {
   CATEGORY_LABELS, countLabel, day, failureText, moment, readStorefrontHistory, readStorefrontMedia, readStorefrontsPage, refusalOf,
 } from '@/lib/readers/compliance';
+import { safeUrl } from '@/lib/safeUrl';
 
 /** @param {{ target: any, onClose: () => void }} props */
 function MediaDialog({ target, onClose }) {
@@ -39,12 +40,24 @@ function MediaDialog({ target, onClose }) {
           : read.media.length === 0 ? <Empty icon={ImageIcon} title="No pictures or video" />
           : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {read.media.map((m) => (
-                <a key={m.url} href={m.url} target="_blank" rel="noreferrer" className="overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--surface-sunk)] hover:border-[var(--line-firm)]">
-                  {m.isVideo ? <video src={m.url} className="h-28 w-full object-cover" muted /> : <img src={m.url} alt="" className="h-28 w-full object-cover" />}
-                  <span className="block truncate px-2 py-1 text-[11.5px] text-[var(--text-2)]">{(m.widgetType || 'media').replace(/_/g, ' ')}</span>
-                </a>
-              ))}
+              {read.media.map((m, i) => {
+                const what = (m.widgetType || 'media').replace(/_/g, ' ');
+                const href = safeUrl(m.url);
+                // The owner wrote this address: anything but a web address is not opened.
+                if (!href) {
+                  return (
+                    <div key={`${i}-${m.url}`} role="status" className="grid h-[8.5rem] place-items-center rounded-[10px] border border-dashed border-[var(--stop-edge)] px-2 text-center text-[11.5px] text-[var(--stop)]">
+                      {`${what}: not shown, its link is not a web address`}
+                    </div>
+                  );
+                }
+                return (
+                  <a key={`${i}-${m.url}`} href={href} target="_blank" rel="noopener noreferrer" className="overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--surface-sunk)] hover:border-[var(--line-firm)]">
+                    {m.isVideo ? <video src={href} className="h-28 w-full object-cover" muted /> : <img src={href} alt="" referrerPolicy="no-referrer" className="h-28 w-full object-cover" />}
+                    <span className="block truncate px-2 py-1 text-[11.5px] text-[var(--text-2)]">{what}</span>
+                  </a>
+                );
+              })}
             </div>
           )}
       </DialogContent>
@@ -108,7 +121,7 @@ function VersionsDialog({ target, onClose }) {
         tone="danger"
         pending={revert.isPending}
         error={error}
-        onConfirm={() => pick && revert.mutate(pick.id)}
+        onConfirm={() => pick && revert.mutateAsync(pick.id).catch(() => undefined)}
       />
     </>
   );
@@ -181,7 +194,7 @@ export default function Storefronts() {
             {read.rows.map((s) => (
               <Card key={s.id} className="flex flex-wrap items-center gap-3 p-3">
                 <div className="grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-[10px] bg-[var(--surface-sunk)]">
-                  {s.logoUrl ? <img src={s.logoUrl} alt="" className="h-full w-full object-cover" /> : <Store size={18} className="text-[var(--text-3)]" />}
+                  {safeUrl(s.logoUrl) ? <img src={/** @type {string} */ (safeUrl(s.logoUrl))} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : <Store size={18} className="text-[var(--text-3)]" />}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13.5px] font-semibold text-[var(--text)]">{s.businessName}</div>
@@ -225,7 +238,7 @@ export default function Storefronts() {
         tone={toggle?.off ? 'danger' : 'primary'}
         pending={flip.isPending}
         error={error}
-        onConfirm={() => toggle && flip.mutate({ id: toggle.businessProfileId, off: toggle.off })}
+        onConfirm={() => toggle && flip.mutateAsync({ id: toggle.businessProfileId, off: toggle.off }).catch(() => undefined)}
       />
     </>
   );

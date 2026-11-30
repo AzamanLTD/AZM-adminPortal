@@ -108,7 +108,7 @@ export default function ResidencyQueue() {
         confirmLabel="Verify residency"
         pending={review.isPending}
         error={error}
-        onConfirm={() => s && review.mutate({ userId: s.id, decision: 'approve' })}
+        onConfirm={() => s && review.mutateAsync({ userId: s.id, decision: 'approve' }).catch(() => undefined)}
       />
       <DecisionDialog
         open={target?.decision === 'reject'}
@@ -122,7 +122,7 @@ export default function ResidencyQueue() {
         tone="danger"
         pending={review.isPending}
         error={error}
-        onConfirm={(reason) => s && review.mutate({ userId: s.id, decision: 'reject', reason })}
+        onConfirm={(reason) => s && review.mutateAsync({ userId: s.id, decision: 'reject', reason }).catch(() => undefined)}
       />
     </>
   );

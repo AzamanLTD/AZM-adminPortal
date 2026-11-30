@@ -239,10 +239,12 @@ describe('permission gating fails closed', () => {
     it('requires the explicit permission', () => {
         expect(canWriteMoneySettings(WRITER)).toBe(true);
         expect(canWriteMoneySettings(READER)).toBe(false);
-        // Backend parity: role 'ADMIN' is the legacy full admin and holds every
-        // permission (checkAdminPermission returns true for it). Asserting
-        // false here would encode a contract the backend does not have.
-        expect(canWriteMoneySettings({ role: 'ADMIN' })).toBe(true);
+        // The legacy full admin holds every permission, and the server says so
+        // with '*' (GET /api/admin/me/permissions). An admin whose list is not
+        // known yet holds no write: a money setting fails closed (lib/rights).
+        expect(canWriteMoneySettings({ role: 'ADMIN', rights: 'known', permissions: ['*'] })).toBe(true);
+        expect(canWriteMoneySettings({ role: 'ADMIN' })).toBe(false);
+        expect(canWriteMoneySettings({ role: 'ADMIN', rights: 'unknown' })).toBe(false);
         expect(canWriteMoneySettings({ role: 'SUPPORT_ADMIN', permissions: ['users.view'] })).toBe(false);
         expect(canWriteMoneySettings(null)).toBe(false);
     });

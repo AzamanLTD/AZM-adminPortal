@@ -9,6 +9,8 @@
 // Pure functions only (no React, no fetch), so they are unit-tested in node.
 // =============================================================================
 
+import { holds } from '../rights';
+
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
@@ -845,18 +847,14 @@ export function readExecutiveSummary(res) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * What the portal knows of the signed-in admin's rights. The session carries
- * no permission list today (controllers/adminSessionController.js sends
- * { id, username, role }), so for most admins this is "unknown" and the page
- * learns from the server's refusal. When a list is there, it is used.
+ * What the portal knows of the signed-in admin's rights (lib/rights): true or
+ * false when the server's list is known, null while it is not.
  * @param {{ permissions?: unknown } | null | undefined} user
  * @param {string} permission
- * @returns {boolean|null}  true / false when known, null when the portal cannot tell
+ * @returns {boolean|null}
  */
 export function holdsRight(user, permission) {
-  const perms = user && Array.isArray(user.permissions) ? user.permissions : null;
-  if (!perms || perms.length === 0) return null;
-  return perms.includes('*') || perms.includes(permission);
+  return holds(user, permission);
 }
 
 /**

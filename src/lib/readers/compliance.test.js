@@ -56,6 +56,9 @@ describe('refusals and rights', () => {
   it('lets the server decide when the session carries no permissions, and remembers a refusal', () => {
     expect(mayAct({ role: 'ADMIN' }, 'business.manage')).toBe(true);
     expect(mayAct({ role: 'ADMIN', permissions: [] }, 'business.manage')).toBe(true);
+    // A decision that cannot be undone is not offered until the rights are known.
+    expect(mayAct({ role: 'ADMIN' }, 'users.kyc_approve')).toBe(false);
+    expect(mayAct({ role: 'ADMIN', rights: 'unknown' }, 'fees.manage')).toBe(false);
     expect(mayAct({ permissions: ['users.view'] }, 'users.kyc_approve')).toBe(false);
     expect(mayAct({ permissions: ['*'] }, 'users.kyc_approve')).toBe(true);
     expect(mayAct({ role: 'ADMIN' }, 'users.kyc_approve', { 'users.kyc_approve': 'no' })).toBe(false);

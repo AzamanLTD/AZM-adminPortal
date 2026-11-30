@@ -11,6 +11,7 @@ import {
   Button, Field, Textarea, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/forge';
 import { words } from '@/components/system/parts';
+import { useGate } from '@/lib/inFlight';
 
 /**
  * @param {{ susu: { id: string, name: string, frozenReason: string|null } | null, alertId?: string, onClose: () => void }} props
@@ -19,21 +20,22 @@ export function ResolveSusuDialog({ susu, alertId, onClose }) {
   const [action, setAction] = useState('REFUND_AND_CLOSE');
   const [notes, setNotes] = useState('');
   const resolve = useResolveSusu();
+  const gate = useGate();
   const trimmed = notes.trim();
 
+  // A decision that refunds members goes out once: a second press while the
+  // first is on its way does nothing.
   function submit() {
-    if (!susu) return;
-    resolve.mutate({ id: susu.id, action, notes: trimmed, alertId }, {
-      onSuccess: (res) => {
-        const r = readSusuResolve(res);
-        if (!r) toast.success('The server accepted the decision; refresh to see where the group stands.');
-        else if (r.status === 'ACTIVE') toast.success(`${susu.name} is running again.`);
-        else toast.success(`${susu.name} is closed: ${r.refundedMembers ?? 0} contribution(s) refunded, ${money(r.refundedTotalUsdc, 'USDC')} in all.`);
-        setNotes('');
-        onClose();
-      },
-      onError: (e) => toast.error(e.message || 'The decision was not recorded.'),
-    });
+    if (!susu || resolve.isPending) return;
+    gate.run(() => resolve.mutateAsync({ id: susu.id, action, notes: trimmed, alertId }).then((res) => {
+      const r = readSusuResolve(res);
+      if (!r) toast.success('The server accepted the decision; refresh to see where the group stands.');
+      else if (r.status === 'ACTIVE') toast.success(`${susu.name} is running again.`);
+      else if (r.refundedMembers == null || r.refundedTotalUsdc == null) toast.success(`${susu.name} is closed. The server did not say how much was refunded: read the group before telling members.`);
+      else toast.success(`${susu.name} is closed: ${r.refundedMembers} contribution(s) refunded, ${money(r.refundedTotalUsdc, 'USDC')} in all.`);
+      setNotes('');
+      onClose();
+    }, (e) => toast.error(e.message || 'The decision was not recorded.')));
   }
 
   /** @param {string} value @param {any} Icon @param {string} title @param {string} body */
@@ -48,7 +50,7 @@ export function ResolveSusuDialog({ susu, alertId, onClose }) {
   );
 
   return (
-    <Dialog open={!!susu} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Dialog open={!!susu} onOpenChange={(o) => { if (!o && !resolve.isPending) onClose(); }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Decide on {susu?.name}</DialogTitle>
@@ -70,7 +72,7 @@ export function ResolveSusuDialog({ susu, alertId, onClose }) {
           </Field>
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" disabled={resolve.isPending} onClick={onClose}>Cancel</Button>
           <Button variant={action === 'REFUND_AND_CLOSE' ? 'danger' : 'primary'} loading={resolve.isPending}
             disabled={!trimmed || trimmed.length > 500} onClick={submit}>
             {action === 'RESUME' ? 'Resume the group' : 'Refund and close'}

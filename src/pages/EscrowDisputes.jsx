@@ -11,21 +11,28 @@
  *   POST /api/admin/escrow-disputes/:id/assign             disputes.resolve
  *        { assignedToId } (must be an ADMIN user)
  *
- * The server has no override for an extreme split here; the page asks for a
- * confirmation itself before sending one outside 5–95%.
+ * Every ruling moves money and cannot be undone, so each one (a release, a
+ * refund, any split) is confirmed first with who gets what, in USDC, to the
+ * cent and beyond (lib/moneyConfirm), and goes out once.
+ *
+ * Two admins can rule on the same dispute at once. The server then answers
+ * the second with the first one's result, so the page reads the answer
+ * (moneyConfirm.readEscrowRulingOutcome) and tells the second admin the
+ * dispute was already ruled, never that their own ruling went through.
  */
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
+import { useGate, sendOnce } from '@/lib/inFlight';
+import { escrowRulingPlan, readEscrowRulingOutcome } from '@/lib/moneyConfirm';
+import { whyNot } from '@/lib/rights';
 import { toast } from 'sonner';
 import {
   Lock, Hourglass, UserCheck, Search, CheckCircle2, RefreshCw, ChevronDown, ChevronUp, ArrowRight,
   Scale, ShieldAlert, AlertTriangle, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { PageHead, StatCard, Empty, refusedBy } from '@/components/kit';
-import {
-  Button, Card, Tag, Segmented, Input, Textarea,
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
-} from '@/components/forge';
+import { Button, Card, Tag, Segmented, Input, Textarea } from '@/components/forge';
 import { financialApi } from '@/lib/financialApi';
 import { useAuth } from '@/lib/AuthContext';
 import { useEscrowDisputeList, useEscrowStatusCounts } from '@/lib/readers/ops.hooks';
@@ -48,7 +55,7 @@ const RULINGS = [
 ];
 const RULING_WORDS = { FULL_RELEASE: 'Released to the payee', FULL_REFUND: 'Refunded to the payer', SPLIT: 'Split' };
 
-function EscrowDisputeCard({ d, mayResolve, me }) {
+function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [ruling, setRuling] = useState('');
@@ -59,19 +66,35 @@ function EscrowDisputeCard({ d, mayResolve, me }) {
   const amount = e?.amountUsdc ?? null;
   const refresh = () => qc.invalidateQueries({ queryKey: ['escrow-disputes'] });
 
+  const gate = useGate();
   const planned = escrowRulingBody({ ruling, notes, payerPct });
+  const plan = escrowRulingPlan({ ruling, payerPct, amountUsdc: amount, feeUsdc: e?.feeUsdc ?? null, payer: e?.payer, payee: e?.payee });
   const resolve = useMutation({
-    mutationFn: () => {
-      const b = planned.body;
-      if (!b) return Promise.reject(new Error(planned.error || 'Choose a ruling.'));
-      return financialApi.escrow.resolve(d.id, b.ruling, b.rulingNotes, b.payerPct, b.payeePct);
+    /** @param {{ ruling: string, rulingNotes: string, payerPct: number, payeePct: number }} b */
+    mutationFn: (b) => financialApi.escrow.resolve(d.id, b.ruling, b.rulingNotes, b.payerPct, b.payeePct),
+    onSuccess: (res, sent) => {
+      setConfirm(false);
+      const outcome = readEscrowRulingOutcome(res, sent);
+      if (outcome.kind === 'ours') toast.success(outcome.message);
+      else if (outcome.kind === 'already') toast.error(outcome.message, { duration: 15_000 });
+      else toast.warning(outcome.message, { duration: 15_000 });
+      refresh();
     },
-    onSuccess: () => { setConfirm(false); toast.success('Ruling issued; the funds have moved.'); refresh(); },
     onError: (err) => {
       setConfirm(false);
       const status = /** @type {any} */ (err)?.statusCode;
-      if (status === 409) { toast.error(`${err.message} The queue was refreshed.`); refresh(); return; }
-      toast.error(status === 403 ? `Refused: ${err.message}` : err.message || 'The ruling was not issued.');
+      if (status === 409) {
+        toast.error(`This dispute was already ruled, or its escrow can no longer be ruled on: ${err.message} Your ruling was not applied. The queue was refreshed.`, { duration: 15_000 });
+        refresh();
+        return;
+      }
+      if (typeof status === 'number' && status < 500) {
+        toast.error(status === 403 ? `Refused: ${err.message}` : err.message || 'The ruling was not issued.');
+        return;
+      }
+      // No answer, or a server failure: the funds may or may not have moved.
+      toast.warning(`No answer came back (${err.message || 'the request failed'}). The ruling may or may not have been made: the queue was refreshed, read where it stands before ruling again.`, { duration: 15_000 });
+      refresh();
     },
   });
   const assign = useMutation({
@@ -80,11 +103,12 @@ function EscrowDisputeCard({ d, mayResolve, me }) {
     onError: (err) => toast.error(/** @type {any} */ (err)?.statusCode === 403 ? `Refused: ${err.message}` : err.message || 'Not assigned.'),
   });
 
+  // Every ruling is confirmed first: who gets what, in USDC.
   const issue = () => {
-    if (planned.error) return;
-    if (ruling === 'SPLIT' && isExtremeSplit(payerPct)) { setConfirm(true); return; }
-    resolve.mutate();
+    if (planned.error || !plan.ok) return;
+    setConfirm(true);
   };
+  const send = () => { if (planned.body) sendOnce(gate, resolve, planned.body); };
   const [tone, label] = STATUS[d.status] || ['neutral', d.status || 'Unknown'];
 
   return (
@@ -131,7 +155,7 @@ function EscrowDisputeCard({ d, mayResolve, me }) {
                 {d.rulingNotes && <div style={{ color: 'var(--text-2)' }}>{d.rulingNotes}</div>}
               </Notice>
             ) : !mayResolve ? (
-              <Notice tone="cool" icon={ShieldAlert}>Your role can see this dispute but cannot rule on it (disputes.resolve).</Notice>
+              <Notice tone="cool" icon={ShieldAlert}>{resolveOff || 'Your role can see this dispute but cannot rule on it (disputes.resolve).'}</Notice>
             ) : (
               <>
                 {me != null && d.assignedTo?.id !== me && (
@@ -163,37 +187,37 @@ function EscrowDisputeCard({ d, mayResolve, me }) {
                         <Input type="number" value={100 - payerPct} readOnly />
                       </label>
                     </div>
-                    {amount !== null && (
+                    {plan.ok && (
                       <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)' }}>
-                        Payer gets {money(amount * payerPct / 100, 'USDC')} · payee gets {money(amount * (100 - payerPct) / 100, 'USDC')}
+                        {plan.lines.slice(0, 2).join(' ')}
                       </p>
                     )}
-                    {isExtremeSplit(payerPct) && <Notice tone="hold" icon={AlertTriangle}>Outside 5–95%: you will be asked to confirm.</Notice>}
+                    {isExtremeSplit(payerPct) && <Notice tone="hold" icon={AlertTriangle}>Outside 5–95%: an extreme split. Read the confirmation with care.</Notice>}
                   </div>
                 )}
                 <Textarea value={notes} onChange={(ev) => setNotes(ev.target.value)} rows={3} maxLength={2000} aria-label="Ruling notes"
                   placeholder="Ruling notes (kept with the ruling and in the ticket)" />
-                <Button variant="primary" icon={Scale} loading={resolve.isPending} disabled={!!planned.error} onClick={issue}>Issue ruling</Button>
+                <Button variant="primary" icon={Scale} loading={resolve.isPending} disabled={!!planned.error || !plan.ok} onClick={issue}>Issue ruling</Button>
+                {!plan.ok && ruling && <p style={{ margin: 0, font: '500 12px/1.4 var(--font)', color: 'var(--stop)' }}>{plan.lines[0] || plan.title}</p>}
               </>
             )}
           </div>
         </div>
       )}
 
-      <Dialog open={confirm} onOpenChange={(o) => { if (!o) setConfirm(false); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Confirm an extreme split</DialogTitle>
-            <DialogDescription>
-              The payer gets {payerPct}% ({money(amount === null ? null : amount * payerPct / 100, 'USDC')}) and the payee {100 - payerPct}%. Splits outside 5–95% need your confirmation.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setConfirm(false)}>Go back</Button>
-            <Button variant="danger" icon={ShieldAlert} loading={resolve.isPending} onClick={() => resolve.mutate()}>Confirm the split</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <MoneyConfirmDialog
+        open={confirm}
+        plan={plan}
+        tone="danger"
+        confirmLabel={ruling === 'SPLIT' ? 'Confirm the split' : ruling === 'FULL_REFUND' ? 'Refund the payer' : 'Release to the payee'}
+        pending={resolve.isPending}
+        onClose={() => setConfirm(false)}
+        onConfirm={send}
+      >
+        {ruling === 'SPLIT' && isExtremeSplit(payerPct) && (
+          <p style={{ margin: 0, color: 'var(--hold)' }}>This split is outside 5–95%.</p>
+        )}
+      </MoneyConfirmDialog>
     </Card>
   );
 }
@@ -205,6 +229,7 @@ export default function EscrowDisputes() {
   const counts = useEscrowStatusCounts();
   const list = useEscrowDisputeList(filter === 'all' ? undefined : filter, page, PAGE_SIZE);
   const mayResolve = adminMay(user, 'disputes.resolve');
+  const resolveOff = whyNot(user, 'disputes.resolve');
   const me = toNumber(/** @type {any} */ (user)?.id);
   const c = counts.value;
   const v = list.value;
@@ -240,7 +265,7 @@ export default function EscrowDisputes() {
         </div>
 
         {list.loading ? <div className="grid gap-3">{[0, 1].map((i) => <div key={i} className="i-skel" style={{ height: 76 }} />)}</div>
-          : list.failed ? <Card><ReadFailed error={list.error} what="the escrow dispute queue" onRetry={() => list.refetch()} testId="escrow-list-failed" /></Card>
+          : list.failed || !v ? <Card><ReadFailed error={list.error} what="the escrow dispute queue" onRetry={() => list.refetch()} testId="escrow-list-failed" /></Card>
             : v.items.length === 0 ? (
               <Card>
                 <Empty icon={Lock} title={filter === 'all' ? 'No escrow has been disputed' : `No dispute is ${FILTERS.find((f) => f.value === filter)?.label.toLowerCase()}`}
@@ -248,7 +273,7 @@ export default function EscrowDisputes() {
               </Card>
             ) : (
               <div className="grid gap-3">
-                {v.items.map((d) => <EscrowDisputeCard key={d.id} d={d} mayResolve={mayResolve} me={me} />)}
+                {v.items.map((d) => <EscrowDisputeCard key={d.id} d={d} mayResolve={mayResolve} resolveOff={resolveOff} me={me} />)}
               </div>
             )}
 

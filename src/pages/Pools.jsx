@@ -10,7 +10,9 @@
  *
  * POST /api/war-room/corporate-purchase credits the master crypto pool (it
  * needs an Idempotency-Key, one per purchase); POST /api/war-room/cold-storage
- * only records a hardware-wallet movement made elsewhere.
+ * only records a hardware-wallet movement made elsewhere. Both need
+ * fees.manage (routes/warRoomRoutes.js), so they are offered only to an admin
+ * known to hold it (lib/rights).
  */
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,9 +24,12 @@ import {
 } from '@/components/forge';
 import { Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import api from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
+import { useGate } from '@/lib/inFlight';
+import { whyNot } from '@/lib/rights';
 import {
-  coldStorageBody, corporatePurchaseBody, formatMoney, readColdStorage, readCorporatePurchase, readPayoutSettings,
-  readSystemHealth, refusalOf,
+  coldStorageBody, corporatePurchaseBody, formatMoney, holdsRight, poolsTotalHint, readColdStorage, readCorporatePurchase,
+  readPayoutSettings, readSystemHealth, refusalOf,
 } from '@/lib/readers/finance';
 
 const EMPTY_BUY = { usdcAmount: '', fiatSentTotal: '', discountRate: '', actualMarketRate: '' };
@@ -37,6 +42,8 @@ const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUU
 
 export default function Pools() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const treasuryOff = holdsRight(user, 'fees.manage') ? null : whyNot(user, 'fees.manage');
   const health = useQuery({
     // Its own key: useSystemHealth caches the raw answer under ['admin', 'health'].
     queryKey: ['admin', 'health', 'pools'],
@@ -88,7 +95,7 @@ export default function Pools() {
         <StatCard
           label="System total"
           value={h ? formatMoney(h.totalUsdc, 'USDC') : null}
-          hint={h ? (h.fiatExcluded ? 'USDC pools only: the GHS fiat pool is not added in' : 'All four pools, USDC') : undefined}
+          hint={h ? poolsTotalHint(h) : undefined}
           icon={Sigma} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.totalUsdc == null)}
         />
       </div>
@@ -142,10 +149,14 @@ export default function Pools() {
                 <p className="i-section__lede">Record a corporate USDC purchase (it credits the master crypto pool) or a cold-storage movement (a record only).</p>
               </div>
             </div>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <CorporatePurchase onDone={() => qc.invalidateQueries({ queryKey: ['admin', 'health'] })} />
-              <ColdStorage />
-            </div>
+            {treasuryOff ? (
+              <Failed inline title={`Treasury entries are not offered to this account: ${treasuryOff}`} />
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <CorporatePurchase onDone={() => qc.invalidateQueries({ queryKey: ['admin', 'health'] })} />
+                <ColdStorage />
+              </div>
+            )}
           </section>
         </>
       )}
@@ -170,6 +181,7 @@ function CorporatePurchase({ onDone }) {
   const [problem, setProblem] = useState(/** @type {string | null} */ (null));
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const gate = useGate();
   // One key per purchase: a resend of the same purchase replays, never credits twice.
   const [key, setKey] = useState(newKey);
   const checked = useMemo(() => corporatePurchaseBody(form), [form]);
@@ -181,7 +193,9 @@ function CorporatePurchase({ onDone }) {
   /** @param {keyof typeof EMPTY_BUY} k @param {string} v */
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setProblem(null); setKey(newKey()); };
 
-  const submit = async () => {
+  // One request at a time: a second press while the first is out does nothing.
+  const submit = () => gate.run(send);
+  const send = async () => {
     if (!checked.ok) return;
     setBusy(true);
     setProblem(null);
@@ -240,7 +254,7 @@ function CorporatePurchase({ onDone }) {
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button variant="primary" loading={busy} onClick={submit}>Credit the pool</Button>
+            <Button variant="primary" loading={busy} disabled={!checked.ok} onClick={submit}>Credit the pool</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -252,12 +266,14 @@ function ColdStorage() {
   const [form, setForm] = useState(EMPTY_COLD);
   const [problem, setProblem] = useState(/** @type {string | null} */ (null));
   const [busy, setBusy] = useState(false);
+  const gate = useGate();
   const checked = useMemo(() => coldStorageBody(form), [form]);
   /** @param {keyof typeof EMPTY_COLD} k @param {string} v */
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setProblem(null); };
 
-  const submit = async () => {
-    if (!checked.ok || busy) return;
+  const submit = () => gate.run(send);
+  const send = async () => {
+    if (!checked.ok) return;
     setBusy(true);
     setProblem(null);
     try {

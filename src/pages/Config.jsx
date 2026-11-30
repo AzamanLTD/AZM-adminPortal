@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { financialApi } from '@/lib/financialApi';
 import { useAuth } from '@/lib/AuthContext';
+import { safeUrl } from '@/lib/safeUrl';
 import {
   readVersionGate, readPayoutSettings, readBatchResult, readRateSettings, readTwoFactorStatus, readTwoFactorSetup,
   holdsRight, money,
@@ -19,7 +20,9 @@ import {
 import {
   Button, Input, Field, Card, Tag, Skel, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/forge';
-import { PageHead, StatCard, Failed } from '@/components/kit';
+import { PageHead, StatCard, Failed, refusedBy } from '@/components/kit';
+import { whyNot } from '@/lib/rights';
+import { useGate, sendOnce } from '@/lib/inFlight';
 import { SectionHead, fmtDateTime, failMessage, useRefusals, Refused, words } from '@/components/system/parts';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
@@ -112,8 +115,11 @@ function Payouts() {
   const [confirming, setConfirming] = useState(false);
   const [lastRun, setLastRun] = useState(/** @type {ReturnType<typeof readBatchResult>} */ (null));
   const { refused, note } = useRefusals();
+  // Payout settings and a batch move money: they stay off until the admin's
+  // rights are known to include withdrawals.approve (lib/rights).
   const mayApprove = holdsRight(user, 'withdrawals.approve');
-  const writeRefusal = refused.write || (mayApprove === false ? 'Admin permission required: withdrawals.approve' : null);
+  const writeRefusal = refused.write || (mayApprove === true ? null : whyNot(user, 'withdrawals.approve'));
+  const batchGate = useGate();
 
   const s = q.data?.settings;
   useEffect(() => {
@@ -164,14 +170,14 @@ function Payouts() {
         <StatCard label="Payout pool" icon={Wallet}
           value={pool ? (pool.balance == null ? 'Not known' : money(pool.balance, pool.currency)) : null}
           hint={pool?.balance == null && pool ? 'The liquidity authority could not say' : `In ${pool?.currency || 'its own currency'}`}
-          loading={q.isLoading} failed={q.isError} />
+          loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'withdrawals.review')} />
         <StatCard label="Pool alert below" icon={BellRing}
           value={pool ? money(pool.alertThreshold, pool.alertThresholdCurrency) : null}
-          loading={q.isLoading} failed={q.isError} />
+          loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'withdrawals.review')} />
         <StatCard label="Automatic payouts" icon={Zap}
           value={s ? (s.autoPayoutEnabled ? 'On' : 'Off') : null} tone={s?.autoPayoutEnabled ? 'go' : 'neutral'}
           hint={s?.autoPayoutIntervalMs ? `Checks every ${(s.autoPayoutIntervalMs / 60_000).toLocaleString(undefined, { maximumFractionDigits: 1 })} min` : undefined}
-          loading={q.isLoading} failed={q.isError} />
+          loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'withdrawals.review')} />
       </div>
       <Card className="space-y-4 p-4">
         {q.isLoading ? <Skel h={110} /> : q.isError ? <SectionFailed error={q.error} what="The payout settings" onRetry={() => q.refetch()} /> : (
@@ -216,7 +222,7 @@ function Payouts() {
         )}
       </Card>
 
-      <Dialog open={confirming} onOpenChange={(o) => { if (!o) setConfirming(false); }}>
+      <Dialog open={confirming} onOpenChange={(o) => { if (!o && !batch.isPending) setConfirming(false); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Run a payout batch now?</DialogTitle>
@@ -225,8 +231,8 @@ function Payouts() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button variant="danger" loading={batch.isPending} onClick={() => batch.mutate()}>Run the batch</Button>
+            <Button variant="ghost" disabled={batch.isPending} onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button variant="danger" loading={batch.isPending} disabled={!!writeRefusal} onClick={() => sendOnce(batchGate, batch)}>Run the batch</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -237,6 +243,10 @@ function Payouts() {
 // ── The cedi rate ───────────────────────────────────────────────────────────
 function Rates() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  // The fallback rate is a money setting (platform.settings): off until the
+  // admin's rights are known to include it (lib/rights).
+  const rateRefusal = holdsRight(user, 'platform.settings') === true ? null : whyNot(user, 'platform.settings');
   const q = useQuery(readQuery(['config', 'rate-settings'], api.settings.get, readRateSettings, 'rate settings'));
   const [fallback, setFallback] = useState('');
   const { refused, note } = useRefusals();
@@ -261,11 +271,11 @@ function Rates() {
         <StatCard label="Provider rate (GH₵ per USDC)" icon={Landmark}
           value={r ? (r.liveRetailRate == null ? 'None' : r.liveRetailRate.toFixed(4)) : null}
           hint={r ? `${words(r.liveRateSource)} · last provider reading ${fmtDateTime(r.lastExternalSync)}` : undefined}
-          loading={q.isLoading} failed={q.isError} />
+          loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'platform.settings')} />
         <StatCard label="Admin fallback (GH₵ per USD)" icon={RefreshCw}
           value={r ? (r.liveUsdToGhs == null ? 'None' : r.liveUsdToGhs.toFixed(4)) : null}
           hint={r ? `Last set by an admin ${fmtDateTime(r.lastAdminSetAt)}` : undefined}
-          loading={q.isLoading} failed={q.isError} />
+          loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'platform.settings')} />
       </div>
       <Card className="space-y-4 p-4">
         {q.isLoading ? <Skel h={70} /> : q.isError ? <SectionFailed error={q.error} what="The rate settings" onRetry={() => q.refetch()} /> : (
@@ -273,7 +283,7 @@ function Rates() {
             <Field label="Admin fallback rate (GH₵ per USD)" hint="Saving it marks the rate source as an admin override." error={fallback && !valid ? 'A positive number, at most 1,000,000.' : undefined}>
               {({ id, invalid }) => <Input id={id} invalid={invalid} type="number" step="0.0001" min="0.000001" value={fallback} onChange={(e) => setFallback(e.target.value)} />}
             </Field>
-            {refused.save ? <Refused message={refused.save} /> : (
+            {refused.save || rateRefusal ? <Refused message={refused.save || /** @type {string} */ (rateRefusal)} /> : (
               <Button variant="primary" loading={save.isPending} disabled={!valid || value === r?.liveUsdToGhs} onClick={() => save.mutate()}>Save the fallback rate</Button>
             )}
           </>
@@ -293,7 +303,7 @@ function SusuFee() {
       <div className="i-stat-row">
         <StatCard label="Fee on each cycle" icon={Percent}
           value={pct == null ? (q.data ? 'Not set' : null) : `${(pct * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`}
-          loading={q.isLoading} failed={q.isError} />
+          loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'platform.settings')} />
       </div>
     </section>
   );
@@ -343,7 +353,9 @@ function TwoFactor() {
         ) : setup ? (
           <div className="space-y-3">
             <p className="text-sm" style={{ color: 'var(--text-2)' }}>Scan this with your authenticator app, then type the six-digit code it shows.</p>
-            <img src={setup.qrCode} alt="Two-step sign-in code to scan" className="mx-auto h-48 w-48 rounded-lg" />
+            {safeUrl(setup.qrCode, { image: true })
+              ? <img src={/** @type {string} */ (safeUrl(setup.qrCode, { image: true }))} alt="Two-step sign-in code to scan" className="mx-auto h-48 w-48 rounded-lg" />
+              : <p role="status" className="text-center text-xs" style={{ color: 'var(--stop)' }}>The code picture the server sent is not an image this page will show. Type the key below instead.</p>}
             <p className="text-center text-xs" style={{ color: 'var(--text-3)' }}>Or type this key: <span className="select-all font-mono" style={{ color: 'var(--text-2)' }}>{setup.secret}</span></p>
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Code from the app" className="min-w-[220px] flex-1">

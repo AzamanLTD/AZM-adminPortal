@@ -36,9 +36,10 @@ describe('money-settings rights follow the server\'s permission list', () => {
     it('an admin without the view right is denied', () => {
         expect(canViewMoneySettings(support)).toBe(false);
     });
-    it('a super admin, and an admin whose list is not known, keep every right', () => {
+    it('a super admin keeps every right; an admin whose list is not known may read and not write', () => {
         expect(canWriteMoneySettings(superAdmin)).toBe(true);
-        expect(canWriteMoneySettings({ role: 'ADMIN' })).toBe(true);
+        expect(canWriteMoneySettings({ role: 'ADMIN' })).toBe(false);
+        expect(canViewMoneySettings({ role: 'ADMIN' })).toBe(true);
     });
 });
 

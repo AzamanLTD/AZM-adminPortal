@@ -18,6 +18,9 @@
 //   - a business awaiting KYB, with two documents (owner demo-customer4)
 //   - an escrow in dispute, waiting for a ruling (payer demo-customer5)
 //   - the control-plane tables (Staff & Access), which only a migration creates
+//   - the seed marker: a business the suite reads back through the public
+//     business route before it writes anything (e2e/real/lib/seedMarker.js),
+//     so it never writes to a database this script did not seed
 //
 // On the local single-session database (local-stack/pglite-server.mjs) a new
 // connection resets the session's prepared statements: run this while the
@@ -28,6 +31,8 @@
 const path = require('node:path');
 
 const MARKER = 'Real E2E Seed';
+// Read back by e2e/real/lib/seedMarker.js (SEED_MARKER); keep the two in step.
+const SEED_MARKER = { bizId: 'BIZ-779999999', businessName: 'Real E2E Seed marker: local database only' };
 
 function refuseUnlessLocal(url) {
   let host;
@@ -149,6 +154,16 @@ async function main() {
         }
       }
       done.push('control-plane tables (migration 20260828040000)');
+    }
+
+    // ── the seed marker ─────────────────────────────────────────────────────
+    // Written last, so a seed that stopped half way leaves no marker and the
+    // suite refuses to run against it.
+    if (!(await prisma.businessProfile.findUnique({ where: { bizId: SEED_MARKER.bizId } }))) {
+      await prisma.businessProfile.create({ data: {
+        userId: owner.id, bizId: SEED_MARKER.bizId, businessName: SEED_MARKER.businessName,
+      } });
+      done.push('the seed marker');
     }
 
     console.log(done.length ? `Seeded: ${done.join('; ')}.` : 'Already seeded: nothing added.');

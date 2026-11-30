@@ -240,33 +240,68 @@ export function projectPoint(point, values, volume, opts = {}) {
     };
 }
 
-/** Project every point, with totals per flow. */
-export function projectAll(catalog, values, volumes, assumptions, opts = {}) {
-    const points = (catalog || [])
-        .filter((p) => (p.params || []).some((x) => x.role !== ROLES.POLICY))
-        .map((p) => projectPoint(p, values, volumeFor(p.id, volumes, assumptions, { periodDays: opts.periodDays, cadence: p.cadence }), opts));
-    /** @type {Record<string, number>} */
-    const byFlowMap = {};
-    for (const p of points) byFlowMap[p.flow] = round6((byFlowMap[p.flow] || 0) + p.revenueUsdc);
-    const byFlow = Object.entries(byFlowMap).map(([flow, revenueUsdc]) => ({ flow, revenueUsdc }));
-    const totalUsdc = round6(points.reduce((s, p) => s + p.revenueUsdc, 0));
-    return { points, byFlow, totalUsdc };
+/**
+ * Whether a point's volume is not known: the server could not read it
+ * (`volumeErrors[pointId]`) and the scenario assumes none. Such a point is
+ * never projected as $0: it is left out of every total, and said to be.
+ */
+function volumeUnknown(pointId, assumptions, volumeErrors) {
+    if (!volumeErrors || !volumeErrors[pointId]) return false;
+    const assumed = assumptions && assumptions.volumes && assumptions.volumes[pointId];
+    return !(assumed && Number(assumed.count) > 0 && Number(assumed.avgUsdc) > 0);
 }
 
-/** Today's settings against the draft, point by point. */
+/**
+ * Project every point, with totals per flow. A point whose volume could not
+ * be read (opts.volumeErrors) is listed with `unknown: true` and no figures,
+ * and is not in any total.
+ */
+export function projectAll(catalog, values, volumes, assumptions, opts = {}) {
+    const errors = opts.volumeErrors || null;
+    const points = (catalog || [])
+        .filter((p) => (p.params || []).some((x) => x.role !== ROLES.POLICY))
+        .map((p) => {
+            if (volumeUnknown(p.id, assumptions, errors)) {
+                return {
+                    id: p.id, flow: p.flow, name: p.name, status: p.status,
+                    count: null, volumeUsdc: null, revenueUsdc: null, takeRateBps: null, assumed: false,
+                    unknown: true, unknownWhy: String(errors[p.id]),
+                };
+            }
+            return { ...projectPoint(p, values, volumeFor(p.id, volumes, assumptions, { periodDays: opts.periodDays, cadence: p.cadence }), opts), unknown: false };
+        });
+    const known = points.filter((p) => !p.unknown);
+    /** @type {Record<string, number>} */
+    const byFlowMap = {};
+    for (const p of known) byFlowMap[p.flow] = round6((byFlowMap[p.flow] || 0) + p.revenueUsdc);
+    const byFlow = Object.entries(byFlowMap).map(([flow, revenueUsdc]) => ({ flow, revenueUsdc }));
+    const totalUsdc = round6(known.reduce((s, p) => s + p.revenueUsdc, 0));
+    return { points, byFlow, totalUsdc, unknown: points.filter((p) => p.unknown).map((p) => ({ id: p.id, name: p.name, why: p.unknownWhy })) };
+}
+
+/**
+ * Today's settings against the draft, point by point. A point whose volume
+ * is not known has null figures and is in neither total (`unknown` lists it).
+ */
 export function compareScenario(catalog, live, draft, volumes, assumptions, opts = {}) {
     const current = projectAll(catalog, live, volumes, assumptions, opts);
     const scenario = projectAll(catalog, mergeValues(live, draft), volumes, assumptions, opts);
     const rows = current.points.map((c) => {
+        if (c.unknown) return { ...c, currentUsdc: null, scenarioUsdc: null, deltaUsdc: null, scenarioTakeRateBps: null };
         const s = scenario.points.find((p) => p.id === c.id) || c;
         return { ...c, currentUsdc: c.revenueUsdc, scenarioUsdc: s.revenueUsdc, deltaUsdc: round6(s.revenueUsdc - c.revenueUsdc), scenarioTakeRateBps: s.takeRateBps };
     });
-    const flows = Array.from(new Set(rows.map((r) => r.flow))).map((flow) => ({
+    const knownRows = rows.filter((r) => !r.unknown);
+    const flows = Array.from(new Set(knownRows.map((r) => r.flow))).map((flow) => ({
         flow,
-        currentUsdc: round6(rows.filter((r) => r.flow === flow).reduce((s, r) => s + r.currentUsdc, 0)),
-        scenarioUsdc: round6(rows.filter((r) => r.flow === flow).reduce((s, r) => s + r.scenarioUsdc, 0)),
+        currentUsdc: round6(knownRows.filter((r) => r.flow === flow).reduce((s, r) => s + r.currentUsdc, 0)),
+        scenarioUsdc: round6(knownRows.filter((r) => r.flow === flow).reduce((s, r) => s + r.scenarioUsdc, 0)),
     }));
-    return { rows, flows, currentUsdc: current.totalUsdc, scenarioUsdc: scenario.totalUsdc, deltaUsdc: round6(scenario.totalUsdc - current.totalUsdc) };
+    return {
+        rows, flows,
+        currentUsdc: current.totalUsdc, scenarioUsdc: scenario.totalUsdc, deltaUsdc: round6(scenario.totalUsdc - current.totalUsdc),
+        unknown: current.unknown,
+    };
 }
 
 const sameValue = (unit, a, b) => {

@@ -1,14 +1,16 @@
 // src/components/compliance/useRights.js
 // What the signed-in admin may do on the compliance and merchant pages.
 //
-// The server checks a permission per action (requireEffectivePermission); the
-// admin session does not say which the admin holds. So an action is offered
-// until the session's own list (when it carries one) or the server says no,
-// and a refusal, once heard, is remembered: the action is then shown as not
-// available, with the server's words, instead of being offered again.
+// The server checks a permission per action (requireEffectivePermission) and
+// says which the admin holds (lib/AuthContext reads it; lib/rights decides).
+// While that list is not known, an action that moves money or cannot be
+// undone is not offered; any other is, until the server says no. A refusal,
+// once heard, is remembered: the action is then shown as not available, with
+// the server's words, instead of being offered again.
 import { useCallback, useContext, useState } from 'react';
 import { AuthContext } from '@/lib/AuthContext';
 import { mayAct, refusalOf } from '@/lib/readers/compliance';
+import { whyNot } from '@/lib/rights';
 
 /**
  * @returns {{
@@ -26,8 +28,7 @@ export function useRights() {
 
   const why = useCallback((/** @type {string} */ permission) => {
     if (refused[permission]) return refused[permission];
-    if (!mayAct(user, permission)) return `Your admin role does not hold ${permission}.`;
-    return null;
+    return whyNot(user, permission);
   }, [user, refused]);
 
   /** Remember a refusal for `permission` (and any it names). True when it was one. */

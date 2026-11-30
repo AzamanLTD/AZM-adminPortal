@@ -11,7 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
-import { enabled } from './lib/env.js';
+import { REAL_API_URL, enabled } from './lib/env.js';
+import { requireSeededDatabase } from './lib/seedMarker.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TYPES = {
@@ -45,6 +46,8 @@ function serveFolder(dir) {
 /** @param {any} project */
 export default async function setup(project) {
   if (!enabled) return undefined;
+  // The suite writes: it refuses to start against a database the seed did not make.
+  await requireSeededDatabase(REAL_API_URL);
   const relayPort = await freePort();
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'az-real-portal-'));
   process.env.VITE_API_URL = `http://127.0.0.1:${relayPort}`;

@@ -23,6 +23,7 @@ import {
 import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
 import { SectionHead, fmtDate, fmtDateTime, failMessage } from '@/components/system/parts';
 import { API_BASE_URL } from '@/lib/apiBase';
+import { safeUrl } from '@/lib/safeUrl';
 
 const PERMANENT_QR_URL = `${API_BASE_URL}/api/qr/go`;
 const WINDOW_DAYS = 30;
@@ -224,12 +225,18 @@ export default function QrForge() {
               {dest.isLoading ? <Skel h={40} /> : dest.isError ? (
                 <Failed inline title={failMessage(dest.error, 'The current destination could not be loaded.')} onRetry={() => dest.refetch()} />
               ) : dest.data && (
-                <a href={dest.data.url} target="_blank" rel="noopener noreferrer"
-                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--surface-sunk)', color: 'var(--accent-ink)' }}>
-                  <span className="truncate font-medium">{dest.data.label || dest.data.url}</span>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                  <span className="ml-auto hidden truncate text-xs sm:block" style={{ color: 'var(--text-3)', maxWidth: 260 }}>{dest.data.url}</span>
-                </a>
+                safeUrl(dest.data.url) ? (
+                  <a href={/** @type {string} */ (safeUrl(dest.data.url))} target="_blank" rel="noopener noreferrer"
+                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--surface-sunk)', color: 'var(--accent-ink)' }}>
+                    <span className="truncate font-medium">{dest.data.label || dest.data.url}</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    <span className="ml-auto hidden truncate text-xs sm:block" style={{ color: 'var(--text-3)', maxWidth: 260 }}>{dest.data.url}</span>
+                  </a>
+                ) : (
+                  <div role="status" className="rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--surface-sunk)', color: 'var(--stop)' }}>
+                    {`${dest.data.label || dest.data.url}: not linked, the destination is not a web address`}
+                  </div>
+                )
               )}
               <Field label="New destination" hint="Must start with http:// or https://" error={editUrl && !isUrl(editUrl) ? 'This is not a web address.' : undefined}>
                 {({ id, invalid }) => <Input id={id} invalid={invalid} className="font-mono" value={editUrl} placeholder="https://…"

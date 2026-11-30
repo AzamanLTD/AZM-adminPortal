@@ -19,9 +19,24 @@ import net from 'node:net';
  * @typedef {{ method: string, url: string, lane: string, status: number|null, dropped: boolean, body: string|null }} RelayEntry
  */
 
+/**
+ * Where to connect for a backend base URL. URL keeps the brackets of an IPv6
+ * address in `hostname` ("[::1]"), which Node's http.request and net.connect
+ * would look up as a name and fail on; and an address with its scheme's
+ * default port has an empty `port`.
+ * @param {string} target
+ * @returns {{ hostname: string, port: number, host: string }}  host: the Host header, as the URL has it
+ */
+export function upstreamOf(target) {
+  const t = new URL(target);
+  const hostname = t.hostname.replace(/^\[(.*)\]$/, '$1');
+  const port = t.port ? Number(t.port) : (t.protocol === 'https:' ? 443 : 80);
+  return { hostname, port, host: t.host };
+}
+
 /** @param {string} target the backend's base URL @param {number} [port] where to listen (any free one when absent) */
 export async function startRelay(target, port = 0) {
-  const t = new URL(target);
+  const t = upstreamOf(target);
   /** @type {string|null} a pinned client address, or null for a new one per request */
   let pinned = null;
   let spread = 0;
@@ -93,7 +108,7 @@ export async function startRelay(target, port = 0) {
 
   // Socket.IO's websocket: passed through byte for byte.
   server.on('upgrade', (req, socket, head) => {
-    const up = net.connect(Number(t.port), t.hostname, () => {
+    const up = net.connect(t.port, t.hostname, () => {
       const lines = [`${req.method} ${req.url} HTTP/1.1`];
       for (let i = 0; i < req.rawHeaders.length; i += 2) {
         const name = req.rawHeaders[i];

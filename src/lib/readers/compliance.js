@@ -10,6 +10,8 @@
 // a row of zeros. Prisma Decimals reach the client as JSON numbers.
 // =============================================================================
 
+import { mayOffer } from '../rights';
+
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' ? v : null);
 /** A number the server sent, or null (a Decimal arrives as a number; a numeric string is accepted). */
@@ -82,19 +84,17 @@ export function refusalOf(error) {
 /**
  * Whether the page should offer an action guarded by `permission`.
  *
- * The admin session carries no permission list today (the server resolves the
- * effective role per request), so when there is none the server decides and
- * its refusal is shown and remembered. When the session does carry a list,
- * it is used: '*' holds everything. A remembered refusal always wins.
+ * A remembered refusal always wins. Otherwise lib/rights decides: the
+ * server's list when it is known ('*' holds everything); while it is not
+ * known, an action that moves money or cannot be undone is not offered and
+ * any other is, the server's refusal being shown if it comes.
  * @param {any} user                      the signed-in admin (AuthContext)
  * @param {string} permission
  * @param {Record<string, string>} [refused]   permission -> the server's refusal
  */
 export function mayAct(user, permission, refused = {}) {
   if (refused && refused[permission]) return false;
-  const perms = user?.permissions;
-  if (!Array.isArray(perms) || perms.length === 0) return true;
-  return perms.includes('*') || perms.includes(permission);
+  return mayOffer(user, permission);
 }
 
 /** The words for a failed request: the server's own message when it sent one. */

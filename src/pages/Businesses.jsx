@@ -9,7 +9,8 @@
  */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepWhilePaging } from '@/lib/readers/ops.hooks';
 import { toast } from 'sonner';
 import { Ban, Building2, CheckCircle2, ChevronLeft, ChevronRight, Clock, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { businesses as bizApi } from '@/lib/api';
@@ -60,10 +61,14 @@ export default function Businesses() {
   if (search) params.q = search;
   if (kyb) params.kybStatus = kyb;
   if (standing) params.suspended = standing;
+  const { page: _page, ...terms } = params;
+  const listKey = ['compliance', 'businesses', page, terms];
   const list = useQuery({
-    queryKey: ['compliance', 'businesses', params],
+    queryKey: listKey,
     queryFn: () => bizApi.find(params),
-    placeholderData: keepPreviousData,
+    // The rows shown stay while the next page of the same search loads; a new
+    // search or filter shows that it is loading.
+    placeholderData: keepWhilePaging(listKey, 2),
   });
   const read = readBusinessesPage(list.data);
 
@@ -190,7 +195,7 @@ export default function Businesses() {
         tone="danger"
         pending={act.isPending}
         error={error}
-        onConfirm={(reason) => biz && act.mutate({ bizId: biz.bizId, act: 'suspend', reason })}
+        onConfirm={(reason) => biz && act.mutateAsync({ bizId: biz.bizId, act: 'suspend', reason }).catch(() => undefined)}
       />
       <DecisionDialog
         open={target?.act === 'unsuspend'}
@@ -200,7 +205,7 @@ export default function Businesses() {
         confirmLabel="Reinstate business"
         pending={act.isPending}
         error={error}
-        onConfirm={() => biz && act.mutate({ bizId: biz.bizId, act: 'unsuspend' })}
+        onConfirm={() => biz && act.mutateAsync({ bizId: biz.bizId, act: 'unsuspend' }).catch(() => undefined)}
       />
     </>
   );

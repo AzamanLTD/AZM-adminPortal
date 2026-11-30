@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { rightsOf } from './rights';
 
 /**
  * Money settings — directive 1-E contract, with the bound corrections from the
@@ -355,30 +356,27 @@ export function editableState(key) {
     return { editable: true, reason: null };
 }
 
-/** Fail closed: an admin without the view permission gets no settings surface. */
 /**
- * Wildcard holders. The backend's checkAdminPermission() grants SUPER_ADMIN's
- * '*' and the legacy full-ADMIN role every permission; the portal must agree,
- * or the only accounts that can administer money settings would be locked out
- * of the page (and no GET would even be issued).
+ * The admin's permission list as the server sent it, or null when it is not
+ * known (lib/rights). `permission_ids` is an older name for the same list.
  */
-function holdsWildcard(admin) {
-    if (!admin) return false;
-    const perms = admin.permissions ?? admin.permission_ids ?? null;
-    // A known list decides. Every admin's ACCOUNT role is ADMIN, finance and
-    // read-only admins included, so the role says nothing once the server has
-    // said which permissions this admin holds (GET /api/admin/me/permissions).
-    if (Array.isArray(perms) && perms.length > 0) return perms.includes('*');
-    const role = String(admin.role ?? '').toUpperCase();
-    return role === 'ADMIN' || role === 'SUPER_ADMIN';
+function knownList(admin) {
+    if (!admin) return null;
+    const list = admin.permissions ?? admin.permission_ids;
+    const r = rightsOf({ ...admin, permissions: list });
+    return r.state === 'known' ? r.list : null;
 }
 
 export function canViewMoneySettings(admin) {
     if (!admin) return false;
-    if (holdsWildcard(admin)) return true;
-    const perms = admin.permissions ?? admin.permission_ids ?? [];
-    if (!Array.isArray(perms)) return false;
-    return perms.includes(MONEY_SETTINGS_VIEW_PERMISSION) || canWriteMoneySettings(admin);
+    const list = knownList(admin);
+    // A known list decides: every admin's ACCOUNT role is ADMIN, finance and
+    // read-only admins included, so the role says nothing once the server has
+    // said which permissions this admin holds (GET /api/admin/me/permissions).
+    if (list) return list.includes('*') || list.includes(MONEY_SETTINGS_VIEW_PERMISSION) || list.includes(MONEY_SETTINGS_WRITE_PERMISSION);
+    // Not known: reading is the server's to refuse, so an admin account asks.
+    const role = String(admin.role ?? '').toUpperCase();
+    return role === 'ADMIN' || role === 'SUPER_ADMIN';
 }
 
 /**
@@ -398,13 +396,15 @@ export function normaliseHistoryResponse(raw) {
     }));
 }
 
-/** Fail closed: an admin without the explicit permission gets no write controls. */
+/**
+ * Fail closed: an admin without the explicit permission gets no write
+ * controls, and neither does one whose rights are not known yet (a money
+ * setting is a money action: lib/rights MONEY_OR_FINAL).
+ */
 export function canWriteMoneySettings(admin) {
-    if (!admin) return false;
-    if (holdsWildcard(admin)) return true;
-    const perms = admin.permissions ?? admin.permission_ids ?? [];
-    if (!Array.isArray(perms)) return false;
-    return perms.includes(MONEY_SETTINGS_WRITE_PERMISSION);
+    const list = knownList(admin);
+    if (!list) return false;
+    return list.includes('*') || list.includes(MONEY_SETTINGS_WRITE_PERMISSION);
 }
 
 /** Confirmation copy: selected value, when it takes effect and why. */
@@ -424,6 +424,30 @@ export function buildConfirmation(key, rawValue, effectiveFrom, note = '') {
         effectiveFrom: effectiveFrom || '',
         note,
     };
+}
+
+/**
+ * The confirmation a change starts from: the setting's key and the value
+ * typed, and NO time it takes effect. Empty means "now", decided by the server
+ * when the change arrives; a time filled in when the form opened would
+ * backdate the change and could put it before a colleague's save made since.
+ */
+export function newConfirmation(key, rawValue = '') {
+    return buildConfirmation(key, rawValue, '');
+}
+
+/**
+ * Why a chosen "takes effect" time cannot be sent, or null. The server
+ * accepts a past time, which would backdate the change: it is refused here.
+ * @param {string | null | undefined} iso   the chosen instant (ISO), or empty for now
+ * @param {number} [now]
+ */
+export function effectiveTimeProblem(iso, now = Date.now()) {
+    if (!iso) return null;
+    const t = Date.parse(iso);
+    if (Number.isNaN(t)) return 'That time could not be read. Leave "Takes effect" empty for now, or choose a later time.';
+    if (t < now) return 'That time has passed: the change would be backdated. Leave "Takes effect" empty for now, or choose a later time.';
+    return null;
 }
 
 /**

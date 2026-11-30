@@ -1,7 +1,12 @@
 // One decision, asked once: what will happen, a reason when one is needed,
 // and the server's answer when it says no. The dialog stays open on a failure
 // so the words are read where the decision was made.
+//
+// Asked once means sent once: while the decision is on its way (`pending`, or
+// the promise `onConfirm` returned has not settled) a second press does
+// nothing, whatever the button's state on screen.
 import { useEffect, useState } from 'react';
+import { useGate } from '@/lib/inFlight';
 import { AlertTriangle } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Textarea } from '@/components/forge';
 
@@ -19,7 +24,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
  * @param {boolean} [props.pending]
  * @param {boolean} [props.disabled]
  * @param {string | null} [props.error]
- * @param {(reason: string) => void} props.onConfirm
+ * @param {(reason: string) => void | Promise<unknown>} props.onConfirm   return the request's promise so the dialog waits for it
  * @param {import('react').ReactNode} [props.children]   fields above the reason
  */
 export function DecisionDialog({
@@ -27,6 +32,7 @@ export function DecisionDialog({
   confirmLabel, tone = 'primary', pending = false, disabled = false, error = null, onConfirm, children,
 }) {
   const [text, setText] = useState('');
+  const gate = useGate();
   useEffect(() => { if (open) setText(''); }, [open]);
   const trimmed = text.trim();
   const missing = reason === 'required' && trimmed.length === 0;
@@ -57,7 +63,7 @@ export function DecisionDialog({
         <DialogFooter>
           <Button variant="ghost" onClick={onClose} disabled={pending}>Cancel</Button>
           <Button variant={tone === 'danger' ? 'danger' : 'primary'} loading={pending}
-            disabled={disabled || missing || tooLong} onClick={() => onConfirm(trimmed)}>
+            disabled={disabled || missing || tooLong} onClick={() => { if (!pending) gate.run(() => onConfirm(trimmed)); }}>
             {confirmLabel}
           </Button>
         </DialogFooter>

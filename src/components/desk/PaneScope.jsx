@@ -42,12 +42,18 @@ const AT_REST = {
  * The same query client, except that every query read through it is at rest.
  * A proxy and not a subclass: the client keeps private fields, so its methods
  * must run against the real client.
+ *
+ * Options that are already defaulted pass through untouched. A query observer
+ * keeps the client it was made with and re-defaults every options object it is
+ * given through that client: an observer made while its sheet was folded (a
+ * page whose code arrived after the person moved on) would otherwise be put
+ * back to rest on every render after the sheet opened, and never fetch.
  */
 export function restingClient(client) {
   return new Proxy(client, {
     get(target, prop) {
       if (prop === 'defaultQueryOptions') {
-        return (options) => ({ ...target.defaultQueryOptions(options), ...AT_REST });
+        return (options) => (options?._defaulted ? options : { ...target.defaultQueryOptions(options), ...AT_REST });
       }
       const value = Reflect.get(target, prop, target);
       return typeof value === 'function' ? value.bind(target) : value;

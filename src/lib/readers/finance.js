@@ -14,6 +14,7 @@
 // =============================================================================
 
 import { readRevenueBreakdown } from '../revenueBreakdown';
+import { mayOffer, rightsOf } from '../rights';
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -75,19 +76,19 @@ export function fractionPct(fraction) {
 // ── admin rights ─────────────────────────────────────────────────────────────
 
 /**
- * Whether the signed-in admin holds a permission, as far as the portal can
- * tell. The admin session carries no permission list today (the backend
- * resolves the effective role on every request), so an account with no list
- * is taken as the legacy full ADMIN it claims to be, and the page shows the
- * server's refusal if it comes. A list, when there is one, is followed.
+ * Whether to offer the signed-in admin an action guarded by a permission
+ * (lib/rights): the server's list when it is known. While it is not known,
+ * every money action here fails closed, and only an admin account is ever
+ * offered anything.
  * @param {any} user @param {string} permission
  */
 export function holdsRight(user, permission) {
   if (!user) return false;
-  const perms = Array.isArray(user.permissions) ? user.permissions : null;
-  if (perms && perms.length > 0) return perms.includes('*') || perms.includes(permission);
-  const role = String(user.role || '').toUpperCase();
-  return role === 'ADMIN' || role === 'SUPER_ADMIN';
+  if (rightsOf(user).state !== 'known') {
+    const role = String(user.role || '').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'SUPER_ADMIN') return false;
+  }
+  return mayOffer(user, permission);
 }
 
 /**
@@ -124,6 +125,22 @@ export function readRevenue(body, fallbackPeriod = '30d') {
   const d = isObj(body) && isObj(body.data) ? body.data : body;
   if (!isObj(d) || !isObj(d.sourceBreakdown) || !Array.isArray(d.dailyPnl) || finite(d.totalProfit) == null) return null;
   return readRevenueBreakdown(d, fallbackPeriod);
+}
+
+/**
+ * The revenue a query holds for `period`, only when the answer is that
+ * period's: an answer kept from another period (placeholder data) or one the
+ * server labelled with another period is never shown under this label.
+ * @param {{ data?: unknown, isError?: boolean, isFetching?: boolean, isPlaceholderData?: boolean }} query
+ * @param {string} period
+ * @returns {{ revenue: import('../revenueBreakdown').RevenueBreakdown | null, loading: boolean }}
+ */
+export function revenueForPeriod(query, period) {
+  if (query.isError) return { revenue: null, loading: false };
+  if (query.isPlaceholderData || query.data === undefined) return { revenue: null, loading: true };
+  const r = readRevenue(query.data, period);
+  if (!r || r.periodKey !== period) return { revenue: null, loading: Boolean(query.isFetching) };
+  return { revenue: r, loading: false };
 }
 
 // ── Withdrawals: GET /api/admin/withdrawals/pending ─────────────────────────
@@ -239,10 +256,15 @@ export function totalsByCurrency(rows) {
 
 /**
  * The approvals the server requires before this payout can be approved
- * (controllers/adminRbacController APPROVAL_TIERS, read by approveWithdrawal
- * from the USDC amount). A native-GHS payout carries 0 USDC, so the server
- * puts it in the lowest tier whatever its cedi amount (null here: the page
- * says so instead of guessing).
+ * (controllers/adminRbacController APPROVAL_TIERS, applied by
+ * approveWithdrawal), for a USDC payout: from $10,000 two recorded approvals,
+ * from $50,000 three with Finance or Compliance among them.
+ *
+ * A native-GHS payout is sized by the server when it is approved, from its
+ * cedi amount at a fresh server rate (adminRbacController.
+ * withdrawalApprovalValue); without a fresh rate it takes the strictest tier.
+ * The portal cannot know that rate in advance, so a cedi payout's tier is
+ * null here: not known, never "one approval".
  * @param {Money | null} amount
  * @returns {{ approvals: number, financeOrCompliance: boolean } | null}
  */
@@ -251,6 +273,23 @@ export function approvalTier(amount) {
   if (amount.value >= 50000) return { approvals: 3, financeOrCompliance: true };
   if (amount.value >= 10000) return { approvals: 2, financeOrCompliance: false };
   return { approvals: 1, financeOrCompliance: false };
+}
+
+/** What a cedi payout's approvals are, as far as the portal can say. */
+export const CEDI_TIER_WORDS = "The server sizes a cedi payout's approvals when it is approved, from the cedi amount at a fresh rate: "
+  + 'from about $10,000 it asks for 2 recorded approvals, from about $50,000 for 3 with Finance or Compliance among them, '
+  + 'and when it has no fresh rate it asks for the strictest tier. This page cannot know that rate, so it cannot say in advance, '
+  + 'and a cedi payout is never put in a batch.';
+
+/**
+ * Whether a payout may go in a batch approval: one the portal's checks call
+ * clear and that one approval is known to settle. A payout needing recorded
+ * approvals would be refused, and a cedi payout's tier is not known in
+ * advance (approvalTier), so neither is ever selected.
+ * @param {{ review?: { level?: string }, tier?: { approvals: number } | null }} row
+ */
+export function batchSelectable(row) {
+  return row?.review?.level === 'clear' && !!row.tier && row.tier.approvals <= 1;
 }
 
 /**
@@ -343,6 +382,18 @@ export function readSystemHealth(body) {
     },
     at: when(d.timestamp),
   };
+}
+
+/**
+ * What the system total holds, said truthfully. The server adds the fiat pool
+ * to the USDC total only while it is a USDC pool, and adds nothing for it when
+ * its balance is not known (adminController.getSystemHealth).
+ * @param {{ fiatExcluded: boolean, fiatPool: { value: number | null } }} h
+ */
+export function poolsTotalHint(h) {
+  if (h.fiatExcluded) return 'USDC pools only: the GHS fiat pool is not added in';
+  if (h.fiatPool.value == null) return 'Master crypto, hot wallet and profit only: the fiat pool is not known, so it is not in this total';
+  return 'All four pools, USDC';
 }
 
 // GET /api/admin/payouts/settings → { success, settings: { autoPayoutEnabled,

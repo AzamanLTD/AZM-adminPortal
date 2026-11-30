@@ -10,7 +10,7 @@ import { RefreshCw, Users, Wifi, ShieldCheck, ListChecks, Building2, History } f
 import { getControlPlaneActivity, getControlPlaneSummary } from '@/lib/controlPlaneApi';
 import { readWorkforceSummary, readActivityPage } from '@/lib/readers/system';
 import { Button, Card, Skel, TableSkeleton } from '@/components/forge';
-import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
+import { PageHead, StatCard, Empty, Failed, refusedBy } from '@/components/kit';
 import ReconciliationQueue from '@/components/admin/ReconciliationQueue';
 import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
 
@@ -38,7 +38,8 @@ export default function ControlPlane() {
   });
 
   const s = summary.data;
-  const sf = { loading: summary.isLoading, failed: summary.isError };
+  const sf = { loading: summary.isLoading, failed: summary.isError, refused: refusedBy(summary.error, 'staff.view') };
+  const activityRefused = refusedBy(activity.error, 'staff.view');
 
   return (
     <div className="space-y-6">
@@ -48,7 +49,9 @@ export default function ControlPlane() {
         actions={<Button icon={RefreshCw} loading={(summary.isFetching || activity.isFetching) && !summary.isLoading} onClick={() => { summary.refetch(); activity.refetch(); }}>Refresh</Button>}
       />
 
-      {summary.isError && <Failed inline title={`The workforce summary could not be loaded: ${failMessage(summary.error, 'no reason given')}`} onRetry={() => summary.refetch()} />}
+      {summary.isError && (sf.refused
+        ? <Failed inline title={`The workforce summary was refused for this admin. ${sf.refused}`} />
+        : <Failed inline title={`The workforce summary could not be loaded: ${failMessage(summary.error, 'no reason given')}`} onRetry={() => summary.refetch()} />)}
       <div className="i-stat-row">
         <StatCard label="Active staff" icon={Users} value={s?.staff.activeStaff?.toLocaleString()} hint={s ? `Of ${s.staff.totalStaff} profiles` : undefined} {...sf} />
         <StatCard label="Online now" icon={Wifi} value={s?.staff.onlineStaff?.toLocaleString()} hint={s ? `${s.staff.awayStaff ?? '—'} away, ${s.staff.offlineStaff ?? '—'} offline` : undefined} {...sf} />
@@ -63,7 +66,9 @@ export default function ControlPlane() {
           <SectionHead title="Staff activity"
             lede={s ? `${s.activity.eventsLast24h ?? '—'} events in the last day, ${s.activity.eventsLast7d ?? '—'} in the last week, ${s.activity.totalEvents ?? '—'} in all.` : 'Every change made through the control plane, newest first.'} />
           {activity.isLoading ? <TableSkeleton rows={6} cols={4} /> : activity.isError ? (
-            <Failed title="The activity could not be loaded." body={failMessage(activity.error, '')} onRetry={() => activity.refetch()} />
+            activityRefused
+              ? <Failed title="The activity was refused for this admin." body={activityRefused} />
+              : <Failed title="The activity could not be loaded." body={failMessage(activity.error, '')} onRetry={() => activity.refetch()} />
           ) : activity.data && activity.data.events.length === 0 ? (
             <Empty icon={History} title={page > 1 ? 'Nothing on this page' : 'No staff activity yet'} />
           ) : activity.data && (
@@ -96,7 +101,7 @@ export default function ControlPlane() {
           <SectionHead title="Departments" lede="Online staff of all staff in each." />
           <Card className="p-4">
             {summary.isLoading ? <Skel h={120} /> : summary.isError ? (
-              <Failed inline title="Not loaded." onRetry={() => summary.refetch()} />
+              sf.refused ? <Failed inline title={sf.refused} /> : <Failed inline title="Not loaded." onRetry={() => summary.refetch()} />
             ) : s && s.departments.length === 0 ? <Empty icon={Building2} title="No departments yet" /> : (
               <div className="space-y-2">
                 {s?.departments.map((d) => (

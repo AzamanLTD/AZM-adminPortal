@@ -13,7 +13,8 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepWhilePaging } from '@/lib/readers/ops.hooks';
 import { toast } from 'sonner';
 import {
   BadgeCheck, ChevronLeft, ChevronRight, CreditCard, FileSearch, RefreshCw, Search, ShieldCheck, ShieldX,
@@ -30,6 +31,7 @@ import {
   BAN_LABELS, countLabel, day, failureText, readKycPending, readTradeAccounts, readUsersPage,
   readVendorApplications, refusalOf, usdc,
 } from '@/lib/readers/compliance';
+import { refreshQueueBadges } from '@/lib/readers/queueCounts';
 
 const TABS = ['users', 'kyc', 'vendors', 'trade-accounts'];
 const KYC_TAG = { UNVERIFIED: ['neutral', 'Not checked'], PENDING: ['warn', 'Waiting'], VERIFIED: ['ok', 'Verified'], REJECTED: ['bad', 'Rejected'] };
@@ -46,6 +48,8 @@ function useInvalidate() {
   return (/** @type {string[]} */ ...keys) => {
     keys.forEach((k) => qc.invalidateQueries({ queryKey: ['compliance', k] }));
     qc.invalidateQueries({ queryKey: ['admin', 'stats'] });
+    // An identity decision changes what the menu's KYC badge counts.
+    if (keys.includes('kyc')) refreshQueueBadges(qc, 'kyc');
   };
 }
 
@@ -187,7 +191,7 @@ function KycQueue({ query, rights }) {
         confirmLabel="Approve KYC"
         pending={decide.isPending}
         error={error}
-        onConfirm={() => app && decide.mutate({ id: app.id, decision: 'approve' })}
+        onConfirm={() => app && decide.mutateAsync({ id: app.id, decision: 'approve' }).catch(() => undefined)}
       />
       <DecisionDialog
         open={target?.decision === 'reject'}
@@ -200,7 +204,7 @@ function KycQueue({ query, rights }) {
         tone="danger"
         pending={decide.isPending}
         error={error}
-        onConfirm={(reason) => app && decide.mutate({ id: app.id, decision: 'reject', reason })}
+        onConfirm={(reason) => app && decide.mutateAsync({ id: app.id, decision: 'reject', reason }).catch(() => undefined)}
       />
     </div>
   );
@@ -266,7 +270,7 @@ function VendorQueue({ query }) {
         confirmLabel="Approve application"
         pending={review.isPending}
         error={error}
-        onConfirm={() => app && review.mutate({ id: app.id, decision: 'APPROVED' })}
+        onConfirm={() => app && review.mutateAsync({ id: app.id, decision: 'APPROVED' }).catch(() => undefined)}
       />
       <DecisionDialog
         open={target?.decision === 'REJECTED'}
@@ -279,7 +283,7 @@ function VendorQueue({ query }) {
         tone="danger"
         pending={review.isPending}
         error={error}
-        onConfirm={(reason) => app && review.mutate({ id: app.id, decision: 'REJECTED', reason })}
+        onConfirm={(reason) => app && review.mutateAsync({ id: app.id, decision: 'REJECTED', reason }).catch(() => undefined)}
       />
     </div>
   );
@@ -338,7 +342,7 @@ function TradeAccountQueue({ query, rights }) {
         confirmLabel="Approve account"
         pending={decide.isPending}
         error={error}
-        onConfirm={() => acc && decide.mutate({ id: acc.id, decision: 'approve' })}
+        onConfirm={() => acc && decide.mutateAsync({ id: acc.id, decision: 'approve' }).catch(() => undefined)}
       />
       <DecisionDialog
         open={target?.decision === 'reject'}
@@ -351,7 +355,7 @@ function TradeAccountQueue({ query, rights }) {
         tone="danger"
         pending={decide.isPending}
         error={error}
-        onConfirm={(reason) => acc && decide.mutate({ id: acc.id, decision: 'reject', reason })}
+        onConfirm={(reason) => acc && decide.mutateAsync({ id: acc.id, decision: 'reject', reason }).catch(() => undefined)}
       />
     </div>
   );
@@ -374,10 +378,12 @@ export default function Users() {
     return () => clearTimeout(t);
   }, [search]);
 
+  const usersKey = ['compliance', 'users', page, debounced];
   const users = useQuery({
-    queryKey: ['compliance', 'users', page, debounced],
+    queryKey: usersKey,
     queryFn: () => api.users.list(page, debounced),
-    placeholderData: keepPreviousData,
+    // Kept only while paging the same search: another search shows loading.
+    placeholderData: keepWhilePaging(usersKey, 2),
   });
   const kyc = useQuery({ queryKey: ['compliance', 'kyc'], queryFn: () => api.kyc.pending() });
   const vendors = useQuery({ queryKey: ['compliance', 'vendor-apps'], queryFn: () => api.vendors.applications('PENDING') });

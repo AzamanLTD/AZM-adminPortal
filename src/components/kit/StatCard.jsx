@@ -7,10 +7,17 @@
  *
  * `refused` says the server refused this admin the figure (403): the tile names
  * the refusal instead of calling it a failure, and still draws no number.
+ *
+ * A tile that is neither loading, failed nor refused but has no value (a field
+ * the server's answer did not carry) says that it was not sent: it is never a
+ * blank figure.
  */
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 
 const TONES = new Set(['go', 'hold', 'stop']);
+
+/** @param {unknown} v */
+const missing = (v) => v === null || v === undefined || v === '' || v === false;
 
 /**
  * @param {object} props
@@ -31,8 +38,10 @@ export function StatCard({
 }) {
   const way = delta == null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
   const Arrow = way === 'up' ? ArrowUpRight : way === 'down' ? ArrowDownRight : Minus;
+  const notSent = !refused && !loading && !failed && missing(value);
+  const state = refused ? 'refused' : loading ? 'loading' : failed ? 'failed' : notSent ? 'not-sent' : 'ready';
   return (
-    <div className="i-stat" data-glow data-testid={testId} data-state={refused ? 'refused' : failed ? 'failed' : loading ? 'loading' : 'ready'}>
+    <div className="i-stat" data-glow data-testid={testId} data-state={state}>
       <div className="i-stat__top">
         <span className="i-stat__label">{label}</span>
         {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={2} /></span>}
@@ -43,6 +52,8 @@ export function StatCard({
         <div className="i-skel" style={{ height: 28, width: 86, marginTop: 2 }} />
       ) : failed ? (
         <div className="i-stat__failed" role="status">Could not be loaded just now.</div>
+      ) : notSent ? (
+        <div className="i-stat__failed" role="status">Not in the server&apos;s answer.</div>
       ) : (
         <>
           <div className="i-stat__value" data-tone={TONES.has(tone) ? tone : undefined}>{value}</div>
@@ -50,7 +61,7 @@ export function StatCard({
           {way && (
             <span className="i-stat__delta" data-way={way}>
               <Arrow size={12} strokeWidth={2.4} />
-              {Math.abs(delta).toLocaleString(undefined, { maximumFractionDigits: 1 })}%
+              {Math.abs(/** @type {number} */ (delta)).toLocaleString(undefined, { maximumFractionDigits: 1 })}%
               {deltaLabel && <span style={{ fontWeight: 500, opacity: 0.8 }}>{deltaLabel}</span>}
             </span>
           )}
@@ -61,15 +72,23 @@ export function StatCard({
 }
 
 /**
- * What a tile says when the server refused this admin its figure (a 403 from
- * requireEffectivePermission names the permission it wanted), or false when
- * the error is not a refusal.
+ * What a tile says when the server refused this admin its figure, or false
+ * when the error is not a refusal. The right is named: from the refusal's
+ * `requiredPermissions` (requireEffectivePermission), from its message
+ * ("Admin permission required: x", "Control-plane permission required: x"),
+ * or from the right the caller knows the route needs.
  * @param {unknown} error
+ * @param {string} [right]   the right the route needs, when the refusal does not say
  * @returns {string | false}
  */
-export function refusedBy(error) {
+export function refusedBy(error, right) {
   const e = /** @type {any} */ (error);
   if ((e?.statusCode ?? e?.status) !== 403) return false;
-  const perms = Array.isArray(e?.requiredPermissions) ? e.requiredPermissions.filter((p) => typeof p === 'string') : [];
+  let perms = Array.isArray(e?.requiredPermissions) ? e.requiredPermissions.filter((p) => typeof p === 'string') : [];
+  if (!perms.length && typeof e?.message === 'string') {
+    const m = /permission required: (.+?)\.?$/i.exec(e.message);
+    if (m) perms = m[1].split(' or ').map((s) => s.trim()).filter(Boolean);
+  }
+  if (!perms.length && right) perms = [right];
   return perms.length ? `Refused: needs ${perms.join(' or ')}.` : 'Refused for this admin.';
 }

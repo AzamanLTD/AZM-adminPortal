@@ -15,6 +15,7 @@ import {
     formatUsdc, formatValue, liveValues, loadScenarios, makeScenario, mergeValues, parseScenario,
     percentToBps, publishErrorCopy, ruleFor, saveScenario, applyScenario, validateParamValue, volumeFor,
 } from '@/lib/feeLabModel';
+import { useGate } from '@/lib/inFlight';
 import { bookedUsdc, readFeeLab, readFeeLabHistory, readFeeLabPublish, refusalOf } from '@/lib/readers/finance';
 
 /**
@@ -81,7 +82,9 @@ export default function FeeLab() {
     const live = useMemo(() => liveValues(catalog), [catalog]);
     const values = useMemo(() => mergeValues(live, draft), [live, draft]);
     const growthPct = Number.isFinite(Number(growthText)) ? Number(growthText) : 0;
-    const opts = { periodDays: data?.periodDays || 30, horizon, growthPct };
+    // A charge point whose volume could not be read is left out of every
+    // total and said to be (never counted as $0).
+    const opts = { periodDays: data?.periodDays || 30, horizon, growthPct, volumeErrors: data?.volumeErrors || null };
     const assumptions = useMemo(() => ({ growthPct, horizon, volumes: assumed }), [growthPct, horizon, assumed]);
     const cmp = useMemo(
         () => (data ? compareScenario(catalog, live, draft, data.volumes, assumptions, opts) : null),
@@ -108,6 +111,9 @@ export default function FeeLab() {
     };
 
     const per = horizon === 'year' ? 'per year' : 'per month';
+    const notCounted = cmp && cmp.unknown.length > 0
+        ? `Leaves out ${cmp.unknown.length} charge point${cmp.unknown.length === 1 ? '' : 's'} whose volume could not be read`
+        : undefined;
     const loading = overview.isLoading;
     // A refresh that fails keeps what the page last read (and the publish
     // panel's outcome on screen) with a notice; only a first load that fails
@@ -126,8 +132,8 @@ export default function FeeLab() {
     const stats = (
         <div className="i-stat-row">
             <StatCard label={`Booked, last ${data?.periodDays ?? '…'} days`} value={booked != null ? formatUsdc(booked) : null} icon={Landmark} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
-            <StatCard label={`Today's settings, ${per}`} value={cmp ? formatUsdc(cmp.currentUsdc) : null} icon={TrendingUp} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
-            <StatCard label={`This scenario, ${per}`} value={cmp ? formatUsdc(cmp.scenarioUsdc) : null} icon={Wand2} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
+            <StatCard label={`Today's settings, ${per}`} value={cmp ? formatUsdc(cmp.currentUsdc) : null} hint={notCounted} icon={TrendingUp} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
+            <StatCard label={`This scenario, ${per}`} value={cmp ? formatUsdc(cmp.scenarioUsdc) : null} hint={notCounted} icon={Wand2} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
             <StatCard
                 label="Change"
                 value={cmp ? `${cmp.deltaUsdc > 0 ? '+' : ''}${formatUsdc(cmp.deltaUsdc)}` : null}
@@ -170,6 +176,14 @@ export default function FeeLab() {
         <div>
             {head}
             {stats}
+            {cmp && cmp.unknown.length > 0 && (
+                <section className="i-section">
+                    <Failed
+                        inline
+                        title={`Not in the totals: ${cmp.unknown.map((u) => u.name).join(', ')}. Their volume could not be read, so what they earn is not known. Assume a volume for one below to model it.`}
+                    />
+                </section>
+            )}
             {staleSince != null && (
                 <section className="i-section">
                     <Failed
@@ -312,7 +326,8 @@ export default function FeeLab() {
 
 /** @param {{rows: any[], catalog: any[], per: string}} props */
 function SpreadTable({ rows, catalog, per }) {
-    const sorted = [...rows].sort((a, b) => b.scenarioUsdc - a.scenarioUsdc);
+    // Points whose volume is not known go last, with no figures.
+    const sorted = [...rows].sort((a, b) => (a.unknown ? 1 : 0) - (b.unknown ? 1 : 0) || (b.scenarioUsdc ?? 0) - (a.scenarioUsdc ?? 0));
     if (!sorted.length) return null;
     return (
         <section className="i-section">
@@ -339,6 +354,15 @@ function SpreadTable({ rows, catalog, per }) {
                             {sorted.map((r) => {
                                 const point = catalog.find((p) => p.id === r.id);
                                 const tag = STATUS_TAG[/** @type {'LIVE'|'MODELED'} */ (point?.status)] || STATUS_TAG.LIVE;
+                                if (r.unknown) {
+                                    return (
+                                        <tr key={r.id} className="border-t border-line">
+                                            <td className="py-2 pr-3">{r.name}</td>
+                                            <td className="py-2 pr-3"><Tag tone={tag.tone}>{tag.label}</Tag></td>
+                                            <td className="py-2 text-right" colSpan={4} style={{ color: 'var(--stop)' }}>Not known: its volume could not be read. Not in the totals.</td>
+                                        </tr>
+                                    );
+                                }
                                 return (
                                     <tr key={r.id} className="border-t border-line">
                                         <td className="py-2 pr-3">{r.name}{r.assumed ? <span style={{ color: 'var(--text-3)' }}> · assumed volume</span> : null}</td>
@@ -389,7 +413,12 @@ function PointCard({ point, values, live, draft, errors, row, volume, volumeErro
                     <p className="mt-1 text-sm" style={{ color: 'var(--text-2)' }}>{point.summary}</p>
                     <p className="mt-1 text-xs" style={{ color: 'var(--text-3)' }}>{point.when}{point.payer && point.payer !== '—' ? ` · Paid by: ${point.payer}` : ''}</p>
                 </div>
-                {!policyOnly && row && (
+                {!policyOnly && row && row.unknown && (
+                    <div className="text-right text-xs" style={{ color: 'var(--stop)', maxWidth: 220 }}>
+                        Not known: its volume could not be read, so it is not in the totals.
+                    </div>
+                )}
+                {!policyOnly && row && !row.unknown && (
                     <div className="text-right">
                         <div className="text-xs" style={{ color: 'var(--text-3)' }}>{per}</div>
                         <div className="f-num" style={{ color: 'var(--text)' }}>{formatUsdc(row.currentUsdc)} → <span className="font-semibold">{formatUsdc(row.scenarioUsdc)}</span></div>
@@ -655,8 +684,11 @@ function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
     const [problem, setProblem] = useState(/** @type {{title: string, body: string, ok?: boolean}|null} */ (null));
     const publishable = diff.filter((d) => d.publishable);
     const modelledOnly = diff.filter((d) => !d.publishable);
+    // One publish at a time: a second press while the first is out does nothing.
+    const gate = useGate();
+    const submit = () => gate.run(publish);
 
-    const submit = async () => {
+    const publish = async () => {
         setProblem(null);
         let body;
         try {

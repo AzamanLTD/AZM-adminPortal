@@ -20,6 +20,7 @@ import { DocPreview } from '@/components/compliance/DocPreview';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import { countLabel, day, failureText, kybReady, readBusinessCount, readKybQueue, refusalOf } from '@/lib/readers/compliance';
+import { refreshQueueBadges } from '@/lib/readers/queueCounts';
 
 const TABS = [
   { value: 'PENDING', label: 'Waiting' },
@@ -44,6 +45,8 @@ function useInvalidate() {
     qc.invalidateQueries({ queryKey: ['compliance', 'biz-count'] });
     qc.invalidateQueries({ queryKey: ['biz-kyb'] });
     qc.invalidateQueries({ queryKey: ['admin', 'stats'] });
+    // A verification decision changes what the menu's KYB badge counts.
+    refreshQueueBadges(qc, 'biz_kyb');
   };
 }
 
@@ -106,7 +109,7 @@ function DocumentCard({ doc, open, rights }) {
         tone="danger"
         pending={review.isPending}
         error={error}
-        onConfirm={(notes) => review.mutate({ status: 'REJECTED', notes })}
+        onConfirm={(notes) => review.mutateAsync({ status: 'REJECTED', notes }).catch(() => undefined)}
       />
     </Card>
   );
@@ -188,7 +191,7 @@ function ReviewPanel({ biz, rights, onDone }) {
         confirmLabel="Verify business"
         pending={approve.isPending}
         error={error}
-        onConfirm={() => approve.mutate()}
+        onConfirm={() => approve.mutateAsync().catch(() => undefined)}
       />
       <DecisionDialog
         open={deciding === 'reject'}
@@ -201,7 +204,7 @@ function ReviewPanel({ biz, rights, onDone }) {
         tone="danger"
         pending={reject.isPending}
         error={error}
-        onConfirm={(reason) => reject.mutate(reason)}
+        onConfirm={(reason) => reject.mutateAsync(reason).catch(() => undefined)}
       />
     </Card>
   );

@@ -9,6 +9,8 @@
  *
  * Amounts keep their currency: a native-GHS payout is in cedis (its USDC
  * amount is 0), every other one in USDC, and the two are never added up.
+ * Every approval is confirmed first (who is paid what, in which currency),
+ * and goes out once: a second press while it is on its way does nothing.
  * The checks beside each request are the portal's reading of the person's
  * record, not a server verdict.
  */
@@ -24,13 +26,17 @@ import {
   Field, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Tag, Textarea,
 } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
+import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
 import { useAuth } from '@/lib/AuthContext';
+import { useGate, sendOnce } from '@/lib/inFlight';
+import { approveEach, batchApprovalPlan, withdrawalApprovalPlan } from '@/lib/moneyConfirm';
+import { whyNot } from '@/lib/rights';
 import { useWithdrawals } from '@/lib/useAdminData';
 import { financialApi } from '@/lib/financialApi';
 import { captureWithdrawal, patchWithdrawal, rollbackWithdrawal } from '@/lib/optimisticWithdrawalCache';
 import {
-  approvalTier, formatMoney, holdsRight, readWithdrawalDecision, readWithdrawalQueue, refusalOf, reviewChecks,
-  totalsByCurrency,
+  approvalTier, batchSelectable, formatMoney, holdsRight, isRefusal, readWithdrawalDecision, readWithdrawalQueue, refusalOf,
+  reviewChecks, totalsByCurrency, CEDI_TIER_WORDS,
 } from '@/lib/readers/finance';
 
 const KEY = ['admin', 'withdrawals'];
@@ -55,6 +61,24 @@ const who = (row) => row.user?.username || row.user?.email || (row.user?.id != n
 /** An optimistic status this page set while the server answers. @param {string | null} s */
 const sending = (s) => s === 'approved' || s === 'rejected';
 
+/** @param {Awaited<ReturnType<typeof approveEach>>} results @param {number} asked */
+function toastBatch(results, asked) {
+  const done = results.filter((r) => r.outcome === 'approved').length;
+  const refused = results.filter((r) => r.outcome === 'refused');
+  const unknown = results.filter((r) => r.outcome === 'unknown');
+  const notSent = asked - results.length;
+  if (refused.length === 0 && unknown.length === 0 && notSent === 0) {
+    toast.success(`Approved ${done} payout${done === 1 ? '' : 's'}.`);
+    return;
+  }
+  toast.warning([
+    `Approved ${done}.`,
+    refused.length ? `Not approved: ${refused.length}${refused[0]?.message ? ` (${refused[0].message})` : ''}.` : '',
+    unknown.length ? `Outcome not known: ${unknown.length} (${unknown.map((u) => `#${u.id}`).join(', ')}); no answer came back, so each may have been approved. Check the queue before approving them again.` : '',
+    notSent > 0 ? `Not sent: ${notSent}.` : '',
+  ].filter(Boolean).join(' '), { duration: 15_000 });
+}
+
 export default function Withdrawals() {
   const { user } = useAuth();
   const query = useWithdrawals();
@@ -68,6 +92,7 @@ export default function Withdrawals() {
   // refusal it gave so the buttons stop offering it.
   const [refusedRight, setRefusedRight] = useState(/** @type {string | null} */ (null));
   const canDecide = holdsRight(user, 'withdrawals.approve') && !refusedRight;
+  const gate = useGate();
 
   const [filter, setFilter] = useState('ALL');
   const [selected, setSelected] = useState(() => new Set());
@@ -75,6 +100,7 @@ export default function Withdrawals() {
   const [refuseTarget, setRefuseTarget] = useState(/** @type {any} */ (null));
   const [reason, setReason] = useState('');
   const [batchOpen, setBatchOpen] = useState(false);
+  const [approveTarget, setApproveTarget] = useState(/** @type {any} */ (null));
 
   const rows = useMemo(() => {
     const now = Date.now();
@@ -92,8 +118,11 @@ export default function Withdrawals() {
     if (r.status === 403 && !r.code) {
       setRefusedRight(r.message);
       toast.error(`The server refused: ${r.message}`);
-    } else {
+    } else if (isRefusal(e)) {
       toast.error(r.message);
+    } else {
+      // No answer, or a server failure: the decision may have been made.
+      toast.warning(`No answer came back (${r.message}). This payout may or may not have been decided: the queue is being refreshed, check it before trying again.`);
     }
   };
   /** @param {any} res @param {string} done */
@@ -111,9 +140,10 @@ export default function Withdrawals() {
       qc.setQueryData(KEY, (/** @type {any} */ old) => patchWithdrawal(old, id, 'approved'));
       return { id, previousItem };
     },
-    onSuccess: (res) => { confirmDecision(res, 'Approved.'); setDetail(null); },
+    onSuccess: (res) => { confirmDecision(res, 'Approved.'); setDetail(null); setApproveTarget(null); },
     onError: (e, id, ctx) => {
       qc.setQueryData(KEY, (/** @type {any} */ cur) => rollbackWithdrawal(cur, ctx?.id ?? id, ctx?.previousItem, 'approved'));
+      setApproveTarget(null);
       onDecisionError(e);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
@@ -138,26 +168,10 @@ export default function Withdrawals() {
   const batch = useMutation({
     /** @param {Array<string | number>} ids */
     mutationFn: async (ids) => {
-      /** @type {Array<{ id: string | number, ok: boolean, message?: string, status?: number | null }>} */
-      const results = [];
-      for (const id of ids) {
-        try {
-          const res = await financialApi.withdrawals.approve(id);
-          results.push({ id, ok: Boolean(readWithdrawalDecision(res)) });
-        } catch (e) {
-          const r = refusalOf(e);
-          results.push({ id, ok: false, message: r.message, status: r.status });
-          // A refusal of the right itself will refuse every other one too.
-          if (r.status === 403 && !r.code) { setRefusedRight(r.message); break; }
-        }
-      }
-      return results;
+      return approveEach(ids, (id) => financialApi.withdrawals.approve(id), (message) => setRefusedRight(message));
     },
-    onSuccess: (results) => {
-      const done = results.filter((r) => r.ok).length;
-      const notDone = results.filter((r) => !r.ok);
-      if (notDone.length === 0) toast.success(`Approved ${done} payout${done === 1 ? '' : 's'}.`);
-      else toast.warning(`Approved ${done}. Not approved: ${notDone.length}${notDone[0]?.message ? ` (${notDone[0].message})` : ''}.`);
+    onSuccess: (results, ids) => {
+      toastBatch(results, ids.length);
       setSelected(new Set());
       setBatchOpen(false);
     },
@@ -171,10 +185,16 @@ export default function Withdrawals() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  // Only what one approval can settle: a payout that needs recorded approvals
-  // would be refused, so it is approved on its own.
-  const selectableClear = shown.filter((r) => r.review.level === 'clear' && (!r.tier || r.tier.approvals <= 1) && !sending(r.status));
+  // Only what one approval is known to settle: a payout that needs recorded
+  // approvals would be refused, and a cedi payout's tier is set by the server
+  // at approval time (finance.batchSelectable), so neither is ever in a batch.
+  const selectableClear = shown.filter((r) => batchSelectable(r) && !sending(r.status));
   const selectedIds = Array.from(selected);
+  const selectedRows = rows.filter((r) => selected.has(r.id));
+  const batchPlan = batchApprovalPlan(selectedRows);
+  const approvePlan = approveTarget ? withdrawalApprovalPlan(approveTarget) : null;
+  /** @param {any} r */
+  const askApprove = (r) => setApproveTarget(r);
 
   return (
     <div>
@@ -217,7 +237,7 @@ export default function Withdrawals() {
                 inline
                 title={refusedRight
                   ? `The server refused a decision: ${refusedRight} You can still read the queue.`
-                  : 'You can read this queue. Approving and refusing need the withdrawals.approve permission.'}
+                  : `You can read this queue. ${whyNot(user, 'withdrawals.approve') || 'Approving and refusing need the withdrawals.approve permission.'}`}
               />
             </section>
           )}
@@ -321,7 +341,7 @@ export default function Withdrawals() {
                       <div className="flex gap-2 shrink-0">
                         {canDecide && (
                           <>
-                            <Button size="sm" variant="primary" icon={CheckCircle2} disabled={busy || approve.isPending} onClick={() => approve.mutate(r.id)}>Approve</Button>
+                            <Button size="sm" variant="primary" icon={CheckCircle2} disabled={busy || approve.isPending} onClick={() => askApprove(r)}>Approve</Button>
                             <Button size="sm" variant="danger" icon={XCircle} disabled={busy || refuse.isPending} onClick={() => { setReason(''); setRefuseTarget(r); }}>Refuse</Button>
                           </>
                         )}
@@ -339,7 +359,7 @@ export default function Withdrawals() {
       <Sheet open={!!detail} onOpenChange={(/** @type {boolean} */ o) => { if (!o) setDetail(null); }}>
         <SheetContent className="overflow-y-auto">
           {detail && <Detail row={detail} canDecide={canDecide} busy={approve.isPending || refuse.isPending || sending(detail.status)}
-                             onApprove={() => approve.mutate(detail.id)} onRefuse={() => { setReason(''); setRefuseTarget(detail); }} />}
+                             onApprove={() => askApprove(detail)} onRefuse={() => { setReason(''); setRefuseTarget(detail); }} />}
         </SheetContent>
       </Sheet>
 
@@ -357,12 +377,28 @@ export default function Withdrawals() {
           <DialogFooter>
             <Button variant="ghost" disabled={refuse.isPending} onClick={() => setRefuseTarget(null)}>Cancel</Button>
             <Button variant="danger" loading={refuse.isPending} disabled={!reason.trim()}
-                    onClick={() => refuseTarget && refuse.mutate({ id: refuseTarget.id, reason: reason.trim() })}>
+                    onClick={() => refuseTarget && sendOnce(gate, refuse, { id: refuseTarget.id, reason: reason.trim() })}>
               Refuse and refund
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <MoneyConfirmDialog
+        open={!!approveTarget}
+        plan={approvePlan}
+        confirmLabel={approvePlan?.ok ? 'Approve and pay' : 'Approve'}
+        pending={approve.isPending}
+        onClose={() => setApproveTarget(null)}
+        onConfirm={() => approveTarget && sendOnce(gate, approve, approveTarget.id)}
+      >
+        {approveTarget && !approveTarget.tier && (
+          <p style={{ margin: 0, color: 'var(--text-2)' }}>{CEDI_TIER_WORDS}</p>
+        )}
+        {approveTarget?.tier && approveTarget.tier.approvals > 1 && (
+          <p style={{ margin: 0, color: 'var(--text-2)' }}>{`The server asks for ${approveTarget.tier.approvals} recorded approvals first; without them it refuses.`}</p>
+        )}
+      </MoneyConfirmDialog>
 
       <Dialog open={batchOpen} onOpenChange={(/** @type {boolean} */ o) => { if (!o && !batch.isPending) setBatchOpen(false); }}>
         <DialogContent>
@@ -370,9 +406,26 @@ export default function Withdrawals() {
             <DialogTitle>{`Approve ${selectedIds.length} payout${selectedIds.length === 1 ? '' : 's'}?`}</DialogTitle>
             <DialogDescription>Each is sent on its own, one after another; the payout worker then pays them out. Any the server refuses stay in the queue.</DialogDescription>
           </DialogHeader>
+          <div className="grid gap-2 text-sm" data-testid="batch-plan">
+            <ul className="grid gap-1" style={{ maxHeight: 240, overflowY: 'auto', margin: 0, padding: 0, listStyle: 'none' }}>
+              {batchPlan.items.map((it) => (
+                <li key={String(it.id)} className="flex items-center justify-between gap-3 rounded-lg px-3 py-1.5" style={{ background: 'var(--surface-sunk)' }}>
+                  <span className="truncate" style={{ color: 'var(--text)' }}>{`#${it.id} · ${it.who}`}</span>
+                  <span className="f-num shrink-0" style={{ color: 'var(--text)' }}>{it.amount || 'Amount not readable'}</span>
+                </li>
+              ))}
+            </ul>
+            {batchPlan.totals.map((t) => (
+              <p key={t.currency} className="flex justify-between" style={{ margin: 0, color: 'var(--text)', fontWeight: 600 }}>
+                <span>{`Total in ${t.currency === 'GHS' ? 'cedis' : t.currency}`}</span><span className="f-num">{t.amount}</span>
+              </p>
+            ))}
+            <p style={{ margin: 0, color: 'var(--stop)', fontWeight: 600 }}>{batchPlan.undo}</p>
+          </div>
           <DialogFooter>
             <Button variant="ghost" disabled={batch.isPending} onClick={() => setBatchOpen(false)}>Cancel</Button>
-            <Button variant="primary" loading={batch.isPending} onClick={() => batch.mutate(selectedIds)}>Approve {selectedIds.length}</Button>
+            <Button variant="primary" loading={batch.isPending} disabled={batchPlan.unreadable > 0 || selectedIds.length === 0}
+                    onClick={() => sendOnce(gate, batch, selectedIds)}>Approve {selectedIds.length}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -413,9 +466,7 @@ function Detail({ row, canDecide, busy, onApprove, onRefuse }) {
                 : `${row.tier.approvals} recorded approvals from eligible admins${row.tier.financeOrCompliance ? ', one of them Finance or Compliance,' : ''} are needed first (Admin roles, Approvals). Without them the server refuses.`}
             </p>
           ) : (
-            <p className="text-sm" style={{ color: 'var(--text-2)' }}>
-              The server sizes approvals by the USDC amount, which is 0 for a cedi payout, so it asks for no extra approval whatever the cedi amount. Read the amount above before approving.
-            </p>
+            <p className="text-sm" style={{ color: 'var(--text-2)' }}>{CEDI_TIER_WORDS}</p>
           )}
         </div>
 

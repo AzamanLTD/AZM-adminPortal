@@ -3,7 +3,8 @@
  * the server sends it, and what an admin may do to their account.
  *
  *   GET  /api/admin/users/:id/detail       users.view  → { success, data: { user, recent… } }
- *   POST /api/admin/users/:id/credit       fees.manage + Idempotency-Key   { amount, reason }
+ *   POST /api/admin/users/:id/credit       fees.manage + Idempotency-Key   { amount (exact decimal text), reason }
+ *        one key per credit until its outcome is known (lib/creditFlow)
  *   POST /api/admin/users/:id/role         users.role_change               { role }
  *   POST /api/admin/users/:id/ban          users.ban / users.unban         { action, reason? }
  *   POST /api/admin/users/:id/risk-tier    users.risk_tier                 { tier }
@@ -12,7 +13,7 @@
  * DisputeResolution and Ad do not have), so the drawer says so and keeps what
  * the list sent, and the actions, which do not depend on it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Ban, Copy, Gauge, HandCoins, ShieldCheck, UserCog } from 'lucide-react';
@@ -22,6 +23,8 @@ import { Failed } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import { BAN_LABELS, RISK_TIERS, ROLES, day, failureText, moment, readUserDetail, usdc } from '@/lib/readers/compliance';
+import { safeUrl } from '@/lib/safeUrl';
+import { beginCredit, creditAmount, creditLabel, creditOutcome, pendingCredit, settleCredit } from '@/lib/creditFlow';
 
 const KYC_TAG = { UNVERIFIED: ['neutral', 'KYC not checked'], PENDING: ['warn', 'KYC waiting'], VERIFIED: ['ok', 'KYC verified'], REJECTED: ['bad', 'KYC rejected'] };
 const BAN_TONE = { ACTIVE: 'ok', BANNED_24H: 'warn', BANNED_1W: 'warn', BANNED_INDEF: 'bad' };
@@ -70,7 +73,9 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   const [role, setRole] = useState('USER');
   const [banAction, setBanAction] = useState('BAN_24H');
   const [tier, setTier] = useState('STANDARD');
-  const creditKey = useRef(newKey());
+  // A credit sent whose outcome is not known yet: resent only as it was (same
+  // key, amount and reason), even after the drawer was closed and opened.
+  const [pending, setPending] = useState(() => pendingCredit(userId));
 
   const detail = useQuery({
     queryKey: ['compliance', 'user-detail', userId],
@@ -82,8 +87,6 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   /** What is known now: the list's row, the full record, then what this drawer changed. */
   const who = { ...(summary || {}), ...(record?.user || {}), ...changed };
 
-  useEffect(() => { creditKey.current = newKey(); }, [amount, dialog]);
-
   const done = (/** @type {string} */ message, /** @type {Record<string, any>} */ facts = {}) => {
     setChanged((c) => ({ ...c, ...facts }));
     setDialog(null);
@@ -94,10 +97,34 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   const failed = (/** @type {string} */ permission) => (/** @type {any} */ e) => { rights.heard(permission, e); setError(e.message); };
 
   const credit = useMutation({
-    mutationFn: /** @param {string} reason */ (reason) => api.users.credit(userId, Number(amount), { reason, idempotencyKey: creditKey.current }),
-    onSuccess: (data) => { done(data?.message || 'Credited'); setAmount(''); },
-    onError: failed('fees.manage'),
+    mutationFn: /** @param {import('@/lib/creditFlow').CreditAttempt} a */ (a) => api.users.credit(userId, a.amount, { reason: a.reason, idempotencyKey: a.key }),
+    onSuccess: (data) => {
+      const o = creditOutcome({ body: data });
+      if (o.kind === 'done') {
+        settleCredit(userId);
+        setPending(null);
+        setAmount('');
+        done(o.message);
+      } else {
+        setPending(pendingCredit(userId));
+        setError(o.message);
+      }
+    },
+    onError: (e) => {
+      const o = creditOutcome({ error: e });
+      if (o.settled) { settleCredit(userId); setPending(null); } else setPending(pendingCredit(userId));
+      if (o.kind === 'refused') rights.heard('fees.manage', e);
+      setError(o.message);
+    },
   });
+  /** @param {string} reason */
+  const sendCredit = (reason) => {
+    const amountText = pending ? pending.amount : creditAmount(amount);
+    if (!amountText) return undefined;
+    const attempt = beginCredit(userId, amountText, pending ? pending.reason : reason, newKey);
+    setPending(attempt);
+    return credit.mutateAsync(attempt).catch(() => undefined);
+  };
   const changeRole = useMutation({
     mutationFn: () => api.users.changeRole(userId, role),
     onSuccess: (data) => done(data?.message || 'Role changed', { role: data?.data?.newRole || role }),
@@ -127,7 +154,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   const name = who.displayName || (who.username ? `@${who.username}` : `User ${userId}`);
   const banned = who.banStatus && who.banStatus !== 'ACTIVE';
   const [kycTone, kycLabel] = KYC_TAG[who.kycStatus] || ['neutral', who.kycStatus ? `KYC ${who.kycStatus}` : 'KYC not sent'];
-  const amountOk = Number.isFinite(Number(amount)) && Number(amount) > 0 && /^\d+(\.\d{1,8})?$/.test(amount.trim());
+  const amountText = pending ? pending.amount : creditAmount(amount);
 
   /** @type {Array<{ key: 'credit' | 'role' | 'ban' | 'unban' | 'risk', label: string, icon: any, perm: string, danger?: boolean }>} */
   const ACTIONS = [
@@ -146,8 +173,8 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
         <SheetHeader className="gap-2 pr-10">
           <div className="flex items-center gap-3">
             <div className="grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-full bg-[var(--accent-soft)] text-[15px] font-semibold text-[var(--accent-ink)]">
-              {record?.user.profilePictureUrl
-                ? <img src={record.user.profilePictureUrl} alt="" className="h-full w-full object-cover" />
+              {safeUrl(record?.user.profilePictureUrl)
+                ? <img src={/** @type {string} */ (safeUrl(record?.user.profilePictureUrl))} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                 : (who.username || '?')[0]?.toUpperCase()}
             </div>
             <div className="min-w-0">
@@ -250,18 +277,26 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
           onClose={() => setDialog(null)}
           title={`Credit ${name}`}
           body="Adds USDC to their available balance, funded from platform equity. It is written to the ledger and the audit log, and cannot be undone here."
-          reason="required"
+          reason={pending ? null : 'required'}
           reasonLabel="Why"
-          confirmLabel={amountOk ? `Credit ${usdc(amount)}` : 'Credit'}
-          disabled={!amountOk}
+          confirmLabel={pending ? `Send the same credit of ${creditLabel(pending.amount)} USDC again` : amountText ? `Credit ${creditLabel(amountText)} USDC` : 'Credit'}
+          disabled={!amountText}
           pending={credit.isPending}
           error={error}
-          onConfirm={(reason) => credit.mutate(reason)}
+          onConfirm={sendCredit}
         >
-          <label className="grid gap-1.5 text-[12.5px] text-[var(--text-2)]">
-            <span>Amount in USDC</span>
-            <Input inputMode="decimal" placeholder="50.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </label>
+          {pending ? (
+            <div role="status" className="grid gap-1 rounded-[10px] border border-[var(--line-firm)] px-3 py-2 text-[12.5px] text-[var(--text-2)]">
+              <span>{`A credit of ${creditLabel(pending.amount)} USDC to ${name} was sent and its outcome is not known yet.`}</span>
+              <span>{`Reason sent: ${pending.reason}`}</span>
+              <span>Sending it again uses the same key, amount and reason, so the server can never credit it twice.</span>
+            </div>
+          ) : (
+            <label className="grid gap-1.5 text-[12.5px] text-[var(--text-2)]">
+              <span>Amount in USDC</span>
+              <Input inputMode="decimal" placeholder="50.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </label>
+          )}
         </DecisionDialog>
 
         <DecisionDialog
@@ -276,7 +311,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
           disabled={role === who.role}
           pending={changeRole.isPending}
           error={error}
-          onConfirm={() => changeRole.mutate()}
+          onConfirm={() => changeRole.mutateAsync().catch(() => undefined)}
         >
           <Segmented ariaLabel="Role" options={ROLES.map((r) => ({ value: r, label: r === who.role ? `${r} (now)` : r }))} value={role} onChange={setRole} />
         </DecisionDialog>
@@ -292,7 +327,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
           tone="danger"
           pending={ban.isPending}
           error={error}
-          onConfirm={(reason) => ban.mutate({ action: banAction, reason })}
+          onConfirm={(reason) => ban.mutateAsync({ action: banAction, reason }).catch(() => undefined)}
         >
           <Segmented ariaLabel="How long" options={BAN_CHOICES} value={banAction} onChange={setBanAction} />
         </DecisionDialog>
@@ -305,7 +340,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
           confirmLabel="Lift ban"
           pending={ban.isPending}
           error={error}
-          onConfirm={() => ban.mutate({ action: 'UNBAN' })}
+          onConfirm={() => ban.mutateAsync({ action: 'UNBAN' }).catch(() => undefined)}
         />
 
         <DecisionDialog
@@ -319,7 +354,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
           disabled={tier === who.withdrawalRiskTier}
           pending={risk.isPending}
           error={error}
-          onConfirm={() => risk.mutate()}
+          onConfirm={() => risk.mutateAsync().catch(() => undefined)}
         >
           <Segmented ariaLabel="Risk tier" options={RISK_TIERS.map((t) => ({ value: t, label: RISK_LABEL[t] }))} value={tier} onChange={setTier} />
         </DecisionDialog>

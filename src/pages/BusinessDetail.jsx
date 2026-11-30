@@ -27,6 +27,22 @@ import { useRights } from '@/components/compliance/useRights';
 import {
   CATEGORY_LABELS, day, failureText, findBusinessRow, ghs, isMissingRoute, moment, readBusinessProfile, readOpsList, refusalOf, usdc,
 } from '@/lib/readers/compliance';
+import { safeUrl } from '@/lib/safeUrl';
+
+/**
+ * The business's website, as its owner typed it: a link only when it is a web
+ * address (lib/safeUrl), otherwise the words alone.
+ * @param {{ value: string }} props
+ */
+function Website({ value }) {
+  const href = safeUrl(value);
+  if (!href) return <span title="Not a web address, so not linked">{value}</span>;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[var(--accent-ink)] hover:underline">
+      <Globe size={12} />{value}
+    </a>
+  );
+}
 
 /** @typedef {{ label: string, cell: (r: any) => import('react').ReactNode }} Col */
 /** @type {Record<string, { label: string, fetch: (bizId: string) => Promise<any>, key: string, cols: Col[] }>} */
@@ -265,7 +281,7 @@ export default function BusinessDetail() {
                 <Fact label="Category" value={category ? CATEGORY_LABELS[category] || category : null} />
                 <Fact label="Joined" value={day(p.createdAt)} />
                 <Fact label="Verified" value={p.verifiedAt ? day(p.verifiedAt) : 'Not yet'} />
-                <Fact label="Website" value={p.website ? <a href={p.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[var(--accent-ink)] hover:underline"><Globe size={12} />{p.website}</a> : null} />
+                <Fact label="Website" value={p.website ? <Website value={p.website} /> : null} />
               </Card>
               <Card className="p-4">
                 <Fact label="Owner" value={row.owner?.username ? `@${row.owner.username}` : null} />
@@ -339,7 +355,7 @@ export default function BusinessDetail() {
         tone="danger"
         pending={act.isPending}
         error={error}
-        onConfirm={(reason) => act.mutate({ act: 'suspend', reason })}
+        onConfirm={(reason) => act.mutateAsync({ act: 'suspend', reason }).catch(() => undefined)}
       />
       <DecisionDialog
         open={dialog === 'unsuspend'}
@@ -349,7 +365,7 @@ export default function BusinessDetail() {
         confirmLabel="Reinstate business"
         pending={act.isPending}
         error={error}
-        onConfirm={() => act.mutate({ act: 'unsuspend' })}
+        onConfirm={() => act.mutateAsync({ act: 'unsuspend' }).catch(() => undefined)}
       />
     </>
   );

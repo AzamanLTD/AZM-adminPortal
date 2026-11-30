@@ -11,6 +11,7 @@
 
 import fs from 'node:fs';
 import { REAL_API_URL, credentials, stateFile } from './env.js';
+import { requireSeededDatabase } from './seedMarker.js';
 import { freshCode } from './totp.js';
 
 let laneCounter = 0;
@@ -173,6 +174,8 @@ function writeState(state) {
  * @returns {Promise<Record<AdminKey, Admin>>}
  */
 export async function provisionAdmins() {
+  // Nothing is written (not even a sign-in) to a database the seed did not make.
+  await requireSeededDatabase(REAL_API_URL);
   const c = credentials();
   const state = readState();
   const superAdmin = new Admin({ key: 'super', email: c.superEmail, password: c.superPassword, role: 'SUPER_ADMIN' });

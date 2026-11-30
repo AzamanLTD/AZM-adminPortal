@@ -54,9 +54,31 @@ export function useQueueCounts() {
     kyc: countOf(kyc, () => (typeof kyc.value === 'number' ? { figure: kyc.value } : null)),
     withdrawals: countOf(withdrawals, () => (typeof withdrawals.value === 'number' ? { figure: withdrawals.value } : null)),
     biz_kyb: countOf(kyb, () => (kyb.value ? { figure: kyb.value.count, more: kyb.value.more } : null)),
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [disputes.value, disputes.failed, escrow.value, escrow.failed, kyc.value, kyc.failed,
     withdrawals.value, withdrawals.failed, kyb.value, kyb.failed]);
+}
+
+/**
+ * The query each menu badge reads (lib/readers/ops.hooks), by the menu's
+ * count key. A page that changes a queue refreshes its badge with
+ * refreshQueueBadges, so the menu does not keep counting what was decided.
+ */
+export const BADGE_QUERY_KEYS = Object.freeze({
+  disputes: ['admin', 'disputes'],
+  escrow_disputes: ['escrow-disputes'],
+  kyc: ['ops', 'kyc'],
+  withdrawals: ['admin', 'withdrawals'],
+  biz_kyb: ['ops', 'kyb'],
+});
+
+/**
+ * Refresh the counts behind these badges (the menu, the spines, the Command
+ * Center and the Notifications feed read the same queries).
+ * @param {{ invalidateQueries: (filters: { queryKey: readonly unknown[] }) => unknown }} qc
+ * @param {...('disputes'|'escrow_disputes'|'kyc'|'withdrawals'|'biz_kyb')} which
+ */
+export function refreshQueueBadges(qc, ...which) {
+  return Promise.all(which.map((k) => qc.invalidateQueries({ queryKey: BADGE_QUERY_KEYS[k] })));
 }
 
 /**

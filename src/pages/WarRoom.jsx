@@ -13,6 +13,9 @@
  *
  * A trade has no "disputed at" time on the server: ages here run from when
  * the trade began, and say so.
+ *
+ * Every ruling and forced action moves money and cannot be undone: each is
+ * confirmed first with who gets what (lib/moneyConfirm) and goes out once.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -34,6 +37,11 @@ import {
   checkTradeRuling, isExtremeSplit,
 } from '@/lib/readers/ops';
 import { ReadFailed, Ago, Notice, Who } from '@/components/ops/OpsBits';
+import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
+import { useGate, sendOnce } from '@/lib/inFlight';
+import { tradeRulingPlan } from '@/lib/moneyConfirm';
+import { whyNot } from '@/lib/rights';
+import { safeUrl } from '@/lib/safeUrl';
 
 const RULINGS = [
   { value: 'BUYER_WINS', label: 'Buyer wins', desc: 'The escrow goes to the buyer.' },
@@ -82,7 +90,7 @@ function ForceDialog({ open, kind, trade, busy, onCancel, onConfirm }) {
   useEffect(() => { if (!open) setReason(''); }, [open]);
   const release = kind === 'release';
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onCancel(); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onCancel(); }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{release ? `Force release trade #${trade?.id}` : `Force cancel trade #${trade?.id}`}</DialogTitle>
@@ -95,7 +103,7 @@ function ForceDialog({ open, kind, trade, busy, onCancel, onConfirm }) {
         <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} rows={3}
           placeholder="Why (kept in the trade chat and the audit log)" aria-label="Reason" />
         <DialogFooter>
-          <Button variant="ghost" onClick={onCancel}>Keep the trade as it is</Button>
+          <Button variant="ghost" disabled={busy} onClick={onCancel}>Keep the trade as it is</Button>
           <Button variant={release ? 'primary' : 'danger'} loading={busy} disabled={!reason.trim()} onClick={() => onConfirm(reason.trim())}>
             {release ? 'Release the crypto' : 'Cancel the trade'}
           </Button>
@@ -106,8 +114,9 @@ function ForceDialog({ open, kind, trade, busy, onCancel, onConfirm }) {
 }
 
 // ── One dispute ──────────────────────────────────────────────────────────────
-function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
+function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff }) {
   const qc = useQueryClient();
+  const gate = useGate();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState(mayResolve ? 'rule' : mayInject ? 'message' : 'none');
   const [ruling, setRuling] = useState('');
@@ -129,6 +138,12 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
       refresh();
       return;
     }
+    if (typeof err?.statusCode !== 'number' || err.statusCode >= 500) {
+      // No answer, or a server failure: it may have gone through.
+      toast.warning(`No answer came back (${err?.message || 'the request failed'}). It may or may not have been done: the queue was refreshed, read where the trade stands before trying again.`, { duration: 15_000 });
+      refresh();
+      return;
+    }
     toast.error(said(err, fallback));
   };
 
@@ -138,7 +153,6 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
     ),
     onSuccess: () => { setExtreme(false); toast.success(`Trade #${trade.id} ruled.`); refresh(); },
     onError: (err) => {
-      if (/** @type {any} */ (err)?.code === 'EXTREME_RULING_REQUIRES_OVERRIDE') { setExtreme(true); return; }
       setExtreme(false);
       onActionError(err, 'The ruling was not made.');
     },
@@ -160,11 +174,14 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
   });
 
   const problem = checkTradeRuling({ ruling, reason, buyerPercent: buyerPct });
+  const plan = tradeRulingPlan({ ruling, buyerPct, trade });
+  // Every ruling is confirmed first (`extreme` holds the confirmation open).
   const issue = () => {
-    if (problem) return;
-    if (ruling === 'SPLIT' && isExtremeSplit(buyerPct)) { setExtreme(true); return; }
-    resolve.mutate({});
+    if (problem || !plan.ok) return;
+    setExtreme(true);
   };
+  // An extreme split was confirmed above, so it goes with the server's override.
+  const sendRuling = () => sendOnce(gate, resolve, { override: ruling === 'SPLIT' && isExtremeSplit(buyerPct) ? true : undefined });
 
   const tabs = [
     ...(mayResolve ? [{ value: 'rule', label: 'Rule' }] : []),
@@ -201,11 +218,15 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
             <div>
               <div className="flex items-center gap-2" style={{ font: '620 12px/1 var(--font)', color: 'var(--text-2)', marginBottom: 8 }}>
                 <MessageSquare size={13} /> Trade chat
-                {trade.proofUrl && (
-                  <a href={trade.proofUrl} target="_blank" rel="noreferrer" style={{ marginLeft: 'auto', color: 'var(--accent-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                {trade.proofUrl && (safeUrl(trade.proofUrl) ? (
+                  <a href={/** @type {string} */ (safeUrl(trade.proofUrl))} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 'auto', color: 'var(--accent-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                     <Paperclip size={12} /> Payment proof
                   </a>
-                )}
+                ) : (
+                  <span style={{ marginLeft: 'auto', color: 'var(--stop)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                    <Paperclip size={12} /> Payment proof not opened: its link is not a web address
+                  </span>
+                ))}
               </div>
               <div className="grid gap-2" style={{ maxHeight: 280, overflowY: 'auto', padding: 10, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
                 {trade.messages.length === 0
@@ -218,7 +239,9 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
                           <div style={{ font: '620 11px/1.3 var(--font)', color: 'var(--text-3)' }}>{r.label}{m.at ? ` · ${new Date(m.at).toLocaleString()}` : ''}</div>
                           <div style={{ font: '400 12.5px/1.45 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>
                             {m.text}
-                            {m.mediaUrl && <> <a href={m.mediaUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--accent-ink)' }}>Open file</a></>}
+                            {m.mediaUrl && (safeUrl(m.mediaUrl)
+                              ? <> <a href={/** @type {string} */ (safeUrl(m.mediaUrl))} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-ink)' }}>Open file</a></>
+                              : <> <span style={{ color: 'var(--stop)' }}>(file link refused: not a web address)</span></>)}
                           </div>
                         </div>
                       </div>
@@ -230,7 +253,7 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
 
           <div className="grid gap-3 content-start">
             {tabs.length === 0 ? (
-              <Notice tone="cool" icon={ShieldAlert}>Your role can see this dispute but cannot rule on it (disputes.resolve) or message its parties (messages.inject).</Notice>
+              <Notice tone="cool" icon={ShieldAlert}>{resolveOff ? `${resolveOff} ` : ''}Your role can see this dispute but cannot rule on it (disputes.resolve) or message its parties (messages.inject).</Notice>
             ) : (
               <Segmented options={tabs} value={current} onChange={setTab} ariaLabel="What to do" />
             )}
@@ -257,7 +280,7 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
                     </label>
                     <input id={`split-${trade.id}`} type="range" min={0} max={100} step={1} value={buyerPct}
                       onChange={(e) => setBuyerPct(parseInt(e.target.value, 10))} className="w-full" style={{ accentColor: 'var(--accent)' }} />
-                    {isExtremeSplit(buyerPct) && <Notice tone="hold" icon={AlertTriangle}>Outside 5–95%: you will be asked to confirm.</Notice>}
+                    {isExtremeSplit(buyerPct) && <Notice tone="hold" icon={AlertTriangle}>Outside 5–95%: an extreme split. Read the confirmation with care.</Notice>}
                   </div>
                 )}
                 <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} aria-label="Reason for the ruling"
@@ -273,7 +296,7 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
             {mayInject && current === 'message' && (
               <div className="grid gap-2">
                 <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Message to both parties, as Admin" aria-label="Message" />
-                <Button icon={Send} loading={inject.isPending} disabled={!note.trim()} onClick={() => inject.mutate(note.trim())}>Send to the trade chat</Button>
+                <Button icon={Send} loading={inject.isPending} disabled={!note.trim()} onClick={() => sendOnce(gate, inject, note.trim())}>Send to the trade chat</Button>
               </div>
             )}
 
@@ -287,24 +310,24 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
         </div>
       )}
 
-      <Dialog open={extreme} onOpenChange={(o) => { if (!o) setExtreme(false); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Confirm an extreme split</DialogTitle>
-            <DialogDescription>
-              The buyer gets {buyerPct}% and the vendor {100 - buyerPct}% of the escrow on trade #{trade.id}. Splits outside 5–95% need your confirmation.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setExtreme(false)}>Go back</Button>
-            <Button variant="danger" icon={ShieldAlert} loading={resolve.isPending} onClick={() => resolve.mutate({ override: true })}>Confirm the split</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <MoneyConfirmDialog
+        open={extreme}
+        plan={plan}
+        tone="danger"
+        confirmLabel={ruling === 'SPLIT' ? 'Confirm the split' : 'Confirm the ruling'}
+        pending={resolve.isPending}
+        onClose={() => setExtreme(false)}
+        onConfirm={sendRuling}
+      >
+        {ruling === 'SPLIT' && isExtremeSplit(buyerPct) && (
+          <p style={{ margin: 0, color: 'var(--hold)' }}>This split is outside 5–95%: it is sent as an override the server records.</p>
+        )}
+        <p style={{ margin: 0, color: 'var(--text-2)' }}>{`Reason the parties are told: ${reason.trim()}`}</p>
+      </MoneyConfirmDialog>
 
       <ForceDialog open={!!force} kind={force} trade={trade} busy={release.isPending || cancel.isPending}
         onCancel={() => setForce(null)}
-        onConfirm={(why) => (force === 'release' ? release.mutate(why) : cancel.mutate(why))} />
+        onConfirm={(why) => (force === 'release' ? sendOnce(gate, release, why) : sendOnce(gate, cancel, why))} />
     </Card>
   );
 }
@@ -316,6 +339,7 @@ export default function WarRoom() {
   const live = useLiveTrades();
   const mayResolve = adminMay(user, 'disputes.resolve');
   const mayInject = adminMay(user, 'messages.inject');
+  const resolveOff = whyNot(user, 'disputes.resolve');
 
   const items = disputes.value?.items || [];
   const total = disputes.value ? (disputes.value.total ?? items.length) : null;
@@ -361,11 +385,11 @@ export default function WarRoom() {
           </div>
         </div>
         {disputes.loading ? <div className="grid gap-3">{[0, 1].map((i) => <div key={i} className="i-skel" style={{ height: 76 }} />)}</div>
-          : disputes.failed ? <Card><ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} testId="war-disputes-failed" /></Card>
+          : disputes.failed || !disputes.value ? <Card><ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} testId="war-disputes-failed" /></Card>
             : items.length === 0 ? <Card><Empty icon={CheckCircle2} title="No trade is in dispute" body="When a buyer or vendor disputes a trade, it lands here for a ruling." /></Card>
               : (
                 <div className="grid gap-3">
-                  {items.map((t) => <DisputeCard key={t.id} trade={t} all={items} now={now} mayResolve={mayResolve} mayInject={mayInject} />)}
+                  {items.map((t) => <DisputeCard key={t.id} trade={t} all={items} now={now} mayResolve={mayResolve} mayInject={mayInject} resolveOff={resolveOff} />)}
                   {total !== null && total > items.length && (
                     <Notice tone="cool">Showing the newest {items.length} of {count(total)} disputes. Older ones appear as these are ruled.</Notice>
                   )}
@@ -382,7 +406,7 @@ export default function WarRoom() {
         </div>
         <Card>
           {live.loading ? <CardBody><div className="i-skel" style={{ height: 160 }} /></CardBody>
-            : live.failed ? <ReadFailed error={live.error} what="the live trades" onRetry={() => live.refetch()} testId="war-live-failed" />
+            : live.failed || !live.value ? <ReadFailed error={live.error} what="the live trades" onRetry={() => live.refetch()} testId="war-live-failed" />
               : liveItems.length === 0 ? <Empty icon={Activity} title="No trade is in progress" body="Trades appear here from the moment they are opened until they complete or are cancelled." />
                 : (
                   <div className="overflow-x-auto">

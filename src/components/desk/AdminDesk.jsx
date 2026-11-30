@@ -7,6 +7,7 @@ import { NavLink } from 'react-router-dom';
 import { Palette, Settings, Users } from 'lucide-react';
 
 import { resolveNav } from '@/lib/nav';
+import { pageRefusal } from '@/lib/rights';
 import { Desk } from './Desk';
 import { Jump } from './Jump';
 
@@ -39,12 +40,16 @@ function AdminCard({ user }) {
  */
 export function AdminDesk({ counts, user, onLogout, renderPage }) {
   const nav = useMemo(() => resolveNav({ counts }), [counts]);
+  // A page the admin's role cannot read stays in the menu, switched off, with
+  // the reason (from the rights the server sent; lib/rights).
+  const refusal = useCallback((/** @type {string} */ to) => pageRefusal(user, to), [user]);
   // A count this admin is refused is left off its spine by the count itself.
   const may = useCallback(() => true, []);
   return (
     <>
       <Desk
         nav={nav}
+        refusal={refusal}
         may={may}
         brandName="Azaman Admin"
         brandShort="AZ"
@@ -57,7 +62,7 @@ export function AdminDesk({ counts, user, onLogout, renderPage }) {
         scope={`admin:${user?.id ?? 'me'}`}
         renderPage={renderPage}
       />
-      <Jump nav={nav} appearanceTo="/appearance" />
+      <Jump nav={nav} refusal={refusal} appearanceTo="/appearance" />
     </>
   );
 }

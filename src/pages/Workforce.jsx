@@ -17,7 +17,7 @@ import {
   Button, Input, Field, Textarea, Tag, Card, Skel, TableSkeleton,
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/forge';
-import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
+import { PageHead, StatCard, Empty, Failed, refusedBy } from '@/components/kit';
 import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
 
 const ADMIN_TYPES = ['SUPER_ADMIN', 'FINANCE_ADMIN', 'SUPPORT_ADMIN', 'COMPLIANCE_ADMIN', 'READ_ONLY_ADMIN'];
@@ -55,6 +55,7 @@ export default function Workforce() {
   const [reason, setReason] = useState('');
 
   const rows = staff.data || [];
+  const staffRefused = refusedBy(staff.error, 'staff.view');
   const myProfile = rows.find((s) => s.userId === Number(me));
   const iAmGlobal = Boolean(myProfile && myProfile.status === 'ACTIVE' && myProfile.isGlobalSuperAdmin);
   /** The server refuses changes to your own profile and, unless you are a global super admin, to a global one. */
@@ -114,15 +115,17 @@ export default function Workforce() {
       />
 
       <div className="i-stat-row">
-        <StatCard label="Staff profiles" icon={Users} value={counts.total.toLocaleString()} loading={staff.isLoading} failed={staff.isError} />
-        <StatCard label="Active" icon={UserCheck} value={counts.active.toLocaleString()} hint="Not suspended or deactivated" loading={staff.isLoading} failed={staff.isError} />
-        <StatCard label="Online now" icon={Wifi} value={counts.online.toLocaleString()} hint="Active staff showing online" loading={staff.isLoading} failed={staff.isError} />
+        <StatCard label="Staff profiles" icon={Users} value={counts.total.toLocaleString()} loading={staff.isLoading} failed={staff.isError} refused={staffRefused} />
+        <StatCard label="Active" icon={UserCheck} value={counts.active.toLocaleString()} hint="Not suspended or deactivated" loading={staff.isLoading} failed={staff.isError} refused={staffRefused} />
+        <StatCard label="Online now" icon={Wifi} value={counts.online.toLocaleString()} hint="Active staff showing online" loading={staff.isLoading} failed={staff.isError} refused={staffRefused} />
       </div>
 
       <section className="i-section">
         <SectionHead title="Staff directory" lede="Open a person to see their permissions and duties. Your own profile and, unless you are a global super admin, a global super admin's cannot be changed here." />
         {staff.isLoading ? <TableSkeleton rows={5} cols={6} /> : staff.isError ? (
-          <Failed title="The staff list could not be loaded." body={failMessage(staff.error, '')} onRetry={() => staff.refetch()} />
+          staffRefused
+            ? <Failed title="The staff list was refused for this admin." body={staffRefused} />
+            : <Failed title="The staff list could not be loaded." body={failMessage(staff.error, '')} onRetry={() => staff.refetch()} />
         ) : rows.length === 0 ? (
           <Empty icon={Users} title="No staff profiles yet" body="Give an existing user a profile to bring them into the control plane."
             action={<Button icon={Plus} onClick={() => setAdding(true)}>Add a staff profile</Button>} />

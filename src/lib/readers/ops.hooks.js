@@ -10,7 +10,7 @@
 // refresh these pages too. Keys under ['ops', ...] are this area's own.
 // =============================================================================
 import { useMemo } from 'react';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { opsReads } from '@/lib/api';
 import * as R from './ops';
 
@@ -36,8 +36,26 @@ async function read(fetcher, reader, what) {
 }
 
 /**
+ * Keep the rows already shown while the next page of the SAME list loads
+ * (the page number is read from the rows, so it stays true). A list asked
+ * with other terms (another status, another log, other filters) shows that
+ * it is loading instead: its old rows never stand under the new heading.
+ * @param {readonly unknown[]} key      the query key now asked for
+ * @param {number} pageAt               where the page number sits in the key
+ * @returns {(prev: any, prevQuery: any) => any}
+ */
+export function keepWhilePaging(key, pageAt) {
+  const terms = (/** @type {readonly unknown[]} */ k) => JSON.stringify(k.filter((_, i) => i !== pageAt));
+  return (prev, prevQuery) => {
+    const before = prevQuery && Array.isArray(prevQuery.queryKey) ? prevQuery.queryKey : null;
+    return before && terms(before) === terms(key) ? prev : undefined;
+  };
+}
+
+/**
  * A query as the page uses it: the read value, and whether it is loading or
  * failed. For a shared hook whose data is not yet read, pass the reader.
+ * `loading` is true for as long as there is no answer, offline included.
  * @param {import('@tanstack/react-query').UseQueryResult<any, any>} query
  * @param {(data: any) => any} [reader]
  */
@@ -47,7 +65,9 @@ export function useRead(query, reader) {
   const shapeFailed = raw !== undefined && value === null;
   return {
     value: shapeFailed ? undefined : value,
-    loading: query.isLoading,
+    // Pending, not "loading": a query waiting for the network (offline,
+    // paused) has no answer yet either, and must not read as an empty list.
+    loading: query.isPending && !query.isError,
     fetching: query.isFetching,
     failed: query.isError || shapeFailed,
     error: query.error || (shapeFailed ? new ShapeError('') : null),
@@ -79,11 +99,12 @@ export function useLiveTrades() {
 
 /** GET /api/admin/escrow-disputes?status=&page=&limit= */
 export function useEscrowDisputeList(status, page = 1, limit = 50) {
+  const queryKey = ['escrow-disputes', 'list', status || 'all', page, limit];
   return useRead(useQuery({
-    queryKey: ['escrow-disputes', 'list', status || 'all', page, limit],
+    queryKey,
     queryFn: () => read(() => opsReads.escrowDisputes({ status, page, limit }), R.readEscrowDisputes, 'the escrow dispute queue'),
     refetchInterval: 30_000,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWhilePaging(queryKey, 3),
   }));
 }
 
@@ -216,11 +237,12 @@ export function useResidencyFeed() {
  * @param {{ action?: string, targetType?: string, actor?: string }} filters
  */
 export function useAuditPage(kind, page, filters) {
+  const queryKey = ['admin', 'audit-log', 'ops', kind, page, filters];
   return useRead(useQuery({
-    queryKey: ['admin', 'audit-log', 'ops', kind, page, filters],
+    queryKey,
     queryFn: () => (kind === 'general'
       ? read(() => opsReads.generalAuditLog({ page, limit: 50, action: filters.action, targetType: filters.targetType, actorId: filters.actor }), R.readGeneralAudit, 'the audit log')
       : read(() => opsReads.settingsAuditLog({ page, limit: 50, action: filters.action, targetType: filters.targetType, adminId: filters.actor }), R.readSettingsAudit, 'the settings log')),
-    placeholderData: keepPreviousData,
+    placeholderData: keepWhilePaging(queryKey, 4),
   }));
 }

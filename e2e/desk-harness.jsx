@@ -91,8 +91,12 @@ if (q.get('theme')) {
 }
 
 const auth = {
-  user: { id: 1, role: 'ADMIN', username: 'ops', fullName: 'Ama Owusu', email: 'ama@azaman.example', permissions },
-  isAuthenticated: true, isLoadingAuth: false, authError: null,
+  // The rights as the server sends them: a legacy full ADMIN holds '*'.
+  user: {
+    id: 1, role: 'ADMIN', username: 'ops', fullName: 'Ama Owusu', email: 'ama@azaman.example',
+    rights: 'known', permissions: permissions.length ? permissions : ['*'],
+  },
+  isAuthenticated: true, isLoadingAuth: false, authError: null, rightsState: 'known', rightsError: null, retryRights: () => {},
   login: async () => {}, logout: () => window.alert('Signed out (harness).'),
 };
 

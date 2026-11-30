@@ -14,6 +14,8 @@
 // (src/config/baseServices.js), except where a controller stringifies it.
 // =============================================================================
 
+import { mayOffer } from '../rights';
+
 // ── Small values ─────────────────────────────────────────────────────────────
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -26,6 +28,8 @@ export function toNumber(v) {
 }
 
 const str = (v) => (typeof v === 'string' && v.trim() !== '' ? v : null);
+/** A number above 0, or null (the server's 0 for a rate means "not set"). */
+const positive = (v) => { const n = toNumber(v); return n !== null && n > 0 ? n : null; };
 const when = (v) => (typeof v === 'string' && !Number.isNaN(new Date(v).getTime()) ? v : null);
 
 const TWO_DP = new Set(['GHS', 'USD', 'USDC', 'USDT']);
@@ -101,22 +105,16 @@ export function hoursSince(iso, now = Date.now()) {
 
 /**
  * Whether the signed-in admin may do something the server guards with
- * requireEffectivePermission(permission).
- *
- * The admin session (controllers/adminSessionController.js) sends no
- * permission list, and a specialised admin carries role ADMIN like a legacy
- * full admin, so the portal usually cannot know: then the action is shown and
- * the server's refusal, if it comes, is shown as it is. When a permission
- * list IS known (a non-empty `permissions` array), it decides: '*' is
- * SUPER_ADMIN, anything else must be listed. An empty or absent list is the
- * legacy full ADMIN, as on the server (adminRbacController.checkAdminPermission).
+ * requireEffectivePermission(permission): lib/rights decides. A known list
+ * decides ('*' is SUPER_ADMIN or a legacy full ADMIN, as the server sends
+ * them); while the rights are not known, an action that moves money or
+ * cannot be undone (a ruling, a forced release) is not offered, and any
+ * other is, with the server's refusal shown if it comes.
  * @param {any} user
  * @param {string} permission
  */
 export function adminMay(user, permission) {
-  const perms = user?.permissions;
-  if (!Array.isArray(perms) || perms.length === 0) return true;
-  return perms.includes('*') || perms.includes(permission);
+  return mayOffer(user, permission);
 }
 
 /**
@@ -193,10 +191,13 @@ export function readHealth(body) {
       totalSystemValueUnit: str(p.totalSystemValueUnit) || 'USDC',
       fiatPoolExcluded: p.fiatPoolExcludedFromUsdcTotal === true,
     },
+    // The rate the app quotes a customer selling USDC: liveRetailRate (GH₵
+    // per USDC), as the Pool Monitor reads it. liveUsdToGhs is the old admin
+    // fallback, never used for a quote. The server sends 0 for "not set".
     rate: {
-      usdToGhs: toNumber(o.liveUsdToGhs),
+      retailGhsPerUsdc: positive(o.liveRetailRate),
       source: str(o.rateSource),
-      lastSync: when(o.lastRateSync),
+      lastSync: when(o.lastExternalSync) || when(o.lastRateSync),
     },
   };
 }
@@ -237,7 +238,11 @@ export function readProfit(body) {
 // grandTotalUsdc, paymentMethod, invoice: {id,status}|null,
 // businessProfile: {id, businessName} }], currencies: { crypto: 'USDC' } } }.
 // The sums and rows carry only the USDC columns: a tab kept in cedis
-// (DineInTab.currency 'GHS', *Ghs columns) is not in them.
+// (DineInTab.currency 'GHS', *Ghs columns) is not in them. A row's total is
+// read in its own currency when the row says which (currency, grandTotalGhs);
+// the route at main sends neither, so a row whose USDC total is 0 may be a
+// cedi tab (whose USDC columns are always 0): its total is not known, never
+// "$0.00".
 
 export function readDineIn(body) {
   const o = isObj(body?.overview) ? body.overview : body;
@@ -254,10 +259,43 @@ export function readDineIn(body) {
       status: str(t.status),
       business: str(t.businessProfile?.businessName),
       invoiceStatus: isObj(t.invoice) ? str(t.invoice.status) : null,
-      totalUsdc: toNumber(t.grandTotalUsdc),
+      total: dineInTotal(t),
       openedAt: when(t.openedAt),
     })),
   };
+}
+
+/**
+ * One tab's total in its own currency, or why it is not known.
+ * @returns {{ amount: number | null, currency: 'USDC' | 'GHS' | null, note: string | null }}
+ */
+export function dineInTotal(t) {
+  if (!isObj(t)) return { amount: null, currency: null, note: 'Not sent' };
+  const currency = typeof t.currency === 'string' ? t.currency.toUpperCase() : t.currency;
+  if (currency === 'GHS') {
+    const ghs = toNumber(t.grandTotalGhs);
+    return ghs === null ? { amount: null, currency: 'GHS', note: 'Cedi tab: total not sent' } : { amount: ghs, currency: 'GHS', note: null };
+  }
+  const usdc = toNumber(t.grandTotalUsdc);
+  if (usdc === null) return { amount: null, currency: null, note: 'Not sent' };
+  // Said to be a USDC tab (currency sent, and null), or a USDC total above 0.
+  if (('currency' in t && currency == null) || usdc > 0) return { amount: usdc, currency: 'USDC', note: null };
+  return { amount: null, currency: null, note: 'Not known: may be a cedi tab' };
+}
+
+/**
+ * The revenue figures, only when they are the chosen period's: while another
+ * period's answer is all there is, they are loading (never shown under the
+ * new label); an answer for a period not asked for is a failure.
+ * @param {{ value?: any, failed?: boolean, fetching?: boolean }} read   from useRead(useProfitBreakdown(period), readProfit)
+ * @param {string} period
+ * @returns {{ value: any, loading: boolean, failed: boolean }}
+ */
+export function profitForPeriod(read, period) {
+  if (read.failed) return { value: null, loading: false, failed: true };
+  if (read.value === undefined || read.value === null) return { value: null, loading: true, failed: false };
+  if (read.value.period !== period) return { value: null, loading: Boolean(read.fetching), failed: !read.fetching };
+  return { value: read.value, loading: false, failed: false };
 }
 
 // ── Counts for the queues ────────────────────────────────────────────────────

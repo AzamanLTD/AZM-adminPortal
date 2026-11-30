@@ -424,7 +424,6 @@ export const businesses = {
   finance: (bizId) => request(`/api/admin/businesses/${bizId}/finance`),
   suspend: (bizId, reason) => request(`/api/admin/businesses/${bizId}/suspend`, { method: 'POST', body: JSON.stringify({ reason }) }),
   unsuspend: (bizId) => request(`/api/admin/businesses/${bizId}/unsuspend`, { method: 'POST' }),
-  resetKyb: (bizId) => request(`/api/admin/businesses/${bizId}/kyb-reset`, { method: 'POST' }),
   // The admin list, filtered (q matches the name or the BIZ id); its `total`
   // is the count of every match, so limit=1 answers "how many".
   find: (params = {}) => request(`/api/admin/businesses?${new URLSearchParams(params)}`),

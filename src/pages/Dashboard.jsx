@@ -21,14 +21,14 @@ import {
   Swords, Users, Banknote, Coins, TrendingUp, Lock, Wallet, ShieldCheck, FileCheck, RefreshCw,
   ArrowRight, Utensils, Server, Activity, CheckCircle2, ScanSearch,
 } from 'lucide-react';
-import { PageHead, StatCard, Empty } from '@/components/kit';
+import { PageHead, StatCard, Empty, refusedBy } from '@/components/kit';
 import { Button, Card, CardBody, Segmented, Tag, AXIS, GRID } from '@/components/forge';
 import { useStats, useSystemHealth, useProfitBreakdown, useDineInOverview } from '@/lib/useAdminData';
 import {
   useRead, useDisputeQueue, useEscrowStatusCounts, usePendingWithdrawalCount, useNeedsReviewCount,
   usePendingKycCount, useKybWaiting,
 } from '@/lib/readers/ops.hooks';
-import { readStats, readHealth, readProfit, readDineIn, money, count, failureOf } from '@/lib/readers/ops';
+import { readStats, readHealth, readProfit, readDineIn, money, count, failureOf, profitForPeriod } from '@/lib/readers/ops';
 import { ReadFailed, Ago, Fact, Who } from '@/components/ops/OpsBits';
 
 const PERIODS = [
@@ -60,12 +60,12 @@ function RevenueTip({ active, payload, label }) {
 function QueueRow({ icon: Icon, label, to, read, figure, testId }) {
   const navigate = useNavigate();
   const f = read.value === undefined ? null : figure(read.value);
-  const refused = read.failed && failureOf(read.error, '').refused;
+  const refused = read.failed && failureOf(read.error, '').refused ? refusedBy(read.error) : false;
   // An answer without the figure (a field the server did not send) is not a 0.
   const unread = read.failed || (!read.loading && read.value !== undefined && !f);
   let state = 'loading';
   let shown = null;
-  if (unread) { state = refused ? 'refused' : 'failed'; shown = refused ? 'No access' : 'Not checked'; }
+  if (unread) { state = refused ? 'refused' : 'failed'; shown = refused ? String(refused).replace(/^Refused: /, 'Refused, ') : 'Not checked'; }
   else if (f) { state = f.n > 0 ? 'waiting' : 'clear'; shown = f.n > 0 ? `${count(f.n)}${f.more ? '+' : ''}` : 'None'; }
   const tone = state === 'waiting' ? 'var(--hold)' : state === 'clear' ? 'var(--go)' : 'var(--text-3)';
   return (
@@ -103,8 +103,12 @@ export default function Dashboard() {
   const kyb = useKybWaiting();
 
   const s = stats.value;
-  const p = profit.value;
-  const profitRefused = profit.failed && failureOf(profit.error, '').refused;
+  // Only the chosen period's revenue is shown under its label: while the new
+  // period loads, the tile and the chart say so.
+  const shownProfit = profitForPeriod(profit, range);
+  const p = shownProfit.value;
+  const profitRefused = refusedBy(profit.error, 'fees.manage');
+  const statsRefused = refusedBy(stats.error, 'reports.view');
 
   const queues = [
     { key: 'disputes', icon: Swords, label: 'Trade disputes', to: '/war-room', read: stats, figure: (v) => (v.activeDisputes === null ? null : { n: v.activeDisputes }) },
@@ -135,30 +139,25 @@ export default function Dashboard() {
       />
 
       <div className="i-stat-row" data-testid="dash-figures">
-        <StatCard testId="stat-disputes" label="Trade disputes open" icon={Swords}
+        <StatCard testId="stat-disputes" label="Trade disputes open" icon={Swords} refused={statsRefused}
           loading={stats.loading} failed={stats.failed || (s && s.activeDisputes === null)}
           value={s ? count(s.activeDisputes) : null} tone={s && s.activeDisputes > 0 ? 'stop' : 'neutral'}
           hint="Trades in DISPUTED right now" />
-        <StatCard testId="stat-users" label="Users" icon={Users}
+        <StatCard testId="stat-users" label="Users" icon={Users} refused={statsRefused}
           loading={stats.loading} failed={stats.failed || (s && s.totalUsers === null)}
           value={s ? count(s.totalUsers) : null} hint="Every registered account" />
-        <StatCard testId="stat-fiat-24h" label="Fiat volume, 24 h" icon={Banknote}
+        <StatCard testId="stat-fiat-24h" label="Fiat volume, 24 h" icon={Banknote} refused={statsRefused}
           loading={stats.loading} failed={stats.failed || (s && s.fiatVolume24h === null)}
           value={s ? money(s.fiatVolume24h, s.fiatCurrency) : null}
           hint={s && s.totalFiatVolume !== null ? `Completed trades · all time ${money(s.totalFiatVolume, s.fiatCurrency)}` : 'Completed trades'} />
-        <StatCard testId="stat-crypto-24h" label="Crypto volume, 24 h" icon={Coins}
+        <StatCard testId="stat-crypto-24h" label="Crypto volume, 24 h" icon={Coins} refused={statsRefused}
           loading={stats.loading} failed={stats.failed || (s && s.cryptoVolume24h === null)}
           value={s ? money(s.cryptoVolume24h, s.cryptoCurrency) : null}
           hint="Completed trades, as the server totals them" />
-        {profitRefused ? (
-          <StatCard testId="stat-revenue" label={`Revenue, ${PERIODS.find((x) => x.value === range)?.label}`} icon={TrendingUp}
-            value={<span style={{ fontSize: 15, fontFamily: 'var(--font)' }}>No access</span>} hint="Revenue needs the fees.manage right." />
-        ) : (
-          <StatCard testId="stat-revenue" label={`Revenue, ${PERIODS.find((x) => x.value === range)?.label}`} icon={TrendingUp}
-            loading={profit.loading} failed={profit.failed}
-            value={p ? money(p.totalProfit, 'USDC') : null}
-            hint={p && p.totalTransactions !== null ? `${count(p.totalTransactions)} charges, after reversals` : 'After reversals'} />
-        )}
+        <StatCard testId="stat-revenue" label={`Revenue, ${PERIODS.find((x) => x.value === range)?.label}`} icon={TrendingUp}
+          loading={shownProfit.loading} failed={shownProfit.failed} refused={profitRefused}
+          value={p ? money(p.totalProfit, 'USDC') : null}
+          hint={p && p.totalTransactions !== null ? `${count(p.totalTransactions)} charges, after reversals` : 'After reversals'} />
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5" style={{ marginTop: 26 }}>
@@ -172,8 +171,8 @@ export default function Dashboard() {
           </div>
           <Card>
             <CardBody>
-              {profit.loading ? <div className="i-skel" style={{ height: 230 }} aria-label="Loading revenue" />
-                : profit.failed ? <ReadFailed error={profit.error} what="revenue" onRetry={() => profit.refetch()} testId="dash-revenue-failed" />
+              {shownProfit.loading ? <div className="i-skel" style={{ height: 230 }} aria-label="Loading revenue" />
+                : shownProfit.failed || !p ? <ReadFailed error={profit.error} what="revenue" onRetry={() => profit.refetch()} testId="dash-revenue-failed" />
                   : noRevenue ? <Empty icon={Activity} title="No revenue in this period" body="No fee was kept on any day in this period. A wider period may show some." />
                     : (
                       <>
@@ -226,7 +225,7 @@ export default function Dashboard() {
           </div>
           <Card>
             {disputes.loading ? <CardBody><div className="i-skel" style={{ height: 150 }} /></CardBody>
-              : disputes.failed ? <ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} />
+              : disputes.failed || !disputes.value ? <ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} />
                 : disputes.value.items.length === 0 ? <Empty icon={CheckCircle2} title="No trade is in dispute" body="When a buyer or vendor disputes a trade, it appears here." />
                   : (
                     <div className="overflow-x-auto">
@@ -260,7 +259,7 @@ export default function Dashboard() {
           <Card>
             <CardBody>
               {health.loading ? <div className="i-skel" style={{ height: 180 }} />
-                : health.failed ? <ReadFailed error={health.error} what="the platform status" onRetry={() => health.refetch()} testId="dash-health-failed" />
+                : health.failed || !health.value ? <ReadFailed error={health.error} what="the platform status" onRetry={() => health.refetch()} testId="dash-health-failed" />
                   : (() => {
                     const h = health.value;
                     return (
@@ -268,7 +267,7 @@ export default function Dashboard() {
                         <Fact label="Server answered"><Ago iso={h.answeredAt} />{h.uptime ? ` · up ${h.uptime}` : ''}</Fact>
                         <Fact label="Last trade completed"><Ago iso={h.lastTradeCompleted} /></Fact>
                         <Fact label="Last deposit"><Ago iso={h.lastDeposit} /></Fact>
-                        <Fact label="Rate">{h.rate.usdToGhs !== null ? `1 USD = ${money(h.rate.usdToGhs, 'GHS')}` : '—'}{h.rate.source ? ` · ${h.rate.source}` : ''}</Fact>
+                        <Fact label="Retail rate">{h.rate.retailGhsPerUsdc !== null ? `1 USDC = ${money(h.rate.retailGhsPerUsdc, 'GHS')}` : 'Not set'}{h.rate.source ? ` · ${h.rate.source}` : ''}</Fact>
                         <Fact label="Profit fees pool">{money(h.pools.profitFees, 'USDC')}</Fact>
                         <Fact label="Hot wallet">{money(h.pools.hotWallet, 'USDC')}</Fact>
                         <Fact label="Fiat pool">{h.pools.fiatPoolUnit ? money(h.pools.fiatPool, h.pools.fiatPoolUnit) : '—'}</Fact>
@@ -288,7 +287,7 @@ export default function Dashboard() {
           </div>
         </div>
         {dineIn.loading ? <div className="i-skel" style={{ height: 120 }} />
-          : dineIn.failed ? <Card><ReadFailed error={dineIn.error} what="the dine-in figures" onRetry={() => dineIn.refetch()} /></Card>
+          : dineIn.failed || !dineIn.value ? <Card><ReadFailed error={dineIn.error} what="the dine-in figures" onRetry={() => dineIn.refetch()} /></Card>
             : (() => {
               const d = dineIn.value;
               return (
@@ -305,7 +304,7 @@ export default function Dashboard() {
                       : (
                         <div className="overflow-x-auto">
                           <table className="f-tab">
-                            <thead><tr><th>Business</th><th>Tab</th><th>Status</th><th>Invoice</th><th className="text-right">Total (USDC column)</th></tr></thead>
+                            <thead><tr><th>Business</th><th>Tab</th><th>Status</th><th>Invoice</th><th className="text-right">Total</th></tr></thead>
                             <tbody>
                               {d.recent.slice(0, 8).map((t) => (
                                 <tr key={t.id}>
@@ -313,7 +312,7 @@ export default function Dashboard() {
                                   <td className="f-num">…{t.id.slice(-6)}</td>
                                   <td><Tag tone={t.status === 'OPEN' ? 'ok' : t.status === 'FINALIZED' ? 'warn' : 'neutral'}>{t.status || '—'}</Tag></td>
                                   <td>{t.invoiceStatus ? <Tag tone={t.invoiceStatus === 'PAID' ? 'ok' : 'neutral'}>{t.invoiceStatus}</Tag> : <span style={{ color: 'var(--text-3)' }}>None</span>}</td>
-                                  <td className="f-num text-right">{money(t.totalUsdc, 'USDC')}</td>
+                                  <td className="f-num text-right">{t.total.amount !== null ? money(t.total.amount, t.total.currency) : <span style={{ color: 'var(--text-3)' }}>{t.total.note}</span>}</td>
                                 </tr>
                               ))}
                             </tbody>

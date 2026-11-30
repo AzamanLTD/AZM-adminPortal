@@ -34,11 +34,16 @@ describe('holdsRight', () => {
     expect(holdsRight({ role: 'ADMIN', permissions: ['withdrawals.approve'] }, 'withdrawals.approve')).toBe(true);
     expect(holdsRight({ role: 'ADMIN', permissions: ['*'] }, 'fees.manage')).toBe(true);
   });
-  it('takes an admin with no list as the legacy full admin (the server still decides)', () => {
-    expect(holdsRight({ role: 'ADMIN' }, 'fees.manage')).toBe(true);
-    expect(holdsRight({ role: 'ADMIN', permissions: [] }, 'fees.manage')).toBe(true);
+  it('fails closed for a money right while the list is not known', () => {
+    expect(holdsRight({ role: 'ADMIN' }, 'fees.manage')).toBe(false);
+    expect(holdsRight({ role: 'ADMIN', permissions: [] }, 'withdrawals.approve')).toBe(false);
+    expect(holdsRight({ role: 'ADMIN', rights: 'unknown' }, 'withdrawals.approve')).toBe(false);
     expect(holdsRight({ role: 'USER' }, 'fees.manage')).toBe(false);
     expect(holdsRight(null, 'fees.manage')).toBe(false);
+    // A right that moves no money is still offered, and the server decides.
+    expect(holdsRight({ role: 'ADMIN' }, 'withdrawals.review')).toBe(true);
+    // The legacy full admin, as the server sends it.
+    expect(holdsRight({ role: 'ADMIN', rights: 'known', permissions: ['*'] }, 'fees.manage')).toBe(true);
   });
   it('tells a refusal from an unconfirmed outcome', () => {
     const err = Object.assign(new Error('Admin permission required: fees.manage'), { statusCode: 403 });

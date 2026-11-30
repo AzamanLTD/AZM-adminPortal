@@ -12,6 +12,8 @@ import {
     describeBound,
     displayValue,
     editableState,
+    effectiveTimeProblem,
+    newConfirmation,
     validateSettingValue,
 } from '@/lib/moneySettingsContract';
 import {
@@ -19,6 +21,8 @@ import {
     resolveMoneySettingsGateway,
 } from '@/lib/moneySettingsGateway';
 import { readMoneySettingSave } from '@/lib/readers/finance';
+import { useGate } from '@/lib/inFlight';
+import { whyNot } from '@/lib/rights';
 
 /**
  * Money Settings: quote lifetimes, FX spreads and the step-up threshold, as
@@ -33,12 +37,6 @@ import { readMoneySettingSave } from '@/lib/readers/finance';
  * A mock gateway is used only when a development preview asks for it
  * (?preview=money-settings-mock) and never in a production build.
  */
-
-/** Value for a `datetime-local` control (browser local wall clock, no zone). */
-function nowLocalInput() {
-    const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
-    return d.toISOString().slice(0, 16);
-}
 
 /**
  * Convert a `datetime-local` value into an ISO-8601 instant carrying an
@@ -94,6 +92,8 @@ export default function MoneySettings() {
     const [historyError, setHistoryError] = useState(null);
     // A write the server refused for want of the right: no more write controls.
     const [writeRefused, setWriteRefused] = useState(/** @type {string | null} */ (null));
+    // One save at a time: a second press while the first is out does nothing.
+    const saveGate = useGate();
 
     // The backend requires money.settings.view for the read. Fail closed here
     // too: without a user, or without the permission, no GET is issued at all —
@@ -136,7 +136,11 @@ export default function MoneySettings() {
         setSaveError(null);
         setSaved(null);
         setFactor('');
-        setConfirmation(buildConfirmation(setting.key, setting.rawValue ?? '', nowLocalInput()));
+        // "Takes effect" starts empty: empty means now, as the server decides
+        // it when the change arrives. A time filled in when the form opened
+        // would backdate the change, and could slip it in before a
+        // colleague's save made in between.
+        setConfirmation(newConfirmation(setting.key, setting.rawValue ?? ''));
     };
 
     const onValueChange = (raw) => {
@@ -151,12 +155,19 @@ export default function MoneySettings() {
         setConfirmation((prev) => (prev ? { ...prev, note } : prev));
     };
 
-    const confirm = async () => {
+    const confirm = () => saveGate.run(save);
+    const save = async () => {
         if (!confirmation || !canWrite) return;
         const validated = validateSettingValue(confirmation.key, confirmation.rawValue);
         if (!validated.ok) return;
         if (!confirmation.note || !confirmation.note.trim()) {
             setSaveError('A reason is required before saving a money setting.');
+            return;
+        }
+        const when = localInputToIso(confirmation.effectiveFrom);
+        const timeProblem = effectiveTimeProblem(when);
+        if (timeProblem) {
+            setSaveError(timeProblem);
             return;
         }
         const live = gateway.mode === MONEY_SETTINGS_MODE.LIVE;
@@ -170,7 +181,7 @@ export default function MoneySettings() {
         try {
             const res = await gateway.update(confirmation.key, {
                 value: validated.value,
-                effectiveFrom: localInputToIso(confirmation.effectiveFrom),
+                effectiveFrom: when,
                 note: confirmation.note.trim(),
                 factor: live ? (factorMode === 'totp' ? { totpToken: factor } : { password: factor }) : undefined,
             });
@@ -192,8 +203,6 @@ export default function MoneySettings() {
             setConfirmation(null);
             await load();
         } catch (err) {
-            // A code is good once: whatever happened, the next try needs a new one.
-            setFactor('');
             if (err?.code === '2FA_REQUIRED') setFactorMode('totp');
             if (err?.code === 'PASSWORD_REQUIRED') setFactorMode('password');
             // A permission refusal comes before anything is stored: say so plainly.
@@ -232,6 +241,9 @@ export default function MoneySettings() {
                         : 'The change was not saved.'),
             );
         } finally {
+            // A code or password is good for one try: whatever the outcome,
+            // it is cleared, as the Fee Lab does.
+            setFactor('');
             setSaving(false);
         }
     };
@@ -287,7 +299,7 @@ export default function MoneySettings() {
                 <div className="i-stat-row">
                     <StatCard label="Settings" value={showing ? settings.length.toLocaleString() : null} icon={ListChecks} loading={loading && !snapshot} failed={!loading && model.unavailable} />
                     <StatCard label="Set by an admin" value={showing ? adminSet.toLocaleString() : null} hint="The rest use their documented default" icon={UserCog} loading={loading && !snapshot} failed={!loading && model.unavailable} />
-                    <StatCard label="Your access" value={canWrite ? 'Can change' : 'Read only'} hint={canWrite ? 'money.settings.write' : writeRefused || 'money.settings.write not granted'} icon={KeyRound} />
+                    <StatCard label="Your access" value={canWrite ? 'Can change' : 'Read only'} hint={canWrite ? 'money.settings.write' : writeRefused || whyNot(user, 'money.settings.write') || 'money.settings.write not granted'} icon={KeyRound} />
                 </div>
             )}
 
@@ -329,7 +341,7 @@ export default function MoneySettings() {
                                 <Field label="New value" hint={editing.boundHint} error={confirmation.error || undefined}>
                                     {({ id }) => <Input id={id} value={confirmation.rawValue} onChange={(e) => onValueChange(e.target.value)} />}
                                 </Field>
-                                <Field label="Takes effect" hint="Empty or now: at once. A later time schedules it.">
+                                <Field label="Takes effect" hint="Empty: at once, when the server receives it. A later time schedules it.">
                                     {({ id }) => <Input id={id} type="datetime-local" value={confirmation.effectiveFrom} onChange={(e) => onEffectiveChange(e.target.value)} />}
                                 </Field>
                             </div>

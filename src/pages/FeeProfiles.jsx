@@ -284,7 +284,7 @@ export default function FeeProfiles() {
         body={deactivate ? `"${deactivate.name}" stops applying to new trades. It is kept, and can be activated again.` : ''}
         confirmLabel="Deactivate"
         loading={deactivateMut.isPending}
-        onConfirm={() => deactivate && deactivateMut.mutate(deactivate.id)}
+        onConfirm={() => deactivate && deactivateMut.mutateAsync(deactivate.id).catch(() => undefined)}
         onClose={() => setDeactivate(null)}
       />
     </div>
