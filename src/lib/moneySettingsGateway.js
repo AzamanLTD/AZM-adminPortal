@@ -83,12 +83,17 @@ export function createLiveMoneySettingsGateway(client) {
             }
             return parsed.data;
         },
-        async update(key, { value, effectiveFrom, note }) {
+        async update(key, { value, effectiveFrom, note, factor }) {
             if (!note || !String(note).trim()) {
                 throw new MoneySettingsRejected('A reason is required for every money-settings change.');
             }
             const body = { value, note: String(note).trim() };
             if (effectiveFrom) body.effectiveFrom = effectiveFrom;
+            // The second factor the server asks for a money-setting write
+            // (middleware/require2FA): the authenticator code, or the password
+            // of an account without one. Sent only when given.
+            if (factor && factor.totpToken) body.totpToken = String(factor.totpToken).trim();
+            else if (factor && factor.password) body.password = factor.password;
             try {
                 return await client.update(canonicalKey(key), body);
             } catch (err) {
@@ -103,6 +108,22 @@ export function createLiveMoneySettingsGateway(client) {
                     rejected.code = code || 'MONEY_SETTINGS_REJECTED';
                     rejected.statusCode = statusCode;
                     throw rejected;
+                }
+                // The second factor was refused or missing, or the session
+                // lapsed: the server stopped before the write, so nothing was
+                // stored. The code is kept so the page can ask again.
+                const FACTOR = {
+                    '2FA_REQUIRED': 'This change needs your authenticator code. Nothing was saved.',
+                    PASSWORD_REQUIRED: 'This change needs your password (your account has no authenticator). Nothing was saved.',
+                    FACTOR_REJECTED: 'The code or password was not accepted. Nothing was saved.',
+                    SESSION_RENEWED: 'Your session had lapsed and has been renewed. Nothing was saved: confirm the change again.',
+                    SESSION_EXPIRED: 'Your session has expired. Sign in again; nothing was saved.',
+                };
+                if (code && FACTOR[code]) {
+                    const factorRefused = new MoneySettingsRejected(FACTOR[code]);
+                    factorRefused.code = code;
+                    factorRefused.statusCode = statusCode;
+                    throw factorRefused;
                 }
                 // A permission refusal is decided before anything is stored:
                 // it is a refusal, not an unknown outcome.

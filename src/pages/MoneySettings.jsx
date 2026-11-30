@@ -85,6 +85,10 @@ export default function MoneySettings() {
     const [saveError, setSaveError] = useState(null);
     const [saved, setSaved] = useState(/** @type {null | { label: string, text: string }} */ (null));
     const [saving, setSaving] = useState(false);
+    // The second factor the server asks for each write: the authenticator
+    // code, or the password of an account without one (middleware/require2FA).
+    const [factorMode, setFactorMode] = useState(/** @type {'totp' | 'password'} */ ('totp'));
+    const [factor, setFactor] = useState('');
     const [historyFor, setHistoryFor] = useState(null);
     const [historyRows, setHistoryRows] = useState(null);
     const [historyError, setHistoryError] = useState(null);
@@ -131,6 +135,7 @@ export default function MoneySettings() {
         setEditing(setting);
         setSaveError(null);
         setSaved(null);
+        setFactor('');
         setConfirmation(buildConfirmation(setting.key, setting.rawValue ?? '', nowLocalInput()));
     };
 
@@ -154,6 +159,11 @@ export default function MoneySettings() {
             setSaveError('A reason is required before saving a money setting.');
             return;
         }
+        const live = gateway.mode === MONEY_SETTINGS_MODE.LIVE;
+        if (live && !factor.trim()) {
+            setSaveError(factorMode === 'totp' ? 'Enter your authenticator code to confirm this change.' : 'Enter your password to confirm this change.');
+            return;
+        }
         setSaving(true);
         setSaveError(null);
         try {
@@ -161,6 +171,7 @@ export default function MoneySettings() {
                 value: validated.value,
                 effectiveFrom: localInputToIso(confirmation.effectiveFrom),
                 note: confirmation.note.trim(),
+                factor: live ? (factorMode === 'totp' ? { totpToken: factor } : { password: factor }) : undefined,
             });
             const stored = readMoneySettingSave(res);
             if (gateway.mode === MONEY_SETTINGS_MODE.LIVE && !stored) {
@@ -180,6 +191,10 @@ export default function MoneySettings() {
             setConfirmation(null);
             await load();
         } catch (err) {
+            // A code is good once: whatever happened, the next try needs a new one.
+            setFactor('');
+            if (err?.code === '2FA_REQUIRED') setFactorMode('totp');
+            if (err?.code === 'PASSWORD_REQUIRED') setFactorMode('password');
             // A permission refusal comes before anything is stored: say so plainly.
             if (err?.statusCode === 403) {
                 setWriteRefused('Changing money settings needs the money.settings.write permission.');
@@ -282,6 +297,18 @@ export default function MoneySettings() {
                             <Field label="Reason (required, kept in the audit trail)">
                                 {({ id }) => <Input id={id} value={confirmation.note} onChange={(e) => onNoteChange(e.target.value)} placeholder="Why this change is being made" />}
                             </Field>
+                            {gateway.mode === MONEY_SETTINGS_MODE.LIVE && (
+                                <div className="flex items-end gap-3 flex-wrap">
+                                    <Field label={factorMode === 'totp' ? 'Authenticator code' : 'Your password'} hint="Every money-setting change is confirmed by you, and audited.">
+                                        {({ id }) => <Input id={id} className="w-48" type={factorMode === 'totp' ? 'text' : 'password'} autoComplete="off"
+                                            inputMode={factorMode === 'totp' ? 'numeric' : undefined} value={factor} onChange={(e) => setFactor(e.target.value)} />}
+                                    </Field>
+                                    <button type="button" className="pb-2 text-xs underline" style={{ color: 'var(--text-2)' }}
+                                        onClick={() => { setFactor(''); setFactorMode((m) => (m === 'totp' ? 'password' : 'totp')); }}>
+                                        {factorMode === 'totp' ? 'Use my password instead' : 'Use an authenticator code'}
+                                    </button>
+                                </div>
+                            )}
                             <div className="rounded-lg p-3 text-sm space-y-0.5" style={{ background: 'var(--surface-sunk)' }}>
                                 <div><span style={{ color: 'var(--text-3)' }}>New value: </span>{confirmation.displayValue}</div>
                                 <div><span style={{ color: 'var(--text-3)' }}>Takes effect: </span>{confirmation.effectiveFrom ? at(localInputToIso(confirmation.effectiveFrom)) : 'immediately'}</div>
@@ -289,8 +316,8 @@ export default function MoneySettings() {
                             </div>
                             {saveError && <Failed inline title={saveError} />}
                             <div className="flex gap-2">
-                                <Button variant="primary" onClick={confirm} loading={saving} disabled={!canWrite || !confirmation.valid}>Save change</Button>
-                                <Button variant="ghost" disabled={saving} onClick={() => { setEditing(null); setConfirmation(null); setSaveError(null); }}>Cancel</Button>
+                                <Button variant="primary" onClick={confirm} loading={saving} disabled={!canWrite || !confirmation.valid || (gateway.mode === MONEY_SETTINGS_MODE.LIVE && !factor.trim())}>Save change</Button>
+                                <Button variant="ghost" disabled={saving} onClick={() => { setEditing(null); setConfirmation(null); setSaveError(null); setFactor(''); }}>Cancel</Button>
                             </div>
                         </CardBody>
                     </Card>

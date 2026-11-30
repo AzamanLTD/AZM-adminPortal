@@ -199,6 +199,20 @@ describe('API contract', () => {
         });
     });
 
+    it('sends the second factor with the change, and a refused factor is a refusal, not an unknown outcome', async () => {
+        const seen = [];
+        const ok = { get: async () => good, update: async (k, b) => { seen.push(b); return b; }, history: async () => [] };
+        await createLiveMoneySettingsGateway(ok).update('quoteTtl.payment_topup', { value: 45, note: 'tighter', factor: { totpToken: ' 123456 ' } });
+        expect(seen[0]).toEqual({ value: 45, note: 'tighter', totpToken: '123456' });
+        await createLiveMoneySettingsGateway(ok).update('quoteTtl.payment_topup', { value: 45, note: 'tighter', factor: { password: 'pw' } });
+        expect(seen[1]).toEqual({ value: 45, note: 'tighter', password: 'pw' });
+        for (const code of ['2FA_REQUIRED', 'PASSWORD_REQUIRED', 'FACTOR_REJECTED', 'SESSION_RENEWED']) {
+            const refusing = { get: async () => good, update: async () => { throw Object.assign(new Error('x'), { statusCode: 401, code }); }, history: async () => [] };
+            await expect(createLiveMoneySettingsGateway(refusing).update('quoteTtl.payment_topup', { value: 45, note: 'n', factor: { totpToken: '1' } }))
+                .rejects.toMatchObject({ code, message: expect.stringContaining('Nothing was saved') });
+        }
+    });
+
     it('omits effectiveFrom when none was chosen', async () => {
         const seen = [];
         const client = { get: async () => good, update: async (k, b) => { seen.push(b); return b; }, history: async () => [] };

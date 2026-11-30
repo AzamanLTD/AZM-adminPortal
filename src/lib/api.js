@@ -227,9 +227,12 @@ export const settings = {
 // ── Money Settings (directive 1-E) ───────────────────────────────────────────
 export const moneySettings = {
   get: () => request('/api/admin/money-settings'),
+  // body: { value, note, effectiveFrom?, totpToken? | password? }. A write
+  // carrying a second factor is never resent (see request()).
   update: (key, body) => request(`/api/admin/money-settings/${encodeURIComponent(key)}`, {
     method: 'PUT',
     body: JSON.stringify(body),
+    factorBearing: Boolean(body && (body.totpToken || body.password)),
   }),
   history: (key) => request(`/api/admin/money-settings/${encodeURIComponent(key)}/history`),
 };
