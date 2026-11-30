@@ -1,345 +1,445 @@
-import { useState, useDeferredValue, useEffect } from 'react';
-import UserDetailDrawer from '@/components/UserDetailDrawer';
+/**
+ * Users & KYC: the people on Azaman, and the checks waiting on them.
+ *
+ *   GET  /api/admin/users?page=&search=                 users.view
+ *   GET  /api/admin/kyc/pending                         users.view
+ *   POST /api/admin/kyc/approve   { userId }            users.kyc_approve  (also makes the person a vendor)
+ *   POST /api/admin/kyc/reject    { userId, reason? }   users.kyc_reject
+ *   GET  /api/vendor/applications?status=PENDING        admin
+ *   POST /api/vendor/applications/:id/review { decision: APPROVED|REJECTED, reason? }  admin
+ *   GET  /api/admin/trade-accounts/pending              trades.view
+ *   POST /api/admin/trade-accounts/:id/approve|reject   trades.account_approve
+ * A person's own page is the drawer (components/UserDetailDrawer.jsx).
+ */
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useUsers } from '@/lib/useAdminData';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import api from '@/lib/api';
-import { Button } from '@/components/forge';
-import { Tag } from '@/components/forge';
-import { Input } from '@/components/forge';
-import { Search, ShieldCheck, ShieldX, UserX, UserCheck, ChevronLeft, ChevronRight, Eye } from 'lucide-react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import ActionDialog from '@/components/ActionDialog';
+import {
+  BadgeCheck, ChevronLeft, ChevronRight, CreditCard, FileSearch, RefreshCw, Search, ShieldCheck, ShieldX,
+  Store, UserCheck, Users as UsersIcon, UserX,
+} from 'lucide-react';
+import api from '@/lib/api';
+import { Button, Card, Input, Segmented, Skel, Tag, TableSkeleton } from '@/components/forge';
+import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import UserDetailDrawer from '@/components/UserDetailDrawer';
+import { DocPreview } from '@/components/compliance/DocPreview';
+import { DecisionDialog } from '@/components/compliance/DecisionDialog';
+import { useRights } from '@/components/compliance/useRights';
+import {
+  BAN_LABELS, countLabel, day, failureText, readKycPending, readTradeAccounts, readUsersPage,
+  readVendorApplications, refusalOf, usdc,
+} from '@/lib/readers/compliance';
 
-const KYC_COLORS = { VERIFIED: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]', PENDING: 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]', REJECTED: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]', NONE: 'bg-surface-sunken text-ink-2' };
-const RISK_COLORS = { STANDARD: 'bg-surface-sunken text-ink-2', TRUSTED: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]', HIGH_RISK: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]' };
+const TABS = ['users', 'kyc', 'vendors', 'trade-accounts'];
+const KYC_TAG = { UNVERIFIED: ['neutral', 'Not checked'], PENDING: ['warn', 'Waiting'], VERIFIED: ['ok', 'Verified'], REJECTED: ['bad', 'Rejected'] };
+const BAN_TONE = { ACTIVE: 'ok', BANNED_24H: 'warn', BANNED_1W: 'warn', BANNED_INDEF: 'bad' };
 
-function KYCPanel() {
-  const { data, isLoading } = useQuery({ queryKey: ['kyc', 'pending'], queryFn: () => api.kyc.pending() });
-  const pending = data?.applications || data || [];
+/** @param {{ status: string | null }} props */
+const KycTag = ({ status }) => {
+  const [tone, label] = KYC_TAG[status] || ['neutral', status || 'Not sent'];
+  return <Tag tone={tone}>{label}</Tag>;
+};
+
+function useInvalidate() {
   const qc = useQueryClient();
-  const approve = useMutation({ mutationFn: /** @param {string | number} id */ (id) => api.kyc.approve(id), onSuccess: () => { qc.invalidateQueries({ queryKey: ['kyc'] }); toast.success('KYC approved'); }, onError: (e) => toast.error(e.message || 'Failed to approve KYC') });
-  const reject = useMutation({ mutationFn: /** @param {{ id: string | number, reason: string }} data */ ({ id, reason }) => api.kyc.reject(id, reason), onSuccess: () => { qc.invalidateQueries({ queryKey: ['kyc'] }); toast.success('KYC rejected'); }, onError: (e) => toast.error(e.message || 'Failed to reject KYC') });
+  return (/** @type {string[]} */ ...keys) => {
+    keys.forEach((k) => qc.invalidateQueries({ queryKey: ['compliance', k] }));
+    qc.invalidateQueries({ queryKey: ['admin', 'stats'] });
+  };
+}
 
-  const [rejectDialog, setRejectDialog] = useState(null);
-
+/**
+ * A failed list: a refusal says so, anything else can be tried again.
+ * @param {{ query: { error: any, refetch: () => void }, what: string }} props
+ */
+function ListFailed({ query, what }) {
+  const refused = refusalOf(query.error);
   return (
-    <div className="space-y-3">
-      <ActionDialog
-        open={!!rejectDialog}
-        title="Reject KYC Application"
-        label="Reason for rejection"
-        placeholder="Enter reason…"
-        confirmLabel="Reject"
-        variant="destructive"
-        onConfirm={(reason) => { if (rejectDialog) reject.mutate({ id: rejectDialog, reason }); setRejectDialog(null); }}
-        onCancel={() => setRejectDialog(null)}
-        isPending={reject.isPending}
-        inputType="textarea"
-      />
-      {isLoading && <p className="text-ink-3 text-sm">Loading…</p>}
-      {pending.map((k) => (
-        <div key={k.id} className="bg-[var(--f-surface-sunken)] rounded-xl p-4 flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-[var(--f-text)]">{k.userName || k.userId}</p>
-            <p className="text-xs text-ink-2 mt-0.5">{k.email} · Submitted {new Date(k.submittedAt).toLocaleDateString()}</p>
-          </div>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => approve.mutate(k.id)} className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)] h-8">
-              <ShieldCheck className="w-3.5 h-3.5 mr-1.5" /> Approve
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setRejectDialog(k.id)} className="border-red-500/50 text-[var(--f-bad)] hover:bg-[var(--f-bad-bg)] h-8">
-              <ShieldX className="w-3.5 h-3.5 mr-1.5" /> Reject
-            </Button>
-          </div>
-        </div>
-      ))}
-      {!isLoading && pending.length === 0 && <p className="text-ink-3 text-sm text-center py-6">No pending KYC applications</p>}
-    </div>
+    <Card><Failed title={refused ? `You cannot see ${what}.` : `${what[0].toUpperCase()}${what.slice(1)} could not be loaded.`}
+      body={failureText(query.error)} onRetry={refused ? undefined : () => query.refetch()} /></Card>
   );
 }
 
-export default function Users() {
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const deferredSearch = useDeferredValue(search);
-  const [searchParams] = useSearchParams();
+// ── People ───────────────────────────────────────────────────────────────────
 
-  // Debounce network search at 350ms
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(deferredSearch), 350);
-    return () => clearTimeout(t);
-  }, [deferredSearch]);
-  const VALID_TABS = ['users', 'kyc', 'vendors', 'trade-accounts'];
-  const initialTab = VALID_TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'users';
-  const [activeTab, setActiveTab] = useState(initialTab);
-  const { data = {}, isLoading } = useUsers(page, debouncedSearch);
-  const { users = [], total = 0 } = data;
-  const qc = useQueryClient();
-
-  const banUser = useMutation({
-    mutationFn: /** @param {{ id: string | number, duration: string }} data */ ({ id, duration }) => api.users.ban(id, duration),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin', 'users'] }); toast.success('User banned'); },
-    onError: (e) => toast.error(e.message || 'Failed to ban user'),
-  });
-  const changeRole = useMutation({
-    mutationFn: /** @param {{ id: string | number, role: string }} data */ ({ id, role }) => api.users.changeRole(id, role),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin', 'users'] }); toast.success('Role updated'); },
-    onError: (e) => toast.error(e.message || 'Failed to update role'),
-  });
-  const setRisk = useMutation({
-    mutationFn: /** @param {{ id: string | number, tier: string }} data */ ({ id, tier }) => api.users.setRiskTier(id, tier),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin', 'users'] }); toast.success('Risk tier updated'); },
-    onError: (e) => toast.error(e.message || 'Failed to update risk tier'),
-  });
-  const creditUser = useMutation({
-    mutationFn: /** @param {{ id: string | number, amount: number }} data */ ({ id, amount }) => api.users.credit(id, amount),
-    onSuccess: (data) => { qc.invalidateQueries({ queryKey: ['admin', 'users'] }); toast.success(data.message || 'Balance credited'); },
-    onError: (e) => toast.error(e.message),
-  });
-
-  // Dialog state for user actions
-  const [actionDialog, setActionDialog] = useState(null);
-  const [detailUserId, setDetailUserId] = useState(null);
-  // { type: 'credit' | 'role' | 'ban' | 'reject', userId }
-
-  const handleActionConfirm = (value) => {
-    if (!actionDialog) return;
-    const { type, userId } = actionDialog;
-    if (type === 'credit') {
-      const amt = parseFloat(value);
-      if (!isNaN(amt)) creditUser.mutate({ id: userId, amount: amt });
-    } else if (type === 'role') {
-      changeRole.mutate({ id: userId, role: value.toUpperCase() });
-    } else if (type === 'ban') {
-      banUser.mutate({ id: userId, duration: value });
-    }
-    setActionDialog(null);
-  };
-
+/**
+ * @param {object} props
+ * @param {any} props.query
+ * @param {number} props.page
+ * @param {(p: number) => void} props.setPage
+ * @param {string} props.search
+ * @param {(s: string) => void} props.setSearch
+ * @param {(u: any) => void} props.onOpen
+ */
+function People({ query, page, setPage, search, setSearch, onOpen }) {
+  const read = readUsersPage(query.data);
   return (
-    <div className="space-y-6">
-      <ActionDialog
-        open={!!actionDialog}
-        title={
-          actionDialog?.type === 'credit' ? 'Credit User Balance' :
-          actionDialog?.type === 'role' ? 'Change User Role' :
-          actionDialog?.type === 'ban' ? 'Ban User' : ''
-        }
-        label={
-          actionDialog?.type === 'credit' ? 'USDC Amount' :
-          actionDialog?.type === 'role' ? 'Role (USER / VENDOR / ADMIN)' :
-          actionDialog?.type === 'ban' ? 'Ban Duration' : ''
-        }
-        placeholder={
-          actionDialog?.type === 'credit' ? 'e.g. 50.00' :
-          actionDialog?.type === 'role' ? 'USER, VENDOR, or ADMIN' :
-          '24h, 1w, or permanent'
-        }
-        confirmLabel={
-          actionDialog?.type === 'credit' ? 'Credit' :
-          actionDialog?.type === 'role' ? 'Update Role' :
-          actionDialog?.type === 'ban' ? 'Ban User' : 'Confirm'
-        }
-        variant={actionDialog?.type === 'ban' ? 'destructive' : 'default'}
-        inputType={actionDialog?.type === 'ban' ? 'select' : 'text'}
-        options={actionDialog?.type === 'ban' ? [
-          { value: '24h', label: '24 hours' },
-          { value: '1w', label: '1 week' },
-          { value: 'permanent', label: 'Permanent' },
-        ] : []}
-        onConfirm={handleActionConfirm}
-        onCancel={() => setActionDialog(null)}
-        isPending={creditUser.isPending || changeRole.isPending || banUser.isPending}
-      />
-
-      <div>
-        <h1 className="text-xl font-bold text-[var(--f-text)]">Users and KYC</h1>
-        <p className="text-sm text-ink-2 mt-1">{total} total users</p>
+    <div className="grid gap-3">
+      <div className="relative max-w-md">
+        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-3)]" />
+        <Input className="pl-9" placeholder="Search by username, email or legal name" value={search}
+          onChange={(e) => { setSearch(e.target.value); setPage(1); }} aria-label="Search people" />
       </div>
-
-      <div className="flex gap-1 bg-[var(--f-surface-raised)] border border-line rounded-xl p-1 w-fit">
-        {['users', 'kyc', 'vendors', 'trade-accounts'].map((t) => (
-          <button key={t} onClick={() => setActiveTab(t)} className={`px-4 py-1.5 rounded-lg text-sm capitalize transition-colors ${activeTab === t ? 'bg-line text-[var(--f-text)]' : 'text-ink-2 hover:text-ink-primary'}`}>
-            {t === 'kyc' ? 'Pending KYC' : t === 'trade-accounts' ? 'Trade Accounts' : t.charAt(0).toUpperCase() + t.slice(1)}
-          </button>
-        ))}
-      </div>
-
-      {activeTab === 'kyc' && <KYCPanel />}
-
-      {activeTab === 'vendors' && <VendorPanel />}
-
-      {activeTab === 'trade-accounts' && <TradeAccountsPanel />}
-
-      {activeTab === 'users' && (
-        <div className="space-y-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-3" />
-            <Input
-              placeholder="Search by name or email…"
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="pl-9 bg-[var(--f-surface-raised)] border-line text-[var(--f-text)]"
-            />
-          </div>
-
-          <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl overflow-hidden">
-            <div className="grid grid-cols-6 gap-3 px-4 py-2.5 border-b border-line text-xs text-ink-3 uppercase tracking-wide">
-              <span className="col-span-2">User</span><span>Role</span><span>KYC</span><span>Risk Tier</span><span>Actions</span>
-            </div>
-            {isLoading && <p className="text-ink-3 text-sm text-center py-8">Loading…</p>}
-            {users.map((u) => (
-              <div key={u.id} className="grid grid-cols-6 gap-3 px-4 py-3 border-b border-line/50 last:border-0 items-center hover:bg-surface/20 transition-colors">
-                <div className="col-span-2">
-                  <button onClick={() => setDetailUserId(u.id)} className="text-sm font-medium text-[var(--f-text)] hover:text-[var(--f-ok)] transition-colors text-left">{u.fullName}</button>
-                  <p className="text-xs text-ink-3">{u.email}</p>
-                </div>
-                <span className="text-xs text-ink-2">{u.role}</span>
-                <Tag className={`${KYC_COLORS[u.kycStatus] || KYC_COLORS.NONE} border-0 text-xs w-fit`}>{u.kycStatus || 'NONE'}</Tag>
-                <select
-                  value={u.riskTier || 'STANDARD'}
-                  onChange={(e) => setRisk.mutate({ id: u.id, tier: e.target.value })}
-                  className="bg-[var(--f-surface-sunken)] border border-line rounded-lg px-2 py-1 text-xs text-[var(--f-text)]"
-                >
-                  <option value="STANDARD">Standard</option>
-                  <option value="TRUSTED">Trusted</option>
-                  <option value="HIGH_RISK">High Risk</option>
-                </select>
-                <div className="flex gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => setDetailUserId(u.id)} className="h-7 px-2 text-xs text-ink-2 hover:text-[var(--f-text)] hover:bg-line">
-                    <Eye className="w-3 h-3" />
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setActionDialog({ type: 'credit', userId: u.id })} className="h-7 px-2 text-xs text-[var(--f-ok)] hover:text-emerald-300 hover:bg-[var(--f-ok-bg)]">
-                    $+
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setActionDialog({ type: 'role', userId: u.id })} className="h-7 px-2 text-xs text-ink-2 hover:text-[var(--f-text)] hover:bg-line">
-                    Role
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setActionDialog({ type: 'ban', userId: u.id })} className="h-7 px-2 text-xs text-[var(--f-bad)] hover:text-red-300 hover:bg-[var(--f-bad-bg)]">
-                    <UserX className="w-3 h-3" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ink-3">Showing {users.length} of {total}</span>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage(p => p - 1)} className="border-line text-ink-2 h-8">
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setPage(p => p + 1)} className="border-line text-ink-2 h-8">
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Button>
-            </div>
+      {query.isError && !query.data ? <ListFailed query={query} what="people" />
+        : query.isLoading ? <Card><TableSkeleton rows={8} cols={6} /></Card>
+        : !read ? <Card><Failed title="The list of people came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>
+        : read.users.length === 0 ? (
+          <Card><Empty icon={UsersIcon} title={search ? 'Nobody matches that search' : 'Nobody has signed up yet'}
+            body={search ? 'Try part of a username, an email or a legal name.' : undefined} /></Card>
+        ) : (
+          <Card className="overflow-x-auto">
+            <table className="f-tab i-table" data-testid="users-table">
+              <thead>
+                <tr><th>Person</th><th>Role</th><th>KYC</th><th>Account</th><th className="text-right">Balance</th><th>Joined</th></tr>
+              </thead>
+              <tbody>
+                {read.users.map((u) => (
+                  <tr key={u.id} className="cursor-pointer" onClick={() => onOpen(u)}>
+                    <td>
+                      <button type="button" className="text-left" onClick={(e) => { e.stopPropagation(); onOpen(u); }}>
+                        <span className="block text-[13px] font-semibold text-[var(--text)]">@{u.username}</span>
+                        <span className="block text-[11.5px] text-[var(--text-3)]">{u.email || 'No email'}</span>
+                      </button>
+                    </td>
+                    <td className="text-[12px] text-[var(--text-2)]">{u.role || '—'}</td>
+                    <td><KycTag status={u.kycStatus} /></td>
+                    <td><Tag tone={BAN_TONE[u.banStatus] || 'neutral'}>{BAN_LABELS[u.banStatus] || u.banStatus || '—'}</Tag></td>
+                    <td className="f-num text-right">{usdc(u.availableBalance) ?? '—'}</td>
+                    <td className="text-[12px] text-[var(--text-3)]">{day(u.createdAt) ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )}
+      {read && read.users.length > 0 && (
+        <div className="flex items-center justify-between gap-3 text-[12.5px] text-[var(--text-3)]">
+          <span>Page {read.page} of {read.totalPages} · {read.total.toLocaleString('en-US')} {search ? 'matching' : 'people'}</span>
+          <div className="flex gap-2">
+            <Button size="sm" icon={ChevronLeft} disabled={!read.hasPrev || query.isFetching} onClick={() => setPage(page - 1)} aria-label="Previous page" />
+            <Button size="sm" icon={ChevronRight} disabled={!read.hasNext || query.isFetching} onClick={() => setPage(page + 1)} aria-label="Next page" />
           </div>
         </div>
       )}
-      {detailUserId && <UserDetailDrawer userId={detailUserId} onClose={() => setDetailUserId(null)} />}
     </div>
   );
 }
 
-function VendorPanel() {
-  const { data, isLoading } = useQuery({ queryKey: ['vendor', 'apps'], queryFn: () => api.vendors.applications() });
-  const apps = data?.applications || data || [];
-  const qc = useQueryClient();
+// ── KYC ──────────────────────────────────────────────────────────────────────
+
+/** @param {{ query: any, rights: ReturnType<typeof useRights> }} props */
+function KycQueue({ query, rights }) {
+  const invalidate = useInvalidate();
+  const [target, setTarget] = useState(/** @type {null | { app: any, decision: 'approve' | 'reject' }} */ (null));
+  const [error, setError] = useState(/** @type {string | null} */ (null));
+  const decide = useMutation({
+    mutationFn: /** @param {{ id: number, decision: 'approve' | 'reject', reason?: string }} v */ (v) => (
+      v.decision === 'approve' ? api.kyc.approve(v.id) : api.kyc.reject(v.id, v.reason)),
+    onSuccess: (data, v) => {
+      invalidate('kyc', 'users');
+      setTarget(null);
+      toast.success(data?.message || (v.decision === 'approve' ? 'KYC approved' : 'KYC rejected'));
+    },
+    onError: (e, v) => { rights.heard(v.decision === 'approve' ? 'users.kyc_approve' : 'users.kyc_reject', e); setError(e.message); },
+  });
+  const read = readKycPending(query.data);
+
+  if (query.isError && !query.data) return <ListFailed query={query} what="the KYC queue" />;
+  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={150} />)}</div>;
+  if (!read) return <Card><Failed title="The KYC queue came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>;
+  if (!read.rows.length) return <Card><Empty icon={BadgeCheck} title="Nobody is waiting for a KYC check" body="People appear here when they send their ID." /></Card>;
+
+  const app = target?.app;
+  return (
+    <div className="grid gap-3" data-testid="kyc-queue">
+      {read.rows.map((k) => (
+        <Card key={k.id} className="grid gap-3 p-4 md:grid-cols-[1fr_auto]">
+          <div className="grid gap-3">
+            <div>
+              <div className="text-[14px] font-semibold text-[var(--text)]">{k.legalName || 'Legal name not sent'}</div>
+              <div className="text-[12px] text-[var(--text-3)]">@{k.username}{k.email ? ` · ${k.email}` : ''} · account made {day(k.createdAt) ?? '—'}</div>
+              <div className="mt-1 text-[12.5px] text-[var(--text-2)]">
+                {k.idType || 'ID type not sent'} · <span className="font-mono">{k.idNumber || 'number not sent'}</span>
+              </div>
+            </div>
+            <div className="grid max-w-md grid-cols-2 gap-2">
+              <DocPreview url={k.idImageFront} label={`${k.legalName || k.username}: ID front`} height={110} />
+              <DocPreview url={k.idImageBack} label={`${k.legalName || k.username}: ID back`} height={110} />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-start gap-2 md:flex-col md:items-stretch">
+            {rights.can('users.kyc_approve')
+              ? <Button variant="primary" icon={ShieldCheck} onClick={() => { setError(null); setTarget({ app: k, decision: 'approve' }); }}>Approve</Button>
+              : <span className="max-w-[220px] text-[12px] text-[var(--text-3)]">{rights.why('users.kyc_approve')}</span>}
+            {rights.can('users.kyc_reject')
+              ? <Button variant="danger" icon={ShieldX} onClick={() => { setError(null); setTarget({ app: k, decision: 'reject' }); }}>Reject</Button>
+              : <span className="max-w-[220px] text-[12px] text-[var(--text-3)]">{rights.why('users.kyc_reject')}</span>}
+          </div>
+        </Card>
+      ))}
+      {read.hasMore && <p className="text-[12px] text-[var(--text-3)]">Showing the newest {read.rows.length}; more are waiting behind them.</p>}
+      <DecisionDialog
+        open={target?.decision === 'approve'}
+        onClose={() => setTarget(null)}
+        title={`Approve ${app?.legalName || `@${app?.username}`}`}
+        body="Their identity is marked verified and they become a vendor. They are signed out everywhere and sign in again with the new role."
+        confirmLabel="Approve KYC"
+        pending={decide.isPending}
+        error={error}
+        onConfirm={() => app && decide.mutate({ id: app.id, decision: 'approve' })}
+      />
+      <DecisionDialog
+        open={target?.decision === 'reject'}
+        onClose={() => setTarget(null)}
+        title={`Reject ${app?.legalName || `@${app?.username}`}`}
+        body="They are told it was not approved, with your reason, and can send their ID again."
+        reason="required"
+        reasonLabel="Why it is rejected (they will read this)"
+        confirmLabel="Reject KYC"
+        tone="danger"
+        pending={decide.isPending}
+        error={error}
+        onConfirm={(reason) => app && decide.mutate({ id: app.id, decision: 'reject', reason })}
+      />
+    </div>
+  );
+}
+
+// ── Vendor applications ──────────────────────────────────────────────────────
+
+/** @param {{ query: any }} props */
+function VendorQueue({ query }) {
+  const invalidate = useInvalidate();
+  const [target, setTarget] = useState(/** @type {null | { app: any, decision: 'APPROVED' | 'REJECTED' }} */ (null));
+  const [error, setError] = useState(/** @type {string | null} */ (null));
   const review = useMutation({
-    mutationFn: /** @param {{ id: string | number, action: string, reason: string }} data */ ({ id, action, reason }) => api.vendors.review(id, action, reason),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['vendor'] }); toast.success('Vendor application reviewed'); },
-    onError: (e) => toast.error(e.message || 'Failed to review application'),
+    mutationFn: /** @param {{ id: string, decision: 'APPROVED' | 'REJECTED', reason?: string }} v */ (v) => api.vendors.review(v.id, v.decision, v.reason),
+    onSuccess: (_d, v) => { invalidate('vendor-apps', 'users'); setTarget(null); toast.success(v.decision === 'APPROVED' ? 'Vendor application approved' : 'Vendor application rejected'); },
+    onError: (e) => setError(e.message),
   });
+  const read = readVendorApplications(query.data);
 
-  const [rejectDialog, setRejectDialog] = useState(null);
+  if (query.isError && !query.data) return <ListFailed query={query} what="vendor applications" />;
+  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={150} />)}</div>;
+  if (!read) return <Card><Failed title="Vendor applications came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>;
+  if (!read.rows.length) return <Card><Empty icon={Store} title="No vendor applications waiting" /></Card>;
 
+  const app = target?.app;
   return (
-    <div className="space-y-3">
-      <ActionDialog
-        open={!!rejectDialog}
-        title="Reject Vendor Application"
-        label="Reason for rejection"
-        placeholder="Enter reason…"
-        confirmLabel="Reject"
-        variant="destructive"
-        onConfirm={(reason) => { if (rejectDialog) review.mutate({ id: rejectDialog, action: 'REJECT', reason }); setRejectDialog(null); }}
-        onCancel={() => setRejectDialog(null)}
-        isPending={review.isPending}
-        inputType="textarea"
-      />
-      {isLoading && <p className="text-ink-3 text-sm">Loading…</p>}
-      {apps.map((a) => (
-        <div key={a.id} className="bg-[var(--f-surface-sunken)] rounded-xl p-4 flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-[var(--f-text)]">{a.userName || a.userId}</p>
-            <p className="text-xs text-ink-2 mt-0.5">Applied {new Date(a.appliedAt || a.createdAt).toLocaleDateString()}</p>
+    <div className="grid gap-3" data-testid="vendor-queue">
+      {read.rows.map((a) => (
+        <Card key={a.id} className="grid gap-3 p-4 md:grid-cols-[1fr_auto]">
+          <div className="grid gap-3">
+            <div>
+              <div className="text-[14px] font-semibold text-[var(--text)]">{a.legalName || 'Legal name not sent'}</div>
+              <div className="text-[12px] text-[var(--text-3)]">
+                {a.user?.username ? `@${a.user.username}` : 'Account not sent'}{a.user?.email ? ` · ${a.user.email}` : ''} · applied {day(a.createdAt) ?? '—'}
+              </div>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-[var(--text-2)]">
+                <span>{[a.addressCity, a.addressRegion, a.country].filter(Boolean).join(', ') || 'Address not sent'}</span>
+                <span>ID: {a.idType || '—'}</span>
+                <span>Funds from: {a.sourceOfFunds || '—'}</span>
+                <span>Monthly volume: {a.monthlyVolumeEstimate || '—'}</span>
+                {a.user?.kycStatus && <span>KYC: <KycTag status={a.user.kycStatus} /></span>}
+              </div>
+            </div>
+            <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-4">
+              <DocPreview url={a.idImageFront} label="ID front" height={96} />
+              <DocPreview url={a.idImageBack} label="ID back" height={96} />
+              <DocPreview url={a.selfieWithId} label="Selfie with ID" height={96} />
+              <DocPreview url={a.proofOfAddress} label="Proof of address" height={96} />
+            </div>
           </div>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => review.mutate({ id: a.id, action: 'APPROVE', reason: 'Approved' })} className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)] h-8">
-              <UserCheck className="w-3.5 h-3.5 mr-1.5" /> Approve
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setRejectDialog(a.id)} className="border-red-500/50 text-[var(--f-bad)] hover:bg-[var(--f-bad-bg)] h-8">
-              <UserX className="w-3.5 h-3.5 mr-1.5" /> Reject
-            </Button>
+          <div className="flex flex-wrap items-start gap-2 md:flex-col md:items-stretch">
+            <Button variant="primary" icon={UserCheck} onClick={() => { setError(null); setTarget({ app: a, decision: 'APPROVED' }); }}>Approve</Button>
+            <Button variant="danger" icon={UserX} onClick={() => { setError(null); setTarget({ app: a, decision: 'REJECTED' }); }}>Reject</Button>
           </div>
-        </div>
+        </Card>
       ))}
-      {!isLoading && apps.length === 0 && <p className="text-ink-3 text-sm text-center py-6">No pending vendor applications</p>}
+      {read.total > read.rows.length && <p className="text-[12px] text-[var(--text-3)]">Showing {read.rows.length} of {read.total} waiting.</p>}
+      <DecisionDialog
+        open={target?.decision === 'APPROVED'}
+        onClose={() => setTarget(null)}
+        title={`Approve ${app?.legalName || 'this application'}`}
+        body="They become a vendor and are signed out everywhere, to sign in again with the new role."
+        confirmLabel="Approve application"
+        pending={review.isPending}
+        error={error}
+        onConfirm={() => app && review.mutate({ id: app.id, decision: 'APPROVED' })}
+      />
+      <DecisionDialog
+        open={target?.decision === 'REJECTED'}
+        onClose={() => setTarget(null)}
+        title={`Reject ${app?.legalName || 'this application'}`}
+        body="They are told it was rejected, with your reason, and may apply again."
+        reason="required"
+        reasonLabel="Why it is rejected (they will read this)"
+        confirmLabel="Reject application"
+        tone="danger"
+        pending={review.isPending}
+        error={error}
+        onConfirm={(reason) => app && review.mutate({ id: app.id, decision: 'REJECTED', reason })}
+      />
     </div>
   );
 }
 
-function TradeAccountsPanel() {
-  const { data, isLoading } = useQuery({ queryKey: ['admin', 'trade-accounts'], queryFn: () => api.users.tradeAccounts() });
-  const accounts = data?.accounts || data || [];
-  const qc = useQueryClient();
-  const reject = useMutation({
-    mutationFn: /** @param {{ id: string | number, reason: string }} data */ ({ id, reason }) => api.users.reviewTradeAccount(id, 'REJECT', reason),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin', 'trade-accounts'] }); toast.success('Trade account rejected'); },
-    onError: (e) => toast.error(e.message || 'Failed to reject'),
-  });
-  const approve = useMutation({
-    mutationFn: /** @param {{ id: string | number }} data */ ({ id }) => api.users.reviewTradeAccount(id, 'APPROVE'),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin', 'trade-accounts'] }); toast.success('Trade account approved'); },
-    onError: (e) => toast.error(e.message || 'Failed to approve'),
-  });
+// ── Trade accounts ───────────────────────────────────────────────────────────
 
-  const [rejectDialog, setRejectDialog] = useState(null);
+/** @param {{ query: any, rights: ReturnType<typeof useRights> }} props */
+function TradeAccountQueue({ query, rights }) {
+  const invalidate = useInvalidate();
+  const [target, setTarget] = useState(/** @type {null | { acc: any, decision: 'approve' | 'reject' }} */ (null));
+  const [error, setError] = useState(/** @type {string | null} */ (null));
+  const decide = useMutation({
+    mutationFn: /** @param {{ id: string, decision: 'approve' | 'reject', reason?: string }} v */ (v) => (
+      v.decision === 'approve' ? api.tradeAccounts.approve(v.id) : api.tradeAccounts.reject(v.id, v.reason)),
+    onSuccess: (data, v) => { invalidate('trade-accounts'); setTarget(null); toast.success(data?.message || (v.decision === 'approve' ? 'Trade account approved' : 'Trade account rejected')); },
+    onError: (e) => { rights.heard('trades.account_approve', e); setError(e.message); },
+  });
+  const rows = readTradeAccounts(query.data);
+
+  if (query.isError && !query.data) return <ListFailed query={query} what="trade accounts" />;
+  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={130} />)}</div>;
+  if (!rows) return <Card><Failed title="Trade accounts came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>;
+  if (!rows.length) return <Card><Empty icon={CreditCard} title="No trade accounts waiting" body="Vendors' payment accounts appear here when they add one." /></Card>;
+
+  const may = rights.can('trades.account_approve');
+  const acc = target?.acc;
+  return (
+    <div className="grid gap-3" data-testid="trade-account-queue">
+      {rows.map((a) => (
+        <Card key={a.id} className="grid gap-3 p-4 md:grid-cols-[1fr_200px_auto]">
+          <div>
+            <div className="text-[14px] font-semibold text-[var(--text)]">{a.methodType || 'Method not sent'}</div>
+            <div className="text-[12px] text-[var(--text-3)]">{a.user?.username ? `@${a.user.username}` : 'Owner not sent'}{a.user?.email ? ` · ${a.user.email}` : ''} · added {day(a.createdAt) ?? '—'}</div>
+            <div className="mt-2 grid gap-0.5 text-[12.5px] text-[var(--text-2)]">
+              {a.riskLevel && <span>Risk: <Tag status={a.riskLevel} /></span>}
+              {a.accountDetails ? Object.entries(a.accountDetails).map(([k, v]) => (
+                <span key={k}><span className="text-[var(--text-3)]">{k}:</span> <span className="font-mono">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span></span>
+              )) : <span className="text-[var(--text-3)]">No account details sent</span>}
+            </div>
+          </div>
+          <DocPreview url={a.verificationScreenshot} label="Proof screenshot" height={110} />
+          <div className="flex flex-wrap items-start gap-2 md:flex-col md:items-stretch">
+            {may ? (<>
+              <Button variant="primary" icon={UserCheck} onClick={() => { setError(null); setTarget({ acc: a, decision: 'approve' }); }}>Approve</Button>
+              <Button variant="danger" icon={UserX} onClick={() => { setError(null); setTarget({ acc: a, decision: 'reject' }); }}>Reject</Button>
+            </>) : <span className="max-w-[220px] text-[12px] text-[var(--text-3)]">{rights.why('trades.account_approve')}</span>}
+          </div>
+        </Card>
+      ))}
+      <DecisionDialog
+        open={target?.decision === 'approve'}
+        onClose={() => setTarget(null)}
+        title={`Approve ${acc?.methodType || 'this'} account`}
+        body="The vendor can then trade with this account. They are told."
+        confirmLabel="Approve account"
+        pending={decide.isPending}
+        error={error}
+        onConfirm={() => acc && decide.mutate({ id: acc.id, decision: 'approve' })}
+      />
+      <DecisionDialog
+        open={target?.decision === 'reject'}
+        onClose={() => setTarget(null)}
+        title={`Reject ${acc?.methodType || 'this'} account`}
+        body="The vendor is told it was not approved, with your reason."
+        reason="optional"
+        reasonLabel="Why (the vendor will read this)"
+        confirmLabel="Reject account"
+        tone="danger"
+        pending={decide.isPending}
+        error={error}
+        onConfirm={(reason) => acc && decide.mutate({ id: acc.id, decision: 'reject', reason })}
+      />
+    </div>
+  );
+}
+
+// ── The page ─────────────────────────────────────────────────────────────────
+
+export default function Users() {
+  const rights = useRights();
+  const [searchParams] = useSearchParams();
+  const asked = searchParams.get('tab');
+  const [tab, setTab] = useState(asked && TABS.includes(asked) ? asked : 'users');
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [open, setOpen] = useState(/** @type {any} */ (null));
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search.trim()), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const users = useQuery({
+    queryKey: ['compliance', 'users', page, debounced],
+    queryFn: () => api.users.list(page, debounced),
+    placeholderData: keepPreviousData,
+  });
+  const kyc = useQuery({ queryKey: ['compliance', 'kyc'], queryFn: () => api.kyc.pending() });
+  const vendors = useQuery({ queryKey: ['compliance', 'vendor-apps'], queryFn: () => api.vendors.applications('PENDING') });
+  const accounts = useQuery({ queryKey: ['compliance', 'trade-accounts'], queryFn: () => api.tradeAccounts.pending() });
+
+  const people = readUsersPage(users.data);
+  const kycRead = readKycPending(kyc.data);
+  const vendorRead = readVendorApplications(vendors.data);
+  const accountRows = readTradeAccounts(accounts.data);
+  const kycCount = kycRead ? (kycRead.total ?? kycRead.rows.length) : null;
+
+  const tabs = useMemo(() => [
+    { value: 'users', label: 'People' },
+    { value: 'kyc', label: kycCount != null ? `KYC waiting (${countLabel(kycCount, kycRead?.total == null && kycRead?.hasMore)})` : 'KYC waiting' },
+    { value: 'vendors', label: vendorRead ? `Vendor applications (${vendorRead.total})` : 'Vendor applications' },
+    { value: 'trade-accounts', label: accountRows ? `Trade accounts (${accountRows.length})` : 'Trade accounts' },
+  ], [kycCount, kycRead, vendorRead, accountRows]);
 
   return (
-    <div className="space-y-3">
-      <ActionDialog
-        open={!!rejectDialog}
-        title="Reject Trade Account"
-        label="Reason for rejection"
-        placeholder="Enter reason…"
-        confirmLabel="Reject"
-        variant="destructive"
-        onConfirm={(reason) => { if (rejectDialog) reject.mutate({ id: rejectDialog, reason }); setRejectDialog(null); }}
-        onCancel={() => setRejectDialog(null)}
-        isPending={reject.isPending}
-        inputType="textarea"
+    <>
+      <PageHead
+        title="Users & KYC"
+        lede="Find a person and look at their account, and decide the identity checks, vendor applications and trade accounts waiting on you."
+        actions={<Button icon={RefreshCw} onClick={() => { users.refetch(); kyc.refetch(); vendors.refetch(); accounts.refetch(); }}>Refresh</Button>}
       />
-      {isLoading && <p className="text-ink-3 text-sm">Loading…</p>}
-      {accounts.map((a) => (
-        <div key={a.id} className="bg-[var(--f-surface-sunken)] rounded-xl p-4 flex items-center justify-between gap-4">
+
+      <div className="i-stat-row">
+        <StatCard label={debounced ? 'Matching people' : 'People'} icon={UsersIcon}
+          value={people ? people.total.toLocaleString('en-US') : null}
+          loading={users.isLoading} failed={users.isError || (users.isSuccess && !people)} />
+        <StatCard label="KYC waiting" icon={FileSearch} tone={kycCount ? 'hold' : 'neutral'}
+          value={countLabel(kycCount, kycRead?.total == null && kycRead?.hasMore)}
+          loading={kyc.isLoading} failed={kyc.isError || (kyc.isSuccess && !kycRead)} />
+        <StatCard label="Vendor applications" icon={Store} tone={vendorRead?.total ? 'hold' : 'neutral'}
+          value={vendorRead ? countLabel(vendorRead.total) : null}
+          loading={vendors.isLoading} failed={vendors.isError || (vendors.isSuccess && !vendorRead)} />
+        <StatCard label="Trade accounts waiting" icon={CreditCard} tone={accountRows?.length ? 'hold' : 'neutral'}
+          value={accountRows ? countLabel(accountRows.length) : null}
+          loading={accounts.isLoading} failed={accounts.isError || (accounts.isSuccess && !accountRows)} />
+      </div>
+
+      <section className="i-section" style={{ marginTop: 26 }}>
+        <div className="i-section__head">
           <div>
-            <p className="text-sm font-medium text-[var(--f-text)]">{a.userName || a.userId}</p>
-            <p className="text-xs text-ink-2 mt-0.5">Status: {a.status} · Tier: {a.tier || 'N/A'}</p>
+            <h2 className="i-h2">{tab === 'users' ? 'People' : tab === 'kyc' ? 'Identity checks' : tab === 'vendors' ? 'Vendor applications' : 'Trade accounts'}</h2>
+            <p className="i-section__lede">
+              {tab === 'users' ? 'Newest first. Open a person to see their account and act on it.'
+                : tab === 'kyc' ? 'Compare the ID with the name and number before deciding.'
+                : tab === 'vendors' ? 'People asking to trade as vendors, newest first.'
+                : 'Payment accounts vendors want to trade with.'}
+            </p>
           </div>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => approve.mutate({ id: a.id })} className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)] h-8">
-              <UserCheck className="w-3.5 h-3.5 mr-1.5" /> Approve
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setRejectDialog(a.id)} className="border-red-500/50 text-[var(--f-bad)] hover:bg-[var(--f-bad-bg)] h-8">
-              <UserX className="w-3.5 h-3.5 mr-1.5" /> Reject
-            </Button>
-          </div>
+          <Segmented ariaLabel="What to show" options={tabs} value={tab} onChange={setTab} />
         </div>
-      ))}
-      {!isLoading && accounts.length === 0 && <p className="text-ink-3 text-sm text-center py-6">No pending trade accounts</p>}
-    </div>
+
+        {tab === 'users' && <People query={users} page={page} setPage={setPage} search={search} setSearch={setSearch} onOpen={setOpen} />}
+        {tab === 'kyc' && <KycQueue query={kyc} rights={rights} />}
+        {tab === 'vendors' && <VendorQueue query={vendors} />}
+        {tab === 'trade-accounts' && <TradeAccountQueue query={accounts} rights={rights} />}
+      </section>
+
+      {open && <UserDetailDrawer userId={open.id} summary={open} onClose={() => setOpen(null)} />}
+    </>
   );
 }

@@ -1,447 +1,356 @@
 /**
- * Admin › Business Detail — category-aware drill-down
- * Hotels: rooms + housekeeping | Restaurants: kitchen + tables | Transit: fleet + drivers + trips
- * All types: orders + employees + finance
+ * A business, from the admin's side: who owns it, its checks and standing,
+ * its escrow record, where it trades and what it sells.
+ *
+ *   GET  /api/admin/businesses?q=<bizId>              admin   the row with exactly this BIZ id (works while suspended)
+ *   GET  /api/admin/marketplace-businesses/:id        admin   the full profile (by the uuid from that row)
+ *   POST /api/admin/businesses/:bizId/suspend         business.manage   { reason }
+ *   POST /api/admin/businesses/:bizId/unsuspend       business.manage
+ *   GET  /api/admin/businesses/:bizId/{orders,employees,hotel/…,restaurant/…,transit/…}
+ *        the operations tabs: the server has none of these yet (404), and the
+ *        tabs say so.
+ * (GET /api/business/:bizId is the public profile: it hides a suspended
+ * business, so the admin page does not use it.)
  */
 import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion, AnimatePresence } from 'framer-motion';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { businesses as bizApi } from '@/lib/api';
-import { Button } from '@/components/forge';
 import {
-  ArrowLeft, Building2, ChevronRight, Hotel, UtensilsCrossed, Bus,
-  Users, Wallet, ReceiptText, MapPin, Star, TrendingUp,
-  Clock, CheckCircle2, XCircle, AlertTriangle, RefreshCw, BedDouble,
-  ChefHat, Route, UserCog, Truck, CalendarCheck, BarChart3, Ban,
+  ArrowLeft, Ban, Building2, Construction, FileCheck, Globe, MapPin, Package, RefreshCw, ShieldCheck, Star, TrendingUp, Users,
 } from 'lucide-react';
+import { businesses as bizApi } from '@/lib/api';
+import { Button, Card, Segmented, Skel, Tag } from '@/components/forge';
+import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import { DecisionDialog } from '@/components/compliance/DecisionDialog';
+import { useRights } from '@/components/compliance/useRights';
+import {
+  CATEGORY_LABELS, day, failureText, findBusinessRow, ghs, isMissingRoute, moment, readBusinessProfile, readOpsList, refusalOf, usdc,
+} from '@/lib/readers/compliance';
 
-const fmt = (n, opts = {}) =>
-  Number.isFinite(Number(n)) ? Number(n).toLocaleString(undefined, { maximumFractionDigits: 2, ...opts }) : '—';
-const fmtMoney = (n) => Number.isFinite(Number(n)) ? `${fmt(n)} USDC` : '—';
-function rel(date) {
-  if (!date) return '—';
-  const d = new Date(date);
-  const diff = Date.now() - d.getTime();
-  if (diff < 60000) return 'just now';
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
-  return d.toLocaleDateString();
-}
-function cn(...classes) { return classes.filter(Boolean).join(' '); }
-
-const CATEGORY_META = {
-  HOTEL:      { icon: Hotel,           label: 'Hotel',      tint: 'hotel',      color: 'text-[var(--f-info)]',  bg: 'bg-[var(--f-info-bg)]'  },
-  RESTAURANT: { icon: UtensilsCrossed, label: 'Restaurant', tint: 'restaurant', color: 'text-[var(--f-warn)]',  bg: 'bg-[var(--f-warn-bg)]'  },
-  TRANSIT:    { icon: Bus,             label: 'Transit',    tint: 'transit',    color: 'text-[var(--f-ok)]',    bg: 'bg-[var(--f-ok-bg)]'    },
+/** @typedef {{ label: string, cell: (r: any) => import('react').ReactNode }} Col */
+/** @type {Record<string, { label: string, fetch: (bizId: string) => Promise<any>, key: string, cols: Col[] }>} */
+const OPS = {
+  orders: {
+    label: 'Orders', fetch: (b) => bizApi.orders(b), key: 'orders',
+    cols: [
+      { label: 'Order', cell: (r) => <span className="font-mono">{r.orderRef || r.id}</span> },
+      { label: 'What', cell: (r) => r.title || '—' },
+      { label: 'Amount', cell: (r) => (r.amountGhs != null ? ghs(r.amountGhs) : usdc(r.amountUsdc)) ?? '—' },
+      { label: 'Status', cell: (r) => <Tag tone="neutral">{r.status}</Tag> },
+      { label: 'Placed', cell: (r) => moment(r.createdAt) ?? '—' },
+    ],
+  },
+  employees: {
+    label: 'Staff', fetch: (b) => bizApi.employees(b), key: 'employees',
+    cols: [
+      { label: 'Role', cell: (r) => r.title || r.role || '—' },
+      { label: 'Department', cell: (r) => r.department || '—' },
+      { label: 'Status', cell: (r) => <Tag tone="neutral">{r.status}</Tag> },
+      { label: 'Hired', cell: (r) => day(r.hireDate) ?? '—' },
+    ],
+  },
+  rooms: {
+    label: 'Rooms', fetch: (b) => bizApi.hotelRooms(b), key: 'rooms',
+    cols: [
+      { label: 'Room', cell: (r) => r.roomNumber },
+      { label: 'Type', cell: (r) => r.roomType || '—' },
+      { label: 'Status', cell: (r) => <Tag tone="neutral">{r.status}</Tag> },
+      { label: 'Night', cell: (r) => usdc(r.basePriceUsdc) ?? '—' },
+    ],
+  },
+  housekeeping: {
+    label: 'Housekeeping', fetch: (b) => bizApi.housekeeping(b), key: 'tasks',
+    cols: [
+      { label: 'Task', cell: (r) => r.taskType || '—' },
+      { label: 'Status', cell: (r) => <Tag tone="neutral">{r.status}</Tag> },
+      { label: 'Made', cell: (r) => moment(r.createdAt) ?? '—' },
+    ],
+  },
+  kitchen: {
+    label: 'Kitchen', fetch: (b) => bizApi.kitchenOrders(b), key: 'orders',
+    cols: [
+      { label: 'Ticket', cell: (r) => `#${r.ticketNumber ?? '?'}` },
+      { label: 'Table', cell: (r) => r.tableNumber || '—' },
+      { label: 'Status', cell: (r) => <Tag tone="neutral">{r.status}</Tag> },
+      { label: 'Sent', cell: (r) => moment(r.sentAt) ?? '—' },
+    ],
+  },
+  tables: {
+    label: 'Tables', fetch: (b) => bizApi.tables(b), key: 'tables',
+    cols: [
+      { label: 'Table', cell: (r) => r.label || '—' },
+      { label: 'In use', cell: (r) => (r.isActive === false ? 'No' : 'Yes') },
+    ],
+  },
+  fleet: {
+    label: 'Fleet', fetch: (b) => bizApi.fleet(b), key: 'vehicles',
+    cols: [
+      { label: 'Plate', cell: (r) => <span className="font-mono">{r.licensePlate || '—'}</span> },
+      { label: 'Vehicle', cell: (r) => [r.make, r.model].filter(Boolean).join(' ') || r.type || '—' },
+      { label: 'Seats', cell: (r) => r.capacity ?? '—' },
+      { label: 'In service', cell: (r) => (r.isActive === false ? 'No' : 'Yes') },
+    ],
+  },
+  drivers: {
+    label: 'Drivers', fetch: (b) => bizApi.drivers(b), key: 'drivers',
+    cols: [
+      { label: 'Route', cell: (r) => r.routeName || '—' },
+      { label: 'Shift', cell: (r) => r.shiftLabel || '—' },
+      { label: 'Status', cell: (r) => <Tag tone="neutral">{r.status}</Tag> },
+      { label: 'Day', cell: (r) => day(r.assignmentDate) ?? '—' },
+    ],
+  },
+  trips: {
+    label: 'Trips', fetch: (b) => bizApi.trips(b), key: 'trips',
+    cols: [
+      { label: 'Route', cell: (r) => r.routeName || `${r.origin || '?'} to ${r.destination || '?'}` },
+      { label: 'Leaves', cell: (r) => moment(r.departureAt) ?? '—' },
+      { label: 'Fare', cell: (r) => usdc(r.fareUsdc) ?? '—' },
+      { label: 'Status', cell: (r) => <Tag tone="neutral">{r.status}</Tag> },
+    ],
+  },
 };
-const KYB_BADGE = {
-  VERIFIED:   { label: 'Verified',   cls: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]' },
-  PENDING:    { label: 'Pending',    cls: 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]' },
-  REJECTED:   { label: 'Rejected',   cls: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]' },
-  UNVERIFIED: { label: 'Unverified', cls: 'bg-[var(--f-surface-sunken)] text-ink-3' },
-};
+/** The extra tabs a business of a category has (BusinessCategory values). */
+const VERTICAL = { HOSPITALITY: ['rooms', 'housekeeping'], FOOD_BEVERAGE: ['kitchen', 'tables'], LOGISTICS: ['fleet', 'drivers', 'trips'] };
 
-function StatPill({ label, value, icon: Icon, color = '' }) {
+/** @param {{ bizId: string, tab: string }} props */
+function OpsPanel({ bizId, tab }) {
+  const def = OPS[tab];
+  const q = useQuery({ queryKey: ['compliance', 'business', 'ops', bizId, tab], queryFn: () => def.fetch(bizId), retry: false });
+  if (q.isLoading) return <Skel h={120} />;
+  if (q.isError) {
+    return isMissingRoute(q.error)
+      ? <Empty icon={Construction} title="This is not available yet." body={`The server has no admin view of a business's ${def.label.toLowerCase()} yet.`} />
+      : <Failed inline title={failureText(q.error)} onRetry={() => q.refetch()} />;
+  }
+  const rows = readOpsList(q.data, def.key);
+  if (!rows) return <Failed inline title={`The ${def.label.toLowerCase()} came back in a shape this page does not read.`} onRetry={() => q.refetch()} />;
+  if (!rows.length) return <Empty icon={Package} title={`No ${def.label.toLowerCase()} yet`} />;
   return (
-    <div className="flex flex-col gap-1 p-3 rounded-lg bg-[var(--f-surface-sunken)] border border-[var(--f-line)]">
-      <div className={`flex items-center gap-1.5 text-xs text-ink-3 ${color}`}>
-        {Icon && <Icon className="h-3 w-3" />}{label}
-      </div>
-      <div className="text-lg font-bold text-[var(--f-text)] font-mono">{value}</div>
-    </div>
-  );
-}
-
-function StatusBadge({ label, variant = 'neutral' }) {
-  const MAP = { ok:'bg-[var(--f-ok-bg)] text-[var(--f-ok)]', warn:'bg-[var(--f-warn-bg)] text-[var(--f-warn)]',
-    bad:'bg-[var(--f-bad-bg)] text-[var(--f-bad)]', info:'bg-[var(--f-info-bg)] text-[var(--f-info)]',
-    neutral:'bg-[var(--f-surface-sunken)] text-ink-3' };
-  return <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${MAP[variant]}`}>{label}</span>;
-}
-
-function DataTable({ columns, rows, emptyLabel = 'No data' }) {
-  if (!rows?.length) return <div className="py-8 text-center text-xs text-ink-3">{emptyLabel}</div>;
-  return (
-    <div className="overflow-x-auto rounded-lg border border-[var(--f-line)]">
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="border-b border-[var(--f-line)] bg-[var(--f-surface-sunken)]">
-            {columns.map(c => <th key={c.key} className="px-3 py-2 text-left font-medium text-ink-3 uppercase tracking-wide text-[10px] whitespace-nowrap">{c.label}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i} className="border-b border-[var(--f-line)]/50 last:border-0 hover:bg-[var(--f-surface-sunken)]/50 transition-colors">
-              {columns.map(c => <td key={c.key} className="px-3 py-2.5 text-ink-2 whitespace-nowrap">{c.render ? c.render(row) : (row[c.key] ?? '—')}</td>)}
-            </tr>
-          ))}
-        </tbody>
+    <div className="overflow-x-auto">
+      <table className="f-tab i-table">
+        <thead><tr>{def.cols.map((c) => <th key={c.label}>{c.label}</th>)}</tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={r?.id ?? i}>{def.cols.map((c) => <td key={c.label}>{c.cell(r)}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );
 }
 
-function TabSkeleton() {
-  return <div className="space-y-3">
-    <div className="grid grid-cols-3 gap-3">{[0,1,2].map(i => <div key={i} className="h-16 rounded-lg bg-[var(--f-surface-sunken)] animate-pulse" />)}</div>
-    <div className="h-40 rounded-lg bg-[var(--f-surface-sunken)] animate-pulse" />
-  </div>;
-}
-
-// ── Tab Components ────────────────────────────────────────────────────────────
-
-function OrdersTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-orders', bizId], queryFn: () => bizApi.orders(bizId), retry: false });
-  const orders = data?.orders || data?.data || [];
-  if (isLoading) return <TabSkeleton />;
-  return <div className="space-y-4">
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-      <StatPill label="Total" value={data?.total ?? orders.length} icon={ReceiptText} />
-      <StatPill label="Completed" value={orders.filter(o => ['DELIVERED','COMPLETED'].includes(o.status)).length} icon={CheckCircle2} color="text-[var(--f-ok)]" />
-      <StatPill label="Pending" value={orders.filter(o => ['PENDING','CONFIRMED'].includes(o.status)).length} icon={Clock} color="text-[var(--f-warn)]" />
-      <StatPill label="Cancelled" value={orders.filter(o => o.status === 'CANCELLED').length} icon={XCircle} color="text-[var(--f-bad)]" />
+/** @param {{ label: string, value: import('react').ReactNode }} props */
+function Fact({ label, value }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-b border-[var(--line)] py-1.5 last:border-0">
+      <span className="text-[12px] text-[var(--text-3)]">{label}</span>
+      <span className="min-w-0 text-right text-[12.5px] text-[var(--text)]">{value ?? '—'}</span>
     </div>
-    <DataTable emptyLabel="No orders found" rows={orders} columns={[
-      { key:'id', label:'Order ID', render:r => <span className="font-mono text-[10px] text-ink-3">{(r.id||'').slice(0,8)}…</span> },
-      { key:'customer', label:'Customer', render:r => r.user?.username || r.customerName || '—' },
-      { key:'total', label:'Total', render:r => fmtMoney(r.totalAmount || r.total) },
-      { key:'status', label:'Status', render:r => { const m={DELIVERED:'ok',COMPLETED:'ok',PENDING:'warn',CONFIRMED:'info',CANCELLED:'bad',DISPUTED:'bad'}; return <StatusBadge label={r.status} variant={m[r.status]||'neutral'} />; }},
-      { key:'created', label:'Placed', render:r => rel(r.createdAt||r.created_date) },
-    ]} />
-  </div>;
-}
-
-function EmployeesTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-employees', bizId], queryFn: () => bizApi.employees(bizId), retry: false });
-  const employees = data?.employees || data?.data || [];
-  if (isLoading) return <TabSkeleton />;
-  return <div className="space-y-4">
-    <div className="grid grid-cols-3 gap-3">
-      <StatPill label="Total Staff" value={employees.length} icon={Users} />
-      <StatPill label="Active" value={employees.filter(e => e.status === 'ACTIVE').length} icon={CheckCircle2} color="text-[var(--f-ok)]" />
-      <StatPill label="On Leave" value={employees.filter(e => e.status === 'ON_LEAVE').length} icon={Clock} color="text-[var(--f-warn)]" />
-    </div>
-    <DataTable emptyLabel="No employees" rows={employees} columns={[
-      { key:'name', label:'Employee', render:r => <div><p className="font-medium text-[var(--f-text)]">{r.user?.fullName||r.name||'—'}</p><p className="text-ink-3">{r.role}</p></div> },
-      { key:'department', label:'Dept', render:r => r.department||'—' },
-      { key:'status', label:'Status', render:r => { const m={ACTIVE:'ok',ON_LEAVE:'warn',TERMINATED:'bad',SUSPENDED:'bad'}; return <StatusBadge label={r.status} variant={m[r.status]||'neutral'} />; }},
-      { key:'hired', label:'Hired', render:r => r.hireDate ? new Date(r.hireDate).toLocaleDateString() : '—' },
-    ]} />
-  </div>;
-}
-
-function FinanceTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-finance', bizId], queryFn: () => bizApi.finance(bizId), retry: false });
-  const fin = data?.finance || data || {};
-  if (isLoading) return <TabSkeleton />;
-  return <div className="space-y-4">
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-      <StatPill label="Revenue" value={fmtMoney(fin.totalRevenue||fin.totalIncome)} icon={TrendingUp} color="text-[var(--f-ok)]" />
-      <StatPill label="Expenses" value={fmtMoney(fin.totalExpenses||fin.totalExpense)} icon={Wallet} color="text-[var(--f-bad)]" />
-      <StatPill label="Net P&L" value={fmtMoney(fin.netPnl||fin.netProfitLoss)} icon={BarChart3} />
-      <StatPill label="Escrow" value={fmtMoney(fin.escrowHeld)} icon={CheckCircle2} color="text-[var(--f-warn)]" />
-    </div>
-    {(!fin.totalRevenue && !fin.totalIncome) && <p className="text-center text-xs text-ink-3 py-6">No financial data available</p>}
-  </div>;
-}
-
-function HotelRoomsTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-hotel-rooms', bizId], queryFn: () => bizApi.hotelRooms(bizId), retry: false });
-  const rooms = data?.rooms || data?.data || [];
-  if (isLoading) return <TabSkeleton />;
-  const byStatus = rooms.reduce((a, r) => { a[r.status] = (a[r.status]||0)+1; return a; }, {});
-  return <div className="space-y-4">
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-      <StatPill label="Total Rooms" value={rooms.length} icon={BedDouble} />
-      <StatPill label="Available" value={byStatus.AVAILABLE||0} icon={CheckCircle2} color="text-[var(--f-ok)]" />
-      <StatPill label="Occupied" value={byStatus.OCCUPIED||0} icon={Users} color="text-[var(--f-warn)]" />
-      <StatPill label="Dirty/Cleaning" value={(byStatus.DIRTY||0)+(byStatus.CLEANING||0)} icon={AlertTriangle} color="text-[var(--f-bad)]" />
-    </div>
-    <DataTable emptyLabel="No rooms configured" rows={rooms} columns={[
-      { key:'number', label:'Room', render:r => <span className="font-bold text-[var(--f-text)]">{r.roomNumber||r.number}</span> },
-      { key:'type', label:'Type', render:r => r.roomType||r.type||'—' },
-      { key:'floor', label:'Floor', render:r => r.floor??'—' },
-      { key:'status', label:'Status', render:r => { const m={AVAILABLE:'ok',OCCUPIED:'warn',DIRTY:'bad',CLEANING:'info',MAINTENANCE:'bad',BLOCKED:'neutral'}; return <StatusBadge label={r.status} variant={m[r.status]||'neutral'} />; }},
-      { key:'price', label:'Rate/Night', render:r => r.pricePerNight ? fmtMoney(r.pricePerNight) : '—' },
-    ]} />
-  </div>;
-}
-
-function HousekeepingTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-housekeeping', bizId], queryFn: () => bizApi.housekeeping(bizId), retry: false });
-  const tasks = data?.tasks || data?.data || [];
-  if (isLoading) return <TabSkeleton />;
-  return <div className="space-y-4">
-    <div className="grid grid-cols-3 gap-3">
-      <StatPill label="Total Tasks" value={tasks.length} icon={CheckCircle2} />
-      <StatPill label="Pending" value={tasks.filter(t => t.status==='PENDING').length} icon={Clock} color="text-[var(--f-warn)]" />
-      <StatPill label="Completed" value={tasks.filter(t => t.status==='COMPLETED').length} icon={CheckCircle2} color="text-[var(--f-ok)]" />
-    </div>
-    <DataTable emptyLabel="No housekeeping tasks" rows={tasks} columns={[
-      { key:'room', label:'Room', render:r => r.hotelRoom?.roomNumber||r.roomNumber||'—' },
-      { key:'type', label:'Task', render:r => r.taskType||r.type||'—' },
-      { key:'assigned', label:'Assigned To', render:r => r.assignedTo?.user?.fullName||r.assignedName||'Unassigned' },
-      { key:'status', label:'Status', render:r => { const m={PENDING:'warn',IN_PROGRESS:'info',COMPLETED:'ok',INSPECTING:'info'}; return <StatusBadge label={r.status} variant={m[r.status]||'neutral'} />; }},
-      { key:'due', label:'Due', render:r => rel(r.dueAt||r.scheduledAt) },
-    ]} />
-  </div>;
-}
-
-function KitchenTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-kitchen', bizId], queryFn: () => bizApi.kitchenOrders(bizId), retry: false });
-  const orders = data?.orders || data?.data || [];
-  if (isLoading) return <TabSkeleton />;
-  return <div className="space-y-4">
-    <div className="grid grid-cols-3 gap-3">
-      <StatPill label="Active" value={orders.filter(o=>o.status==='IN_PROGRESS').length} icon={ChefHat} color="text-[var(--f-warn)]" />
-      <StatPill label="Queued" value={orders.filter(o=>o.status==='QUEUED').length} icon={Clock} />
-      <StatPill label="Done Today" value={orders.filter(o=>o.status==='COMPLETED').length} icon={CheckCircle2} color="text-[var(--f-ok)]" />
-    </div>
-    <DataTable emptyLabel="No kitchen orders" rows={orders} columns={[
-      { key:'ticket', label:'Ticket #', render:r => <span className="font-mono font-bold text-[var(--f-text)]">#{r.ticketNumber||r.id?.slice(-4)}</span> },
-      { key:'table', label:'Table', render:r => r.tableName||r.tableNumber||'—' },
-      { key:'items', label:'Items', render:r => r.items?.length||r.itemCount||0 },
-      { key:'status', label:'Status', render:r => { const m={QUEUED:'neutral',IN_PROGRESS:'warn',READY:'ok',COMPLETED:'ok',BUMPED:'info'}; return <StatusBadge label={r.status} variant={m[r.status]||'neutral'} />; }},
-      { key:'age', label:'Age', render:r => rel(r.createdAt) },
-    ]} />
-  </div>;
-}
-
-function TablesTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-tables', bizId], queryFn: () => bizApi.tables(bizId), retry: false });
-  const tables = data?.tables || data?.data || [];
-  if (isLoading) return <TabSkeleton />;
-  return <div className="space-y-4">
-    <div className="grid grid-cols-3 gap-3">
-      <StatPill label="Total Tables" value={tables.length} icon={UtensilsCrossed} />
-      <StatPill label="Occupied" value={tables.filter(t=>t.status==='OCCUPIED').length} icon={Users} color="text-[var(--f-warn)]" />
-      <StatPill label="Available" value={tables.filter(t=>t.status==='AVAILABLE').length} icon={CheckCircle2} color="text-[var(--f-ok)]" />
-    </div>
-    <DataTable emptyLabel="No tables" rows={tables} columns={[
-      { key:'name', label:'Table', render:r => <span className="font-bold text-[var(--f-text)]">{r.tableName||r.name}</span> },
-      { key:'section', label:'Section', render:r => r.sectionName||r.section||'—' },
-      { key:'capacity', label:'Cap.', render:r => r.capacity??'—' },
-      { key:'status', label:'Status', render:r => { const m={AVAILABLE:'ok',OCCUPIED:'warn',RESERVED:'info',CLEANING:'neutral'}; return <StatusBadge label={r.status} variant={m[r.status]||'neutral'} />; }},
-    ]} />
-  </div>;
-}
-
-function FleetTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-fleet', bizId], queryFn: () => bizApi.fleet(bizId), retry: false });
-  const vehicles = data?.vehicles || data?.data || [];
-  if (isLoading) return <TabSkeleton />;
-  return <div className="space-y-4">
-    <div className="grid grid-cols-3 gap-3">
-      <StatPill label="Total Vehicles" value={vehicles.length} icon={Truck} />
-      <StatPill label="Active" value={vehicles.filter(v=>v.status==='ACTIVE').length} icon={CheckCircle2} color="text-[var(--f-ok)]" />
-      <StatPill label="Maintenance" value={vehicles.filter(v=>v.status==='MAINTENANCE').length} icon={AlertTriangle} color="text-[var(--f-bad)]" />
-    </div>
-    <DataTable emptyLabel="No vehicles" rows={vehicles} columns={[
-      { key:'reg', label:'Reg. No.', render:r => <span className="font-mono font-bold text-[var(--f-text)]">{r.registrationNumber||r.plateNumber||'—'}</span> },
-      { key:'make', label:'Vehicle', render:r => `${r.make||''} ${r.model||''}`.trim()||'—' },
-      { key:'capacity', label:'Seats', render:r => r.capacity??'—' },
-      { key:'status', label:'Status', render:r => { const m={ACTIVE:'ok',INACTIVE:'neutral',MAINTENANCE:'bad',RETIRED:'neutral'}; return <StatusBadge label={r.status} variant={m[r.status]||'neutral'} />; }},
-    ]} />
-  </div>;
-}
-
-function DriversTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-drivers', bizId], queryFn: () => bizApi.drivers(bizId), retry: false });
-  const drivers = data?.drivers || data?.data || [];
-  if (isLoading) return <TabSkeleton />;
-  return <div className="space-y-4">
-    <div className="grid grid-cols-3 gap-3">
-      <StatPill label="Total Drivers" value={drivers.length} icon={UserCog} />
-      <StatPill label="On Duty" value={drivers.filter(d=>d.status==='ON_DUTY').length} icon={CheckCircle2} color="text-[var(--f-ok)]" />
-      <StatPill label="Off Duty" value={drivers.filter(d=>d.status==='OFF_DUTY').length} icon={Clock} color="text-[var(--f-warn)]" />
-    </div>
-    <DataTable emptyLabel="No drivers" rows={drivers} columns={[
-      { key:'name', label:'Driver', render:r => <span className="font-medium text-[var(--f-text)]">{r.user?.fullName||r.name||'—'}</span> },
-      { key:'license', label:'License', render:r => <span className="font-mono text-[10px]">{r.licenseNumber||'—'}</span> },
-      { key:'vehicle', label:'Vehicle', render:r => r.vehicle?.registrationNumber||r.vehiclePlate||'—' },
-      { key:'status', label:'Status', render:r => { const m={ON_DUTY:'ok',OFF_DUTY:'neutral',SUSPENDED:'bad',ON_LEAVE:'warn'}; return <StatusBadge label={r.status||'UNKNOWN'} variant={m[r.status]||'neutral'} />; }},
-    ]} />
-  </div>;
-}
-
-function TripsTab({ bizId }) {
-  const { data, isLoading } = useQuery({ queryKey: ['admin-biz-trips', bizId], queryFn: () => bizApi.trips(bizId), retry: false });
-  const trips = data?.trips || data?.data || [];
-  if (isLoading) return <TabSkeleton />;
-  return <div className="space-y-4">
-    <div className="grid grid-cols-3 gap-3">
-      <StatPill label="Total Trips" value={trips.length} icon={Route} />
-      <StatPill label="Active" value={trips.filter(t=>t.status==='IN_PROGRESS').length} icon={Bus} color="text-[var(--f-ok)]" />
-      <StatPill label="Scheduled" value={trips.filter(t=>t.status==='SCHEDULED').length} icon={CalendarCheck} color="text-[var(--f-info)]" />
-    </div>
-    <DataTable emptyLabel="No trips" rows={trips} columns={[
-      { key:'route', label:'Route', render:r => <span className="font-medium text-[var(--f-text)]">{r.routeName||r.route?.name||'—'}</span> },
-      { key:'driver', label:'Driver', render:r => r.driver?.user?.fullName||'—' },
-      { key:'pax', label:'Pax', render:r => `${r.boardedCount||0}/${r.capacity||'?'}` },
-      { key:'status', label:'Status', render:r => { const m={SCHEDULED:'info',IN_PROGRESS:'ok',COMPLETED:'neutral',CANCELLED:'bad'}; return <StatusBadge label={r.status} variant={m[r.status]||'neutral'} />; }},
-      { key:'dep', label:'Departure', render:r => r.departureTime ? new Date(r.departureTime).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}) : '—' },
-    ]} />
-  </div>;
-}
-
-function buildTabs(category) {
-  const specific = {
-    HOTEL:      [{ id:'rooms', label:'Rooms', icon:BedDouble, component:HotelRoomsTab }, { id:'housekeeping', label:'Housekeeping', icon:CheckCircle2, component:HousekeepingTab }],
-    RESTAURANT: [{ id:'kitchen', label:'Kitchen', icon:ChefHat, component:KitchenTab }, { id:'tables', label:'Tables', icon:UtensilsCrossed, component:TablesTab }],
-    TRANSIT:    [{ id:'fleet', label:'Fleet', icon:Truck, component:FleetTab }, { id:'drivers', label:'Drivers', icon:UserCog, component:DriversTab }, { id:'trips', label:'Trips', icon:Route, component:TripsTab }],
-  };
-  return [...(specific[category]||[]),
-    { id:'orders', label:'Orders', icon:ReceiptText, component:OrdersTab },
-    { id:'employees', label:'Employees', icon:Users, component:EmployeesTab },
-    { id:'finance', label:'Finance', icon:Wallet, component:FinanceTab },
-  ];
+  );
 }
 
 export default function BusinessDetail() {
-  const { bizId } = useParams();
+  const { bizId = '' } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [activeTab, setActiveTab] = useState(null);
+  const rights = useRights();
+  const [tab, setTab] = useState(/** @type {string | null} */ (null));
+  const [dialog, setDialog] = useState(/** @type {null | 'suspend' | 'unsuspend'} */ (null));
+  const [error, setError] = useState(/** @type {string | null} */ (null));
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['admin-business-detail', bizId],
-    queryFn: () => bizApi.detail(bizId),
-    retry: 1,
+  const lookup = useQuery({
+    queryKey: ['compliance', 'business', 'row', bizId],
+    queryFn: () => bizApi.find({ q: bizId, limit: '50' }),
+    enabled: !!bizId,
+  });
+  const found = findBusinessRow(lookup.data, bizId);
+  const row = found?.row ?? null;
+  const profileQ = useQuery({
+    queryKey: ['compliance', 'business', 'profile', row?.id],
+    queryFn: () => bizApi.profile(/** @type {string} */ (row?.id)),
+    enabled: !!row?.id,
+  });
+  const p = readBusinessProfile(profileQ.data);
+
+  const act = useMutation({
+    mutationFn: /** @param {{ act: 'suspend' | 'unsuspend', reason?: string }} v */ (v) => (
+      v.act === 'suspend' ? bizApi.suspend(bizId, v.reason) : bizApi.unsuspend(bizId)),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ['compliance', 'business'] });
+      qc.invalidateQueries({ queryKey: ['compliance', 'businesses'] });
+      qc.invalidateQueries({ queryKey: ['compliance', 'biz-count'] });
+      setDialog(null);
+      toast.success(v.act === 'suspend' ? 'Business suspended' : 'Business reinstated');
+    },
+    onError: (e) => { rights.heard('business.manage', e); setError(e.message); },
   });
 
-  const biz = data?.business || data?.data || data;
-  const suspendMut = useMutation({
-    mutationFn: /** @param {{ reason: string }} data */ ({ reason }) => bizApi.suspend(bizId, reason),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-business-detail', bizId] }); toast.success('Business suspended'); },
-    onError: (e) => toast.error(e.message || 'Failed'),
-  });
-  const unsuspendMut = useMutation({
-    mutationFn: () => bizApi.unsuspend(bizId),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-business-detail', bizId] }); toast.success('Business reinstated'); },
-    onError: (e) => toast.error(e.message || 'Failed'),
-  });
+  const back = <Button icon={ArrowLeft} variant="ghost" onClick={() => navigate('/businesses')}>All businesses</Button>;
 
-  const category = biz?.category || 'GENERAL';
-  const meta = CATEGORY_META[category] || { icon: Building2, label: category, tint: 'general', color: 'text-ink-2', bg: 'bg-[var(--f-surface-sunken)]' };
-  const CategoryIcon = meta.icon;
-  const tabs = buildTabs(category);
-  const currentTab = activeTab ?? tabs[0]?.id;
-  const ActiveComponent = tabs.find(t => t.id === currentTab)?.component;
-  const kyb = KYB_BADGE[biz?.kybStatus] || KYB_BADGE.UNVERIFIED;
+  if (lookup.isLoading) {
+    return (<>
+      <PageHead title="Business" lede={bizId} actions={back} />
+      <div className="grid gap-3">{[0, 1, 2].map((i) => <Skel key={i} h={90} />)}</div>
+    </>);
+  }
+  if (lookup.isError || !found) {
+    return (<>
+      <PageHead title="Business" lede={bizId} actions={back} />
+      <Card><Failed title={lookup.isError ? (refusalOf(lookup.error) ? 'You cannot see this business.' : 'This business could not be loaded.') : 'The business came back in a shape this page does not read.'}
+        body={lookup.isError ? failureText(lookup.error) : undefined} onRetry={() => lookup.refetch()} /></Card>
+    </>);
+  }
+  if (!row) {
+    return (<>
+      <PageHead title="Business" lede={bizId} actions={back} />
+      <Card><Empty icon={Building2} title="No business has this id" body={`Nothing on Azaman is ${bizId}. It may have been deleted.`} /></Card>
+    </>);
+  }
 
-  if (isLoading) return (
-    <div className="space-y-4 p-4">
-      {[1,2,3].map(i => <div key={i} className="h-20 rounded-xl bg-[var(--f-surface-sunken)] animate-pulse" />)}
-    </div>
-  );
-
-  if (isError || !biz || typeof biz !== 'object' || !biz.businessName) return (
-    <div className="flex flex-col items-center justify-center py-24 gap-4 text-center">
-      <Building2 className="h-10 w-10 text-ink-3 opacity-40" />
-      <p className="text-sm text-ink-3">Business not found.</p>
-      <Button variant="secondary" onClick={() => navigate('/businesses')}>
-        <ArrowLeft className="h-4 w-4" /> Back to Businesses
-      </Button>
-    </div>
-  );
+  const suspended = p ? p.isSuspended : row.isSuspended;
+  const suspendReason = p ? p.suspendReason : row.suspendReason;
+  const category = p?.category || null;
+  const tabs = ['orders', 'employees', ...(category && VERTICAL[category] ? VERTICAL[category] : [])];
+  const currentTab = tab && tabs.includes(tab) ? tab : tabs[0];
+  const may = rights.can('business.manage');
 
   return (
-    <div className="space-y-5" data-vertical={meta.tint}>
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-ink-3">
-        <button onClick={() => navigate('/businesses')}
-          className="flex items-center gap-1 hover:text-[var(--f-text)] transition-colors">
-          <ArrowLeft className="h-4 w-4" /> Businesses
-        </button>
-        <ChevronRight className="h-3.5 w-3.5" />
-        <span className="text-[var(--f-text)] font-medium truncate">{biz.businessName}</span>
+    <>
+      <PageHead
+        title={p?.businessName || row.businessName}
+        lede={[row.bizId, category ? CATEGORY_LABELS[category] || category : null, row.owner?.username ? `owned by @${row.owner.username}` : null].filter(Boolean).join(' · ')}
+        actions={<>
+          {back}
+          <Button icon={RefreshCw} onClick={() => { lookup.refetch(); profileQ.refetch(); }}>Refresh</Button>
+          {may ? (suspended
+            ? <Button variant="primary" icon={ShieldCheck} onClick={() => { setError(null); setDialog('unsuspend'); }}>Reinstate</Button>
+            : <Button variant="danger" icon={Ban} onClick={() => { setError(null); setDialog('suspend'); }}>Suspend</Button>) : null}
+        </>}
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Tag status={row.kybStatus || undefined} />
+          {suspended ? <Tag tone="bad">Suspended{suspendReason ? `: ${suspendReason}` : ''}</Tag> : <Tag tone="ok">Active</Tag>}
+          {p?.isPausedByOwner && <Tag tone="warn">Paused by owner</Tag>}
+          {p?.storefrontDisabled && <Tag tone="bad">Storefront switched off</Tag>}
+          {p && p.isPubliclyDiscoverable === false && <Tag tone="neutral">Hidden from discovery</Tag>}
+          <Link to="/business-kyb" className="ml-1 inline-flex items-center gap-1 text-[12px] text-[var(--accent-ink)] hover:underline"><FileCheck size={12} /> KYB queue</Link>
+          {!may && <span className="text-[11.5px] text-[var(--text-3)]">Suspending: {rights.why('business.manage')}</span>}
+        </div>
+      </PageHead>
+
+      <div className="i-stat-row">
+        <StatCard label="Escrows completed" icon={ShieldCheck}
+          value={row.completedEscrows != null && row.totalEscrows != null ? `${row.completedEscrows} of ${row.totalEscrows}` : null}
+          failed={row.totalEscrows == null} />
+        <StatCard label="Escrow volume" icon={TrendingUp} value={usdc(row.totalVolumeUsdc)} hint="USDC, all time" failed={row.totalVolumeUsdc == null} />
+        <StatCard label="Rating" icon={Star} loading={profileQ.isLoading} failed={profileQ.isError || (profileQ.isSuccess && !p)}
+          value={p ? (p.reviewCount ? `${(p.averageRating ?? 0).toFixed(2)} ★` : 'No reviews') : null}
+          hint={p?.reviewCount ? `${p.reviewCount} review${p.reviewCount === 1 ? '' : 's'}` : undefined} />
+        <StatCard label="Followers" icon={Users} loading={profileQ.isLoading} failed={profileQ.isError || (profileQ.isSuccess && (!p || p.counts.followers == null))}
+          value={p?.counts.followers != null ? p.counts.followers.toLocaleString('en-US') : null} />
       </div>
 
-      {/* Hero */}
-      <motion.div initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0 }} transition={{ duration:0.2 }}
-        className="rounded-xl border border-[var(--f-line)] bg-[var(--f-surface-raised)] overflow-hidden">
-        <div className="h-20 relative overflow-hidden"
-          style={{ background:'linear-gradient(135deg, hsl(var(--f-tint) var(--f-tint-sat) 15%) 0%, hsl(var(--f-tint) var(--f-tint-sat) 28%) 100%)' }}>
-          {biz.coverPhotoUrl && <img src={biz.coverPhotoUrl} alt="" className="absolute inset-0 w-full h-full object-cover opacity-30" />}
-          <div className={`absolute top-3 right-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${meta.bg} ${meta.color}`}>
-            <CategoryIcon className="h-3 w-3" />{meta.label}
-          </div>
-        </div>
-        <div className="px-5 pb-5">
-          <div className="flex items-end gap-4 -mt-7 mb-4">
-            <div className="w-14 h-14 rounded-xl border-2 border-[var(--f-surface-raised)] bg-[var(--f-surface-sunken)] overflow-hidden shrink-0 shadow-md">
-              {biz.logoUrl
-                ? <img src={biz.logoUrl} alt={biz.businessName} className="w-full h-full object-cover" />
-                : <div className="w-full h-full flex items-center justify-center"><CategoryIcon className="h-5 w-5 text-ink-3" /></div>}
+      {profileQ.isError || (profileQ.isSuccess && !p) ? (
+        <section className="i-section" style={{ marginTop: 26 }}>
+          <Card><Failed title={profileQ.isError ? `The full profile could not be loaded: ${failureText(profileQ.error)}` : 'The full profile came back in a shape this page does not read.'}
+            onRetry={() => profileQ.refetch()} /></Card>
+        </section>
+      ) : profileQ.isLoading || !p ? (
+        <section className="i-section" style={{ marginTop: 26 }}><Skel h={160} /></section>
+      ) : (
+        <>
+          <section className="i-section" style={{ marginTop: 26 }}>
+            <div className="i-section__head"><div><h2 className="i-h2">About</h2><p className="i-section__lede">What the owner says about the business, and how to reach it.</p></div></div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <Card className="p-4">
+                {p.description ? <p className="mb-2 text-[13px] text-[var(--text-2)]">{p.description}</p> : <p className="mb-2 text-[12.5px] text-[var(--text-3)]">No description.</p>}
+                <Fact label="Category" value={category ? CATEGORY_LABELS[category] || category : null} />
+                <Fact label="Joined" value={day(p.createdAt)} />
+                <Fact label="Verified" value={p.verifiedAt ? day(p.verifiedAt) : 'Not yet'} />
+                <Fact label="Website" value={p.website ? <a href={p.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[var(--accent-ink)] hover:underline"><Globe size={12} />{p.website}</a> : null} />
+              </Card>
+              <Card className="p-4">
+                <Fact label="Owner" value={row.owner?.username ? `@${row.owner.username}` : null} />
+                <Fact label="Owner email" value={row.owner?.email} />
+                <Fact label="Business email" value={p.contactEmail} />
+                <Fact label="Phone" value={p.phoneNumber} />
+                <Fact label="Address" value={[p.address, p.country].filter(Boolean).join(', ') || null} />
+              </Card>
             </div>
-            <div className="flex-1 min-w-0 pt-6">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl font-bold text-[var(--f-text)] truncate">{biz.businessName}</h1>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${kyb.cls}`}>{kyb.label}</span>
-                {biz.isSuspended && <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-[var(--f-bad-bg)] text-[var(--f-bad)]">Suspended</span>}
-              </div>
-              <p className="text-xs text-ink-3 font-mono mt-0.5">{biz.bizId}</p>
-            </div>
-            <div className="flex gap-2 shrink-0">
-              <Button variant="ghost" size="sm" onClick={() => qc.invalidateQueries({ queryKey: ['admin-business-detail', bizId] })}>
-                <RefreshCw className="h-3.5 w-3.5" />
-              </Button>
-              {biz.isSuspended
-                ? <Button variant="secondary" size="sm" loading={unsuspendMut.isPending} onClick={() => unsuspendMut.mutate()}>
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Reinstate
-                  </Button>
-                : <Button variant="danger" size="sm" loading={suspendMut.isPending}
-                    onClick={() => { const r = window.prompt('Reason for suspension:'); if (r?.trim()) suspendMut.mutate({ reason: r }); }}>
-                    <Ban className="h-3.5 w-3.5" /> Suspend
-                  </Button>}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              { label:'Owner',  value:biz.user?.username||biz.owner?.username||'—', icon:Users },
-              { label:'Rating', value:biz.averageRating ? `${Number(biz.averageRating).toFixed(1)} ★` : '—', icon:Star },
-              { label:'Country',value:biz.country||'—', icon:MapPin },
-              { label:'Volume', value:fmtMoney(biz.totalVolume), icon:TrendingUp },
-            ].map(({ label, value, icon: Icon }) => (
-              <div key={label} className="flex items-start gap-2 p-2.5 rounded-lg bg-[var(--f-surface-sunken)] border border-[var(--f-line)]">
-                <Icon className="h-3.5 w-3.5 text-ink-3 mt-0.5 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[10px] text-ink-3 uppercase tracking-wide">{label}</p>
-                  <p className="text-xs font-medium text-[var(--f-text)] mt-0.5 truncate">{value}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-          {biz.description && <p className="mt-3 text-xs text-ink-2 leading-relaxed">{biz.description}</p>}
-        </div>
-      </motion.div>
+          </section>
 
-      {/* Tabs */}
-      <div>
-        <div className="flex gap-0.5 border-b border-[var(--f-line)] overflow-x-auto" style={{ scrollbarWidth:'none' }}>
-          {tabs.map(tab => {
-            const Icon = tab.icon;
-            const isActive = currentTab === tab.id;
-            return (
-              <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-all ${
-                  isActive ? 'border-[var(--f-tint-color)] text-[var(--f-tint-color)]'
-                    : 'border-transparent text-ink-3 hover:text-[var(--f-text)]'
-                }`}>
-                <Icon className="h-3.5 w-3.5" />{tab.label}
-              </button>
-            );
-          })}
+          <section className="i-section">
+            <div className="i-section__head"><div><h2 className="i-h2">Places ({p.locations.length})</h2></div></div>
+            {p.locations.length ? (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {p.locations.map((l) => (
+                  <Card key={l.id} className="flex items-start gap-2 p-3">
+                    <MapPin size={15} className="mt-0.5 flex-none text-[var(--accent-ink)]" />
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold text-[var(--text)]">{l.label || 'Unnamed'}{l.isPrimary ? ' (main)' : ''}</div>
+                      <div className="text-[12px] text-[var(--text-3)]">{[l.address, l.city, l.region].filter(Boolean).join(', ') || 'No address'}</div>
+                      {!l.isActive && <Tag tone="neutral">Closed</Tag>}
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            ) : <Card><Empty icon={MapPin} title="No places yet" /></Card>}
+          </section>
+
+          <section className="i-section">
+            <div className="i-section__head"><div><h2 className="i-h2">Products</h2><p className="i-section__lede">The newest ten.</p></div></div>
+            {p.products.length ? (
+              <Card className="overflow-x-auto">
+                <table className="f-tab i-table">
+                  <thead><tr><th>Product</th><th className="text-right">Price</th><th className="text-right">Orders</th><th>On sale</th></tr></thead>
+                  <tbody>{p.products.map((pr) => (
+                    <tr key={pr.id}>
+                      <td>{pr.name}</td>
+                      <td className="f-num text-right">{usdc(pr.priceUsdc) ?? '—'}</td>
+                      <td className="f-num text-right">{pr.totalOrders ?? '—'}</td>
+                      <td>{pr.isActive ? <Tag tone="ok">Yes</Tag> : <Tag tone="neutral">No</Tag>}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </Card>
+            ) : <Card><Empty icon={Package} title="No products yet" /></Card>}
+            <p className="text-[12px] text-[var(--text-3)]">
+              {[['ad posts', p.counts.adPosts], ['reservations', p.counts.reservations], ['dine-in tabs', p.counts.dineInTabs], ['transit trips', p.counts.transitTrips], ['showcases', p.counts.showcase]]
+                .filter(([, n]) => n != null).map(([l, n]) => `${n} ${l}`).join(' · ')}
+            </p>
+          </section>
+        </>
+      )}
+
+      <section className="i-section" style={{ marginTop: 26 }}>
+        <div className="i-section__head">
+          <div><h2 className="i-h2">Operations</h2><p className="i-section__lede">The business's day-to-day records, as its own staff see them.</p></div>
+          <Segmented ariaLabel="Operations" options={tabs.map((t) => ({ value: t, label: OPS[t].label }))} value={currentTab} onChange={setTab} />
         </div>
-        <AnimatePresence mode="wait">
-          <motion.div key={currentTab} initial={{ opacity:0, y:4 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-4 }}
-            transition={{ duration:0.15 }} className="pt-4">
-            {ActiveComponent && <ActiveComponent bizId={biz.id || bizId} />}
-          </motion.div>
-        </AnimatePresence>
-      </div>
-    </div>
+        <Card className="p-4"><OpsPanel key={currentTab} bizId={bizId} tab={currentTab} /></Card>
+      </section>
+
+      <DecisionDialog
+        open={dialog === 'suspend'}
+        onClose={() => setDialog(null)}
+        title={`Suspend ${row.businessName}`}
+        body="The business is hidden and takes no new orders or bookings until it is reinstated."
+        reason="required"
+        reasonLabel="Reason (kept with the business)"
+        confirmLabel="Suspend business"
+        tone="danger"
+        pending={act.isPending}
+        error={error}
+        onConfirm={(reason) => act.mutate({ act: 'suspend', reason })}
+      />
+      <DecisionDialog
+        open={dialog === 'unsuspend'}
+        onClose={() => setDialog(null)}
+        title={`Reinstate ${row.businessName}`}
+        body={suspendReason ? `It was suspended because: ${suspendReason}` : 'It can take orders and bookings again straight away.'}
+        confirmLabel="Reinstate business"
+        pending={act.isPending}
+        error={error}
+        onConfirm={() => act.mutate({ act: 'unsuspend' })}
+      />
+    </>
   );
 }

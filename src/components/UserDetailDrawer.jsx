@@ -1,405 +1,329 @@
 /**
- * UserDetailDrawer — slide-in panel showing comprehensive user info
- * Phase 3 Admin Portal enhancement
+ * One person: what the list already said about them, their full record when
+ * the server sends it, and what an admin may do to their account.
  *
- * Tabs: Overview | Activity | Risk & Actions | Audit Log
+ *   GET  /api/admin/users/:id/detail       users.view  → { success, data: { user, recent… } }
+ *   POST /api/admin/users/:id/credit       fees.manage + Idempotency-Key   { amount, reason }
+ *   POST /api/admin/users/:id/role         users.role_change               { role }
+ *   POST /api/admin/users/:id/ban          users.ban / users.unban         { action, reason? }
+ *   POST /api/admin/users/:id/risk-tier    users.risk_tier                 { tier }
+ *
+ * The record route fails at main (it selects fields Trade, Withdrawal,
+ * DisputeResolution and Ad do not have), so the drawer says so and keeps what
+ * the list sent, and the actions, which do not depend on it.
  */
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import api from '@/lib/api';
-import { Badge } from '@/components/forge';
-import { Button } from '@/components/forge';
-import { X, Shield, ShieldCheck, AlertTriangle, DollarSign, Activity, FileText, Clock, TrendingUp, TrendingDown, ArrowUpRight, ArrowDownRight, Hash, Mail, Phone, MapPin, Calendar, Award, Zap, Skull } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { Ban, Copy, Gauge, HandCoins, ShieldCheck, UserCog } from 'lucide-react';
+import api from '@/lib/api';
+import { Button, Input, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Skel, Tag } from '@/components/forge';
+import { Failed } from '@/components/kit';
+import { DecisionDialog } from '@/components/compliance/DecisionDialog';
+import { useRights } from '@/components/compliance/useRights';
+import { BAN_LABELS, RISK_TIERS, ROLES, day, failureText, moment, readUserDetail, usdc } from '@/lib/readers/compliance';
 
-const KYC_COLORS = { VERIFIED: 'bg-ok-bg text-ok', PENDING: 'bg-warn-bg text-warn', REJECTED: 'bg-bad-bg text-bad', UNVERIFIED: 'bg-surface-sunken text-ink-2', NONE: 'bg-surface-sunken text-ink-2' };
-const RISK_COLORS = { STANDARD: 'bg-surface-sunken text-ink-2', TRUSTED: 'bg-ok-bg text-ok', HIGH_RISK: 'bg-bad-bg text-bad' };
-const BAN_COLORS = { ACTIVE: 'bg-ok-bg text-ok', BANNED: 'bg-bad-bg text-bad', TEMP_BANNED: 'bg-warn-bg text-warn' };
-const TRADE_STATUS_COLORS = { COMPLETED: 'bg-ok-bg text-ok', CANCELLED: 'bg-bad-bg text-bad', ESCROWED: 'bg-info-bg text-info', DISPUTED: 'bg-warn-bg text-warn', PENDING: 'bg-surface-sunken text-ink-2' };
-const TX_TYPE_ICONS = { DEPOSIT_CRYPTO: ArrowDownRight, WITHDRAWAL: ArrowUpRight, TRADE_FEE: Zap, ADMIN_CREDIT: DollarSign, REFERRAL_BONUS: Award, PENALTY: Skull };
+const KYC_TAG = { UNVERIFIED: ['neutral', 'KYC not checked'], PENDING: ['warn', 'KYC waiting'], VERIFIED: ['ok', 'KYC verified'], REJECTED: ['bad', 'KYC rejected'] };
+const BAN_TONE = { ACTIVE: 'ok', BANNED_24H: 'warn', BANNED_1W: 'warn', BANNED_INDEF: 'bad' };
+const RISK_LABEL = { STANDARD: 'Standard', TRUSTED: 'Trusted', HIGH_RISK: 'High risk' };
+const BAN_CHOICES = [
+  { value: 'BAN_24H', label: '24 hours' },
+  { value: 'BAN_1W', label: '1 week' },
+  { value: 'BAN_INDEF', label: 'Until lifted' },
+];
 
-function fmtUSD(n) {
-  if (n == null) return '$0.00';
-  return `$${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
+const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `credit-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-function timeAgo(d) {
-  if (!d) return 'never';
-  const diff = Date.now() - new Date(d).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  if (days < 30) return `${days}d ago`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months}mo ago`;
-  return `${Math.floor(months / 12)}y ago`;
-}
-
-function StatTile({ label, value, icon: Icon, color = '' }) {
+/** @param {{ label: string, value: import('react').ReactNode }} props */
+function Fact({ label, value }) {
   return (
-    <div className="bg-surface rounded-xl p-3 border border-line/50">
-      <div className="flex items-center gap-2 mb-1">
-        {Icon && <Icon className={`w-3.5 h-3.5 ${color || 'text-ink-3'}`} />}
-        <span className="text-[10px] uppercase tracking-wide text-ink-3">{label}</span>
-      </div>
-      <p className="text-sm font-semibold text-[var(--f-text)]">{value}</p>
+    <div className="flex items-baseline justify-between gap-3 border-b border-[var(--line)] py-1.5 last:border-0">
+      <span className="text-[12px] text-[var(--text-3)]">{label}</span>
+      <span className="text-right text-[12.5px] text-[var(--text)]">{value ?? '—'}</span>
     </div>
   );
 }
 
-function ListRow({ left, right, status, statusColor }) {
+/** @param {{ title: string, children: import('react').ReactNode }} props */
+function Block({ title, children }) {
   return (
-    <div className="flex items-center justify-between py-2 px-3 rounded-lg hover:bg-surface/30 transition-colors">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm text-[var(--f-text)] truncate">{left}</p>
-      </div>
-      <div className="flex items-center gap-2 ml-2 shrink-0">
-        {right && <span className="text-xs text-ink-2 font-mono">{right}</span>}
-        {status && <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${statusColor}`}>{status}</span>}
-      </div>
-    </div>
+    <section className="grid gap-1">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-3)]">{title}</h3>
+      <div className="rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1">{children}</div>
+    </section>
   );
 }
 
-export default function UserDetailDrawer({ userId, onClose }) {
-  const [tab, setTab] = useState('overview');
-  const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'user-detail', userId],
+/**
+ * @param {object} props
+ * @param {number} props.userId
+ * @param {any} [props.summary]   the row from the list of people
+ * @param {() => void} props.onClose
+ */
+export default function UserDetailDrawer({ userId, summary = null, onClose }) {
+  const qc = useQueryClient();
+  const rights = useRights();
+  const [dialog, setDialog] = useState(/** @type {null | 'credit' | 'role' | 'ban' | 'unban' | 'risk'} */ (null));
+  const [error, setError] = useState(/** @type {string | null} */ (null));
+  const [changed, setChanged] = useState(/** @type {Record<string, any>} */ ({}));
+  const [amount, setAmount] = useState('');
+  const [role, setRole] = useState('USER');
+  const [banAction, setBanAction] = useState('BAN_24H');
+  const [tier, setTier] = useState('STANDARD');
+  const creditKey = useRef(newKey());
+
+  const detail = useQuery({
+    queryKey: ['compliance', 'user-detail', userId],
     queryFn: () => api.users.detail(userId),
     enabled: !!userId,
-    staleTime: 10000,
+    retry: false,
+  });
+  const record = readUserDetail(detail.data);
+  /** What is known now: the list's row, the full record, then what this drawer changed. */
+  const who = { ...(summary || {}), ...(record?.user || {}), ...changed };
+
+  useEffect(() => { creditKey.current = newKey(); }, [amount, dialog]);
+
+  const done = (/** @type {string} */ message, /** @type {Record<string, any>} */ facts = {}) => {
+    setChanged((c) => ({ ...c, ...facts }));
+    setDialog(null);
+    qc.invalidateQueries({ queryKey: ['compliance', 'users'] });
+    qc.invalidateQueries({ queryKey: ['compliance', 'user-detail', userId] });
+    toast.success(message);
+  };
+  const failed = (/** @type {string} */ permission) => (/** @type {any} */ e) => { rights.heard(permission, e); setError(e.message); };
+
+  const credit = useMutation({
+    mutationFn: /** @param {string} reason */ (reason) => api.users.credit(userId, Number(amount), { reason, idempotencyKey: creditKey.current }),
+    onSuccess: (data) => { done(data?.message || 'Credited'); setAmount(''); },
+    onError: failed('fees.manage'),
+  });
+  const changeRole = useMutation({
+    mutationFn: () => api.users.changeRole(userId, role),
+    onSuccess: (data) => done(data?.message || 'Role changed', { role: data?.data?.newRole || role }),
+    onError: failed('users.role_change'),
+  });
+  const ban = useMutation({
+    mutationFn: /** @param {{ action: string, reason?: string }} v */ (v) => api.users.ban(userId, v.action, v.reason),
+    onSuccess: (data, v) => done(data?.message || 'Done', {
+      banStatus: data?.data?.banStatus ?? (v.action === 'UNBAN' ? 'ACTIVE' : who.banStatus),
+      banUntil: data?.data?.banUntil ?? null,
+    }),
+    onError: (e, v) => failed(v.action === 'UNBAN' ? 'users.unban' : 'users.ban')(e),
+  });
+  const risk = useMutation({
+    mutationFn: () => api.users.setRiskTier(userId, tier),
+    onSuccess: (data) => done(data?.message || 'Risk tier set', { withdrawalRiskTier: data?.user?.withdrawalRiskTier || tier }),
+    onError: failed('users.risk_tier'),
   });
 
-  const user = data?.user || {};
-  const trades = data?.recentTrades || [];
-  const withdrawals = data?.recentWithdrawals || [];
-  const transactions = data?.recentTransactions || [];
-  const disputes = data?.recentDisputes || [];
-  const ads = data?.activeAds || [];
-  const actions = data?.recentActions || [];
+  const open = (/** @type {'credit' | 'role' | 'ban' | 'unban' | 'risk'} */ d) => {
+    setError(null);
+    if (d === 'role') setRole(who.role || 'USER');
+    if (d === 'risk') setTier(who.withdrawalRiskTier || 'STANDARD');
+    if (d === 'ban') setBanAction('BAN_24H');
+    setDialog(d);
+  };
+  const name = who.displayName || (who.username ? `@${who.username}` : `User ${userId}`);
+  const banned = who.banStatus && who.banStatus !== 'ACTIVE';
+  const [kycTone, kycLabel] = KYC_TAG[who.kycStatus] || ['neutral', who.kycStatus ? `KYC ${who.kycStatus}` : 'KYC not sent'];
+  const amountOk = Number.isFinite(Number(amount)) && Number(amount) > 0 && /^\d+(\.\d{1,8})?$/.test(amount.trim());
 
-  const avatar = user.profilePictureUrl
-    ? <img src={user.profilePictureUrl} alt="" className="w-full h-full rounded-full object-cover" />
-    : <div className="w-full h-full rounded-full bg-line flex items-center justify-center text-xl font-bold text-[var(--f-text)]">{(user.username || '?')[0]?.toUpperCase()}</div>;
-
-  const online = user.isOnline;
+  /** @type {Array<{ key: 'credit' | 'role' | 'ban' | 'unban' | 'risk', label: string, icon: any, perm: string, danger?: boolean }>} */
+  const ACTIONS = [
+    { key: 'credit', label: 'Credit USDC', icon: HandCoins, perm: 'fees.manage' },
+    { key: 'role', label: 'Change role', icon: UserCog, perm: 'users.role_change' },
+    { key: 'risk', label: 'Risk tier', icon: Gauge, perm: 'users.risk_tier' },
+    banned
+      ? { key: 'unban', label: 'Lift ban', icon: ShieldCheck, perm: 'users.unban' }
+      : { key: 'ban', label: 'Ban', icon: Ban, perm: 'users.ban', danger: true },
+  ];
+  const refusedNotes = ACTIONS.filter((a) => !rights.can(a.perm)).map((a) => `${a.label}: ${rights.why(a.perm)}`);
 
   return (
-    <>
-      <div className="fixed inset-0 f-scrim z-40" onClick={onClose} />
-      <div className="fixed right-0 top-0 bottom-0 w-full max-w-lg bg-surface border-l border-line z-50 overflow-y-auto flex flex-col">
-        {/* Header */}
-        <div className="sticky top-0 bg-surface border-b border-line px-6 py-4 z-10">
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <div className="w-12 h-12 rounded-full overflow-hidden">
-                  {avatar}
-                </div>
-                {online && <div className="absolute bottom-0 right-0 w-3 h-3 bg-ok rounded-full border-2 border-surface" />}
-              </div>
-              <div>
-                <h2 className="text-lg font-bold text-[var(--f-text)]">{user.displayName || user.username}</h2>
-                <div className="flex items-center gap-2 mt-0.5">
-                  {user.azamanId && <span className="text-xs text-ink-3 font-mono">{user.azamanId}</span>}
-                  <Badge className={`${KYC_COLORS[user.kycStatus] || KYC_COLORS.NONE} border-0 text-[10px]`}>{user.kycStatus || 'NONE'}</Badge>
-                  <Badge className={`${BAN_COLORS[user.banStatus] || 'bg-surface-sunken text-ink-2'} border-0 text-[10px]`}>{user.banStatus || 'ACTIVE'}</Badge>
-                </div>
-              </div>
+    <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <SheetContent className="!max-w-lg flex flex-col overflow-y-auto">
+        <SheetHeader className="gap-2 pr-10">
+          <div className="flex items-center gap-3">
+            <div className="grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-full bg-[var(--accent-soft)] text-[15px] font-semibold text-[var(--accent-ink)]">
+              {record?.user.profilePictureUrl
+                ? <img src={record.user.profilePictureUrl} alt="" className="h-full w-full object-cover" />
+                : (who.username || '?')[0]?.toUpperCase()}
             </div>
-            <button onClick={onClose} className="text-ink-3 hover:text-[var(--f-text)] p-1 rounded-lg hover:bg-surface/50">
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          <div className="flex gap-2 mt-3 flex-wrap">
-            <Button size="sm" variant="outline" className="border-line text-ink-2 hover:text-[var(--f-text)] h-7 text-xs">
-              <Mail className="w-3 h-3 mr-1" /> {user.email}
-            </Button>
-            {user.phoneNumber && (
-              <Button size="sm" variant="outline" className="border-line text-ink-2 h-7 text-xs">
-                <Phone className="w-3 h-3 mr-1" /> {user.phoneNumber}
-              </Button>
-            )}
-            {user.country && (
-              <Button size="sm" variant="outline" className="border-line text-ink-2 h-7 text-xs">
-                <MapPin className="w-3 h-3 mr-1" /> {user.country}
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="sticky top-[100px] bg-surface border-b border-line px-6 py-2 flex gap-1 z-10">
-          {[
-            { id: 'overview', label: 'Overview' },
-            { id: 'activity', label: 'Activity' },
-            { id: 'risk', label: 'Risk & Actions' },
-            { id: 'audit', label: 'Audit Log' },
-          ].map(t => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                tab === t.id ? 'bg-line text-[var(--f-text)]' : 'text-ink-2 hover:text-[var(--f-text)]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 px-6 py-4 space-y-4">
-          {isLoading && (
-            <div className="flex items-center justify-center py-12">
-              <div className="w-6 h-6 border-2 border-line border-t-emerald-500 rounded-full animate-spin" />
+            <div className="min-w-0">
+              <SheetTitle className="truncate">{name}</SheetTitle>
+              <SheetDescription className="truncate">{[who.email, who.azamanId, `ID ${userId}`].filter(Boolean).join(' · ')}</SheetDescription>
             </div>
-          )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {who.role && <Tag tone="neutral" dot={false}>{who.role}</Tag>}
+            <Tag tone={kycTone}>{kycLabel}</Tag>
+            {who.banStatus && <Tag tone={BAN_TONE[who.banStatus] || 'neutral'}>{BAN_LABELS[who.banStatus] || who.banStatus}{who.banUntil ? ` until ${moment(who.banUntil)}` : ''}</Tag>}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {ACTIONS.filter((a) => rights.can(a.perm)).map((a) => (
+              <Button key={a.key} size="sm" icon={a.icon} variant={a.danger ? 'danger' : 'secondary'} onClick={() => open(a.key)}>{a.label}</Button>
+            ))}
+            <Button size="sm" variant="ghost" icon={Copy} onClick={() => { navigator.clipboard?.writeText(String(userId)).then(() => toast.success('User ID copied'), () => toast.error('Could not copy')); }}>Copy ID</Button>
+          </div>
+          {refusedNotes.length > 0 && <p className="text-[11.5px] text-[var(--text-3)]">{refusedNotes.join(' ')}</p>}
+        </SheetHeader>
 
-          {!isLoading && tab === 'overview' && (
+        <div className="grid flex-1 content-start gap-4 p-4">
+          {detail.isLoading ? (
+            <div className="grid gap-2">{[0, 1, 2].map((i) => <Skel key={i} h={70} />)}</div>
+          ) : detail.isError || !record ? (
             <>
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Account</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <StatTile label="Role" value={user.role || '—'} icon={Shield} />
-                  <StatTile label="Vendor Level" value={user.vendorLevel || '—'} icon={Award} color="text-warn" />
-                  <StatTile label="Joined" value={user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'} icon={Calendar} />
-                  <StatTile label="Last Login" value={timeAgo(user.lastLoginAt)} icon={Clock} color={online ? 'text-ok' : ''} />
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Balances</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <StatTile label="Available" value={fmtUSD(user.availableBalance)} icon={DollarSign} color="text-ok" />
-                  <StatTile label="Escrow Locked" value={fmtUSD(user.escrowLockedBalance)} icon={ShieldCheck} color="text-warn" />
-                  <StatTile label="Dispute Escrow" value={fmtUSD(user.disputeEscrowBalance)} icon={AlertTriangle} color="text-bad" />
-                  <StatTile label="AZM Points" value={Number(user.azmBalance || 0).toFixed(0)} icon={Zap} color="text-info" />
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Reputation</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <StatTile label="Trades" value={user.tradesCompleted || 0} icon={Activity} />
-                  <StatTile label="Completion Rate" value={`${Number(user.completionRate || 0).toFixed(1)}%`} icon={TrendingUp} color="text-ok" />
-                  <StatTile label="Positive Reviews" value={user.positiveReviews || 0} icon={TrendingUp} color="text-ok" />
-                  <StatTile label="Negative Reviews" value={user.negativeReviews || 0} icon={TrendingDown} color="text-bad" />
-                </div>
-              </div>
-
-              {(user.role === 'VENDOR' || user.role === 'ADMIN') && (
-                <div>
-                  <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Vendor Performance</h3>
-                  <div className="grid grid-cols-2 gap-2">
-                    <StatTile label="Total Volume" value={fmtUSD(user.totalVolumeUsdc)} icon={Hash} />
-                    <StatTile label="Total Profit" value={fmtUSD(user.totalProfitUsdc)} icon={TrendingUp} color="text-ok" />
-                    <StatTile label="Current Streak" value={`${user.currentStreak || 0} days`} icon={Zap} color="text-warn" />
-                    <StatTile label="Best Streak" value={`${user.longestStreak || 0} days`} icon={Award} color="text-warn" />
-                    <StatTile label="Vendor XP" value={user.vendorXp || 0} icon={Zap} color="text-info" />
-                    <StatTile label="Active Ads" value={user._count?.ads || 0} icon={FileText} />
-                  </div>
-                </div>
+              <Failed inline title={detail.isError ? `Their full record could not be loaded: ${failureText(detail.error)}` : 'Their full record came back in a shape this page does not read.'}
+                onRetry={() => detail.refetch()} />
+              {summary && (
+                <Block title="From the list">
+                  <Fact label="Available balance" value={usdc(summary.availableBalance)} />
+                  <Fact label="AZM points" value={summary.azmBalance != null ? summary.azmBalance.toLocaleString('en-US') : null} />
+                  <Fact label="Trades completed" value={summary.tradesCompleted} />
+                  <Fact label="Completion rate" value={summary.completionRate != null ? `${summary.completionRate.toFixed(1)}%` : null} />
+                  <Fact label="Strikes" value={summary.strikeCount} />
+                  <Fact label="Joined" value={day(summary.createdAt)} />
+                  <Fact label="Last signed in" value={moment(summary.lastLoginAt) || 'Never'} />
+                </Block>
               )}
-
-              {ads.length > 0 && (
-                <div>
-                  <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Active Ads ({ads.length})</h3>
-                  <div className="space-y-1">
-                    {ads.map(a => (
-                      <ListRow
-                        key={a.id}
-                        left={a.title}
-                        right={fmtUSD(a.pricePerUsdc)}
-                        status={a.type}
-                        statusColor="bg-surface-sunken text-ink-2"
-                      />
-                    ))}
-                  </div>
-                </div>
+            </>
+          ) : (
+            <>
+              <Block title="Balances (USDC)">
+                <Fact label="Available" value={usdc(record.user.availableBalance)} />
+                <Fact label="Held in escrow" value={usdc(record.user.escrowLockedBalance)} />
+                <Fact label="Held in disputes" value={usdc(record.user.disputeEscrowBalance)} />
+                <Fact label="AZM points" value={record.user.azmBalance != null ? record.user.azmBalance.toLocaleString('en-US') : null} />
+              </Block>
+              <Block title="Risk">
+                <Fact label="Withdrawal risk tier" value={RISK_LABEL[who.withdrawalRiskTier] || who.withdrawalRiskTier} />
+                <Fact label="Strikes" value={record.user.strikeCount} />
+                <Fact label="Cancellation abuse" value={record.user.cancellationAbuseCount} />
+                <Fact label="Completion rate" value={record.user.completionRate != null ? `${record.user.completionRate.toFixed(1)}%` : null} />
+              </Block>
+              <Block title="Identity">
+                <Fact label="Legal name" value={record.user.legalName || 'Not sent'} />
+                <Fact label="ID" value={record.user.idType ? `${record.user.idType}${record.user.idNumber ? ` ····${record.user.idNumber.slice(-4)}` : ''}` : 'Not sent'} />
+                <Fact label="Phone" value={record.user.phoneNumber ? `${record.user.phoneNumber}${record.user.phoneVerified ? ' (verified)' : ' (not verified)'}` : 'Not sent'} />
+                <Fact label="Country" value={record.user.country} />
+                <Fact label="Joined" value={day(record.user.createdAt)} />
+                <Fact label="Last signed in" value={moment(record.user.lastLoginAt) || 'Never'} />
+              </Block>
+              <Block title="Trading">
+                <Fact label="Trades completed" value={record.user.tradesCompleted} />
+                <Fact label="Reviews" value={record.user.positiveReviews != null ? `${record.user.positiveReviews} good · ${record.user.negativeReviews ?? 0} bad` : null} />
+                {(who.role === 'VENDOR' || who.role === 'ADMIN') && <>
+                  <Fact label="Vendor level" value={record.user.vendorLevel} />
+                  <Fact label="Volume" value={usdc(record.user.totalVolumeUsdc)} />
+                  <Fact label="Profit" value={usdc(record.user.totalProfitUsdc)} />
+                </>}
+              </Block>
+              {record.transactions && (
+                <Block title={`Recent transactions (${record.transactions.length})`}>
+                  {record.transactions.length ? record.transactions.map((t) => (
+                    <Fact key={t.id} label={`${(t.type || 'Transaction').replace(/_/g, ' ').toLowerCase()} · ${moment(t.createdAt) ?? ''}`}
+                      value={<>{usdc(t.amountUsdc) ?? '—'} <Tag status={t.status || undefined} /></>} />
+                  )) : <p className="py-2 text-[12px] text-[var(--text-3)]">None.</p>}
+                </Block>
+              )}
+              {record.disputes && (
+                <Block title={`Disputes (${record.disputes.length})`}>
+                  {record.disputes.length ? record.disputes.map((d) => (
+                    <Fact key={d.id} label={`Trade #${d.tradeId ?? '?'} · ${day(d.createdAt) ?? ''}`} value={<>{d.reason || ''} <Tag tone="neutral">{d.status}</Tag></>} />
+                  )) : <p className="py-2 text-[12px] text-[var(--text-3)]">None.</p>}
+                </Block>
+              )}
+              {record.actions && (
+                <Block title={`What admins did (${record.actions.length})`}>
+                  {record.actions.length ? record.actions.map((a) => (
+                    <Fact key={a.id} label={`${(a.action || '').replace(/_/g, ' ').toLowerCase()} · ${moment(a.createdAt) ?? ''}`} value={a.adminName ? `by ${a.adminName}` : null} />
+                  )) : <p className="py-2 text-[12px] text-[var(--text-3)]">Nothing recorded.</p>}
+                </Block>
               )}
             </>
           )}
-
-          {!isLoading && tab === 'activity' && (
-            <>
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Recent Trades ({trades.length})</h3>
-                <div className="space-y-1">
-                  {trades.map(t => (
-                    <ListRow
-                      key={t.id}
-                      left={`#${t.id} — ${t.adTitle || 'Trade'}`}
-                      right={fmtUSD(t.amountUsdc)}
-                      status={t.status}
-                      statusColor={TRADE_STATUS_COLORS[t.status] || TRADE_STATUS_COLORS.PENDING}
-                    />
-                  ))}
-                  {trades.length === 0 && <p className="text-sm text-ink-3 text-center py-3">No trades yet</p>}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Recent Withdrawals ({withdrawals.length})</h3>
-                <div className="space-y-1">
-                  {withdrawals.map(w => (
-                    <ListRow
-                      key={w.id}
-                      left={w.destinationLabel || w.method || 'Withdrawal'}
-                      right={`-${fmtUSD(w.amountUsdc)}`}
-                      status={w.status}
-                      statusColor={TRADE_STATUS_COLORS[w.status] || TRADE_STATUS_COLORS.PENDING}
-                    />
-                  ))}
-                  {withdrawals.length === 0 && <p className="text-sm text-ink-3 text-center py-3">No withdrawals yet</p>}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Recent Transactions ({transactions.length})</h3>
-                <div className="space-y-1">
-                  {transactions.map(tx => {
-                    const Icon = TX_TYPE_ICONS[tx.type] || Hash;
-                    return (
-                      <div key={tx.id} className="flex items-center justify-between py-2 px-3 rounded-lg hover:bg-surface/30 transition-colors">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Icon className="w-3.5 h-3.5 text-ink-3 shrink-0" />
-                          <span className="text-sm text-[var(--f-text)] truncate">{tx.type.replace(/_/g, ' ')}</span>
-                        </div>
-                        <div className="flex items-center gap-2 ml-2 shrink-0">
-                          <span className="text-xs text-ink-2 font-mono">{fmtUSD(tx.amountUsdc)}</span>
-                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${TRADE_STATUS_COLORS[tx.status] || 'bg-surface-sunken text-ink-2'}`}>{tx.status}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {transactions.length === 0 && <p className="text-sm text-ink-3 text-center py-3">No transactions yet</p>}
-                </div>
-              </div>
-            </>
-          )}
-
-          {!isLoading && tab === 'risk' && (
-            <>
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Risk Assessment</h3>
-                <div className="bg-surface rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink-2">Withdrawal Risk Tier</span>
-                    <Badge className={`${RISK_COLORS[user.withdrawalRiskTier] || RISK_COLORS.STANDARD} border-0`}>
-                      {user.withdrawalRiskTier || 'STANDARD'}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink-2">Strikes</span>
-                    <span className={`text-sm font-bold ${user.strikeCount > 2 ? 'text-bad' : 'text-[var(--f-text)]'}`}>{user.strikeCount || 0}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink-2">Cancellation Abuse</span>
-                    <span className={`text-sm font-bold ${user.cancellationAbuseCount > 3 ? 'text-warn' : 'text-[var(--f-text)]'}`}>{user.cancellationAbuseCount || 0}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink-2">Completion Rate</span>
-                    <span className={`text-sm font-bold ${Number(user.completionRate) < 70 ? 'text-bad' : Number(user.completionRate) < 90 ? 'text-warn' : 'text-ok'}`}>
-                      {Number(user.completionRate || 0).toFixed(1)}%
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink-2">Ban Status</span>
-                    <Badge className={`${BAN_COLORS[user.banStatus] || 'bg-ok-bg text-ok'} border-0`}>
-                      {user.banStatus || 'ACTIVE'}{user.banUntil ? ` until ${new Date(user.banUntil).toLocaleDateString()}` : ''}
-                    </Badge>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Recent Disputes ({disputes.length})</h3>
-                <div className="space-y-1">
-                  {disputes.map(d => (
-                    <div key={d.id} className="bg-surface rounded-lg p-3">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-sm text-[var(--f-text)]">Dispute #{d.id} (Trade #{d.tradeId})</span>
-                        <Badge className={`${d.status === 'RESOLVED' ? 'bg-ok-bg text-ok' : 'bg-warn-bg text-warn'} border-0 text-[10px]`}>
-                          {d.status}
-                        </Badge>
-                      </div>
-                      {d.reason && <p className="text-xs text-ink-2 mt-1">{d.reason}</p>}
-                      {d.resolution && <p className="text-xs text-ink-3 mt-1">Resolution: {d.resolution}</p>}
-                    </div>
-                  ))}
-                  {disputes.length === 0 && <p className="text-sm text-ink-3 text-center py-3">No disputes</p>}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Identity Verification</h3>
-                <div className="bg-surface rounded-xl p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink-2">Legal Name</span>
-                    <span className="text-sm text-[var(--f-text)]">{user.legalName || 'Not provided'}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink-2">ID Type</span>
-                    <span className="text-sm text-[var(--f-text)]">{user.idType || '—'}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink-2">ID Number</span>
-                    <span className="text-sm text-[var(--f-text)] font-mono">{user.idNumber ? `****${user.idNumber.slice(-4)}` : '—'}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink-2">Phone Verified</span>
-                    <span className={`text-sm ${user.phoneVerified ? 'text-ok' : 'text-ink-3'}`}>
-                      {user.phoneVerified ? 'Yes' : 'No'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Quick Actions</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button size="sm" variant="outline" className="border-line text-ink-2 hover:text-[var(--f-text)] h-8 text-xs"
-                    onClick={() => { navigator.clipboard?.writeText(String(user.id)); toast.success('User ID copied'); }}>
-                    Copy User ID
-                  </Button>
-                  <Button size="sm" variant="outline" className="border-line text-ink-2 hover:text-[var(--f-text)] h-8 text-xs"
-                    onClick={() => { navigator.clipboard?.writeText(user.azamanId || ''); toast.success('Azaman ID copied'); }}>
-                    Copy Azaman ID
-                  </Button>
-                </div>
-              </div>
-            </>
-          )}
-
-          {!isLoading && tab === 'audit' && (
-            <div>
-              <h3 className="text-xs uppercase tracking-wide text-ink-3 mb-2">Admin Actions on This User ({actions.length})</h3>
-              <div className="space-y-1">
-                {actions.map(a => (
-                  <div key={a.id} className="bg-surface rounded-lg p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-[var(--f-text)]">{a.action.replace(/_/g, ' ')}</span>
-                      <span className="text-[10px] text-ink-3">{timeAgo(a.createdAt)}</span>
-                    </div>
-                    <p className="text-xs text-ink-2 mt-1">By {a.adminName}</p>
-                    {a.changes && (
-                      <pre className="text-[10px] text-ink-3 mt-1 overflow-x-auto">
-                        {JSON.stringify(a.changes, null, 2)}
-                      </pre>
-                    )}
-                  </div>
-                ))}
-                {actions.length === 0 && <p className="text-sm text-ink-3 text-center py-3">No admin actions logged</p>}
-              </div>
-            </div>
-          )}
         </div>
-      </div>
-    </>
+
+        <DecisionDialog
+          open={dialog === 'credit'}
+          onClose={() => setDialog(null)}
+          title={`Credit ${name}`}
+          body="Adds USDC to their available balance, funded from platform equity. It is written to the ledger and the audit log, and cannot be undone here."
+          reason="required"
+          reasonLabel="Why"
+          confirmLabel={amountOk ? `Credit ${usdc(amount)}` : 'Credit'}
+          disabled={!amountOk}
+          pending={credit.isPending}
+          error={error}
+          onConfirm={(reason) => credit.mutate(reason)}
+        >
+          <label className="grid gap-1.5 text-[12.5px] text-[var(--text-2)]">
+            <span>Amount in USDC</span>
+            <Input inputMode="decimal" placeholder="50.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </label>
+        </DecisionDialog>
+
+        <DecisionDialog
+          open={dialog === 'role'}
+          onClose={() => setDialog(null)}
+          title={`Change ${name}'s role`}
+          body={role === 'ADMIN'
+            ? 'ADMIN opens the admin portal to them. They are signed out everywhere and sign in again with the new role.'
+            : 'They are signed out everywhere and sign in again with the new role.'}
+          confirmLabel={`Make ${role}`}
+          tone={role === 'ADMIN' ? 'danger' : 'primary'}
+          disabled={role === who.role}
+          pending={changeRole.isPending}
+          error={error}
+          onConfirm={() => changeRole.mutate()}
+        >
+          <Segmented ariaLabel="Role" options={ROLES.map((r) => ({ value: r, label: r === who.role ? `${r} (now)` : r }))} value={role} onChange={setRole} />
+        </DecisionDialog>
+
+        <DecisionDialog
+          open={dialog === 'ban'}
+          onClose={() => setDialog(null)}
+          title={`Ban ${name}`}
+          body="They cannot use Azaman while banned and are disconnected now. They are told, with your reason."
+          reason="optional"
+          reasonLabel="Reason (they will read this)"
+          confirmLabel="Ban"
+          tone="danger"
+          pending={ban.isPending}
+          error={error}
+          onConfirm={(reason) => ban.mutate({ action: banAction, reason })}
+        >
+          <Segmented ariaLabel="How long" options={BAN_CHOICES} value={banAction} onChange={setBanAction} />
+        </DecisionDialog>
+
+        <DecisionDialog
+          open={dialog === 'unban'}
+          onClose={() => setDialog(null)}
+          title={`Lift the ban on ${name}`}
+          body="They can use Azaman again straight away and are told."
+          confirmLabel="Lift ban"
+          pending={ban.isPending}
+          error={error}
+          onConfirm={() => ban.mutate({ action: 'UNBAN' })}
+        />
+
+        <DecisionDialog
+          open={dialog === 'risk'}
+          onClose={() => setDialog(null)}
+          title={`Withdrawal risk tier for ${name}`}
+          body={who.withdrawalRiskTier
+            ? `Now ${RISK_LABEL[who.withdrawalRiskTier] || who.withdrawalRiskTier}. The tier changes how their withdrawals are checked.`
+            : 'Their current tier is not known here (their full record did not load). The tier changes how their withdrawals are checked.'}
+          confirmLabel="Set tier"
+          disabled={tier === who.withdrawalRiskTier}
+          pending={risk.isPending}
+          error={error}
+          onConfirm={() => risk.mutate()}
+        >
+          <Segmented ariaLabel="Risk tier" options={RISK_TIERS.map((t) => ({ value: t, label: RISK_LABEL[t] }))} value={tier} onChange={setTier} />
+        </DecisionDialog>
+      </SheetContent>
+    </Sheet>
   );
 }
