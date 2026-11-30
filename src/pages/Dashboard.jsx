@@ -1,579 +1,330 @@
 /**
- * Admin Command Center — Premium Dark Dashboard
- * Design reference: Spark Pixel Team Dashboard (dark bg, orange accent, dense data)
+ * Command Center (/): what is waiting on an operator, and how the platform is
+ * running. Every answer is read in src/lib/readers/ops.js; a figure that did
+ * not load says so and is never shown as 0.
+ *
+ *   GET /api/admin/stats                       admin            users, disputes, 24h volumes
+ *   GET /api/admin/profit-breakdown?period=    fees.manage      revenue (USDC) by day
+ *   GET /api/admin/system-health               reports.view     server, rate, pools
+ *   GET /api/admin/dine-in/overview            admin            dine-in tabs (USDC tabs only)
+ *   GET /api/admin/disputes?page=1&limit=100   disputes.view    the newest disputes
+ *   GET /api/admin/escrow-disputes?status=X&limit=1   disputes.view    escrow queue totals
+ *   GET /api/admin/withdrawals/pending?page=1&limit=1 withdrawals.review
+ *   GET /api/admin/payouts/needs-review?page=1&limit=1 withdrawals.review
+ *   GET /api/admin/kyc/pending?page=1&limit=1  users.view
+ *   GET /api/admin/business-kyb?status=PENDING&limit=50 users.view
  */
-import { useState, useMemo, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import {
-  useStats, useSystemHealth, useProfitBreakdown, useWithdrawals, useDisputes, usePendingKyc, useEscrowDisputes,
-  useDineInOverview,
-} from '@/lib/useAdminData';
-import { Button } from '@/components/forge';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-} from 'recharts';
-import {
-  TrendingUp, Users, Activity, AlertTriangle, Wallet, ShieldCheck, Lock, Building2, CheckCircle, ArrowRight, RefreshCw,
-  TrendingDown, Zap, Radio, Shield, FileCheck, ArrowUpRight, Utensils,
+  Swords, Users, Banknote, Coins, TrendingUp, Lock, Wallet, ShieldCheck, FileCheck, RefreshCw,
+  ArrowRight, Utensils, Server, Activity, CheckCircle2, ScanSearch,
 } from 'lucide-react';
+import { PageHead, StatCard, Empty } from '@/components/kit';
+import { Button, Card, CardBody, Segmented, Tag, AXIS, GRID } from '@/components/forge';
+import { useStats, useSystemHealth, useProfitBreakdown, useDineInOverview } from '@/lib/useAdminData';
+import {
+  useRead, useDisputeQueue, useEscrowStatusCounts, usePendingWithdrawalCount, useNeedsReviewCount,
+  usePendingKycCount, useKybWaiting,
+} from '@/lib/readers/ops.hooks';
+import { readStats, readHealth, readProfit, readDineIn, money, count, failureOf } from '@/lib/readers/ops';
+import { ReadFailed, Ago, Fact, Who } from '@/components/ops/OpsBits';
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-function fmt(n) {
-  if (n == null) return '—';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return `${n}`;
-}
-function fmtUSD(n) {
-  if (n == null) return '$0';
-  return `$${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-}
-function useTokenVar(name, fallback) {
-  const [val, setVal] = useState(fallback);
-  useEffect(() => {
-    const update = () => {
-      const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      if (v) setVal(v);
-    };
-    update();
-    const obs = new MutationObserver(update);
-    // the look writes its colours on the style attribute; light and dark is the class
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
-    return () => obs.disconnect();
-  }, [name]);
-  return val;
-}
+const PERIODS = [
+  { value: '24h', label: '24 h' }, { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' }, { value: '90d', label: '90 days' },
+];
+const PERIOD_WORDS = { '24h': 'the last 24 hours', '7d': 'the last 7 days', '30d': 'the last 30 days', '90d': 'the last 90 days' };
 
-// ── Time range ────────────────────────────────────────────────────────────────
-const TIME_RANGES = ['24h', '7d', '30d', '90d'];
-const PERIOD_LABELS = { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days', '90d': 'Last 90 days' };
-
-// ── Chart tooltip ─────────────────────────────────────────────────────────────
-/** @param {{ active?: boolean, payload?: Array<{ color?: string, fill?: string, name?: string, value?: number | string }>, label?: string }} props */
-function ChartTip({ active, payload, label }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="rounded-lg px-3 py-2 text-xs shadow-2xl"
-      style={{ background: 'var(--f-surface-raised)', border: '1px solid var(--f-line-strong)' }}>
-      <p className="font-medium mb-1" style={{ color: 'var(--f-text-3)' }}>{label}</p>
-      {payload.map((e, i) => (
-        <p key={i} className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full" style={{ background: e.color || e.fill }} />
-          <span style={{ color: 'var(--f-text-2)' }}>{e.name}:</span>
-          <span className="font-bold font-mono" style={{ color: 'var(--f-text)' }}>{fmtUSD(e.value)}</span>
-        </p>
-      ))}
-    </div>
-  );
-}
-
-// ── KPI Tile — the orange accent stat card ─────────────────────────────────
-/** @param {{ label: string, value: string | number, sub?: string, icon?: any, accent?: boolean, trend?: 'up' | 'down', loading?: boolean, onClick?: () => void }} props */
-function KpiTile({ label, value, sub, icon: Icon, accent = false, trend, loading = false, onClick }) {
-  if (loading) return (
-    <div className="az-stat-card space-y-3">
-      <div className="h-3 w-20 rounded bg-[var(--f-surface-sunken)] animate-pulse" />
-      <div className="h-7 w-24 rounded bg-[var(--f-surface-sunken)] animate-pulse" />
-      <div className="h-3 w-16 rounded bg-[var(--f-surface-sunken)] animate-pulse" />
-    </div>
-  );
-  const content = (
-    <>
-      <div className="flex items-start justify-between mb-3">
-        <p className="az-section-label">{label}</p>
-        {Icon && (
-          <div className="w-7 h-7 rounded-md flex items-center justify-center"
-            style={{ background: accent ? 'var(--az-orange-bg)' : 'var(--f-surface-sunken)' }}>
-            <Icon style={{ width: 14, height: 14, color: accent ? 'var(--az-orange)' : 'var(--f-text-3)' }} />
-          </div>
-        )}
-      </div>
-      <p className="az-kpi-value text-[28px]">{value ?? '—'}</p>
-      {sub && (
-        <p className="text-xs mt-1.5 flex items-center gap-1" style={{ color: 'var(--f-text-3)' }}>
-          {trend === 'up' && <TrendingUp className="h-3 w-3" style={{ color: 'var(--f-ok)' }} />}
-          {trend === 'down' && <TrendingDown className="h-3 w-3" style={{ color: 'var(--f-bad)' }} />}
-          {sub}
-        </p>
-      )}
-    </>
-  );
-  if (!onClick) {
-    return (
-      <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.12 }} className="az-stat-card"
-        style={accent ? { borderTop: '2px solid var(--az-orange)' } : { borderTop: '2px solid transparent' }}>
-        {content}
-      </motion.div>
-    );
-  }
-  return (
-    <motion.div
-      whileHover={{ y: -2 }} transition={{ duration: 0.12 }}
-      role="button" tabIndex={0}
-      aria-label={`Open ${label}`}
-      onClick={onClick}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onClick();
-        }
-      }}
-      className="az-stat-card cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--az-orange)]"
-      style={accent ? { borderTop: '2px solid var(--az-orange)' } : { borderTop: '2px solid transparent' }}>
-      {content}
-    </motion.div>
-  );
-}
-
-// ── Alert row ────────────────────────────────────────────────────────────────
-function AlertRow({ icon: Icon, label, count, severity = 'warn', to }) {
-  const navigate = useNavigate();
-  const colors = {
-    bad:  { bg: 'var(--f-bad-bg)',  text: 'var(--f-bad)',  border: 'rgba(165,40,38,.2)' },
-    warn: { bg: 'var(--f-warn-bg)', text: 'var(--f-warn)', border: 'rgba(138,90,6,.2)'  },
-    ok:   { bg: 'var(--f-ok-bg)',   text: 'var(--f-ok)',   border: 'rgba(31,122,77,.2)' },
-  }[severity];
-  if (!count) return null;
-  return (
-    <motion.div initial={{ opacity:0, x:-4 }} animate={{ opacity:1, x:0 }}
-      onClick={() => navigate(to)}
-      role="button" tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          navigate(to);
-        }
-      }}
-      className="flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--az-orange)]"
-      style={{ background: colors.bg, border: `1px solid ${colors.border}` }}>
-      <div className="flex items-center gap-2.5">
-        <Icon style={{ width: 14, height: 14, color: colors.text }} />
-        <span className="text-sm" style={{ color: colors.text }}>{label}</span>
-      </div>
-      <div className="flex items-center gap-1.5">
-        <span className="text-sm font-bold font-mono" style={{ color: colors.text }}>{count}</span>
-        <ArrowRight style={{ width: 12, height: 12, color: colors.text }} />
-      </div>
-    </motion.div>
-  );
-}
-
-// ── System health dot ─────────────────────────────────────────────────────────
-function HealthDot({ ok }) {
-  return (
-    <span className="relative flex h-2 w-2">
-      {ok && <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
-        style={{ background: 'var(--f-ok)' }} />}
-      <span className="relative inline-flex rounded-full h-2 w-2"
-        style={{ background: ok ? 'var(--f-ok)' : 'var(--f-bad)' }} />
-    </span>
-  );
-}
-
-// ── Pill time range ───────────────────────────────────────────────────────────
-function PillTabs({ value, onChange, options }) {
-  return (
-    <div className="flex items-center gap-1 p-0.5 rounded-lg" style={{ background: 'var(--f-surface-sunken)' }}>
-      {options.map(o => (
-        <button key={o} type="button" onClick={() => onChange(o)}
-          aria-pressed={value === o}
-          className={`az-pill-tab px-3 py-1 text-xs font-semibold rounded-md transition-all ${value===o ? 'active' : ''}`}>
-          {o}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-// ── Dine-in lifecycle projection (backend-authoritative via /api/admin/dine-in/overview)
-const DINE_IN_STATUS_STYLE = {
-  OPEN: { bg: 'var(--f-ok-bg)', fg: 'var(--f-ok)' },
-  FINALIZED: { bg: 'var(--f-warn-bg)', fg: 'var(--f-warn)' },
-  CLOSED: { bg: 'var(--f-surface-sunken)', fg: 'var(--f-text-3)' },
-  CANCELLED: { bg: 'var(--f-surface-sunken)', fg: 'var(--f-text-3)' },
+const dayLabel = (iso) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 };
 
-function DineInStatusBadge({ status }) {
-  const style = DINE_IN_STATUS_STYLE[status] || DINE_IN_STATUS_STYLE.CLOSED;
+/** @param {{ active?: boolean, payload?: Array<{ value?: number }>, label?: string }} props */
+function RevenueTip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
   return (
-    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
-      style={{ background: style.bg, color: style.fg }}>
-      {status || '—'}
-    </span>
-  );
-}
-
-function DineInPanel({ overview, loading }) {
-  const recent = overview?.recentTabs || [];
-  const volume = Number(overview?.volume24h?.totalUsdc || 0);
-  const tips = Number(overview?.volume24h?.tipsUsdc || 0);
-  const openTabs = overview?.openTabs ?? 0;
-  const finalized = overview?.finalizedTabs ?? 0;
-  const closedToday = overview?.closedToday ?? 0;
-
-  const miniStats = [
-    { label: 'Open Tabs', value: openTabs },
-    { label: 'Finalized', value: finalized },
-    { label: 'Closed Today', value: closedToday },
-    { label: '24h Volume (USDC)', value: volume.toFixed(2) },
-    { label: '24h Tips (USDC)', value: tips.toFixed(2) },
-  ];
-
-  return (
-    <div className="rounded-xl overflow-hidden"
-      style={{ background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)' }}>
-      <div className="flex items-center justify-between px-4 py-3 border-b"
-        style={{ borderColor: 'var(--f-line)' }}>
-        <div className="flex items-center gap-2">
-          <Utensils className="h-4 w-4" style={{ color: 'var(--az-orange)' }} />
-          <p className="az-section-label">Dine-in Lifecycle</p>
-        </div>
-        <p className="text-[10px]" style={{ color: 'var(--f-text-3)' }}>
-          Backend-authoritative · OPEN → FINALIZED → CLOSED
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-px" style={{ background: 'var(--f-line)' }}>
-        {miniStats.map(({ label, value }) => (
-          <div key={label} className="px-4 py-3" style={{ background: 'var(--f-surface-raised)' }}>
-            <p className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--f-text-3)' }}>{label}</p>
-            <p className="text-sm font-bold font-mono mt-1" style={{ color: 'var(--f-text)' }}>
-              {loading ? '…' : value}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      {recent.length === 0 && !loading ? (
-        <div className="py-8 text-center">
-          <Utensils className="h-5 w-5 mx-auto mb-2 opacity-30" style={{ color: 'var(--f-text-3)' }} />
-          <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>No dine-in activity yet</p>
-        </div>
-      ) : (
-        <div>
-          <div className="grid grid-cols-12 gap-2 px-4 py-2 border-b text-[10px] font-bold uppercase tracking-wider"
-            style={{ borderColor: 'var(--f-line)', color: 'var(--f-text-3)' }}>
-            <span className="col-span-3">Business</span>
-            <span className="col-span-3">Tab</span>
-            <span className="col-span-2">Status</span>
-            <span className="col-span-2">Invoice</span>
-            <span className="col-span-2 text-right">Total (USDC)</span>
-          </div>
-          {recent.slice(0, 6).map((tab) => (
-            <div key={tab.id} className="grid grid-cols-12 gap-2 px-4 py-3 border-b last:border-0 items-center"
-              style={{ borderColor: 'var(--f-line)' }}>
-              <span className="col-span-3 text-xs truncate" style={{ color: 'var(--f-text-2)' }}>
-                {tab.businessProfile?.businessName || '—'}
-              </span>
-              <span className="col-span-3 font-mono text-[10px]" style={{ color: 'var(--f-text-3)' }}>
-                #{String(tab.id || '').slice(-6)}
-              </span>
-              <span className="col-span-2"><DineInStatusBadge status={tab.status} /></span>
-              <span className="col-span-2 text-[10px] font-semibold"
-                style={{ color: tab.invoice?.status === 'PAID' ? 'var(--f-ok)' : 'var(--f-text-3)' }}>
-                {tab.invoice ? tab.invoice.status : '—'}
-              </span>
-              <span className="col-span-2 text-right text-xs font-mono" style={{ color: 'var(--f-text-2)' }}>
-                {Number(tab.grandTotalUsdc || 0).toFixed(2)}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+    <div className="f-card f-card--raised" style={{ padding: '8px 12px' }}>
+      <div style={{ font: '500 11.5px/1.3 var(--font)', color: 'var(--text-3)' }}>{label}</div>
+      <div style={{ font: '640 13px/1.4 var(--mono)', color: 'var(--text)' }}>{money(payload[0].value, 'USDC')}</div>
     </div>
   );
 }
 
-// ── Main ─────────────────────────────────────────────────────────────────────
+// ── One queue: how many wait, or that it could not be checked ───────────────
+/**
+ * @param {{ icon: any, label: string, to: string, read: any, figure: (value: any) => { n: number, more?: boolean } | null, testId: string }} props
+ */
+function QueueRow({ icon: Icon, label, to, read, figure, testId }) {
+  const navigate = useNavigate();
+  const f = read.value === undefined ? null : figure(read.value);
+  const refused = read.failed && failureOf(read.error, '').refused;
+  // An answer without the figure (a field the server did not send) is not a 0.
+  const unread = read.failed || (!read.loading && read.value !== undefined && !f);
+  let state = 'loading';
+  let shown = null;
+  if (unread) { state = refused ? 'refused' : 'failed'; shown = refused ? 'No access' : 'Not checked'; }
+  else if (f) { state = f.n > 0 ? 'waiting' : 'clear'; shown = f.n > 0 ? `${count(f.n)}${f.more ? '+' : ''}` : 'None'; }
+  const tone = state === 'waiting' ? 'var(--hold)' : state === 'clear' ? 'var(--go)' : 'var(--text-3)';
+  return (
+    <button
+      type="button" onClick={() => navigate(to)} data-testid={testId} data-state={state}
+      title={read.failed ? failureOf(read.error, label.toLowerCase()).body || undefined : undefined}
+      className="w-full flex items-center gap-3 text-left"
+      style={{ padding: '10px 12px', borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer' }}
+    >
+      <span style={{ width: 30, height: 30, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 9, background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+        <Icon size={15} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0, font: '560 13px/1.3 var(--font)', color: 'var(--text)' }}>{label}</span>
+      {state === 'loading'
+        ? <span className="i-skel" style={{ width: 34, height: 14 }} />
+        : <span style={{ font: '640 13.5px/1 var(--mono)', color: tone }}>{shown}</span>}
+      <ArrowRight size={13} style={{ color: 'var(--text-3)', flex: 'none' }} />
+    </button>
+  );
+}
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const [range, setRange] = useState('30d');
 
-  const { data: stats, isLoading: statsLoading, refetch } = useStats();
-  const { data: health } = useSystemHealth();
-  const { data: profit, isLoading: profitLoading, isFetching: profitFetching, isError: profitError, refetch: refetchProfit } = useProfitBreakdown(range);
-  const { data: withdrawals } = useWithdrawals();
-  const { data: disputes } = useDisputes();
-  const { data: kyc } = usePendingKyc();
-  const { data: escrow } = useEscrowDisputes();
-  const { data: dineIn, isLoading: dineInLoading } = useDineInOverview();
+  const stats = useRead(useStats(), readStats);
+  const profit = useRead(useProfitBreakdown(range), readProfit);
+  const health = useRead(useSystemHealth(), readHealth);
+  const dineIn = useRead(useDineInOverview(), readDineIn);
+  const disputes = useDisputeQueue();
+  const escrow = useEscrowStatusCounts();
+  const withdrawals = usePendingWithdrawalCount();
+  const review = useNeedsReviewCount();
+  const kyc = usePendingKycCount();
+  const kyb = useKybWaiting();
 
-  const orange = useTokenVar('--az-orange', '#f97316');
-  const textColor = useTokenVar('--f-text-3', '#8b8983');
-  const lineColor = useTokenVar('--f-line', '#26262a');
+  const s = stats.value;
+  const p = profit.value;
+  const profitRefused = profit.failed && failureOf(profit.error, '').refused;
 
-  const chartData = useMemo(() => {
-    return (profit?.dailyPnl || []).map(d => ({
-      label: d.label || d.date,
-      profit: Number(d.profit || 0),
-      volume: Number(d.volume || 0),
-    }));
-  }, [profit]);
+  const queues = [
+    { key: 'disputes', icon: Swords, label: 'Trade disputes', to: '/war-room', read: stats, figure: (v) => (v.activeDisputes === null ? null : { n: v.activeDisputes }) },
+    { key: 'escrow', icon: Lock, label: 'Escrow disputes not yet ruled', to: '/escrow-disputes', read: escrow, figure: (v) => ({ n: v.PENDING + v.ASSIGNED + v.UNDER_REVIEW }) },
+    { key: 'withdrawals', icon: Wallet, label: 'Withdrawals waiting', to: '/withdrawals', read: withdrawals, figure: (v) => ({ n: v }) },
+    { key: 'review', icon: ScanSearch, label: 'Payouts needing a manual review', to: '/withdrawals', read: review, figure: (v) => ({ n: v }) },
+    { key: 'kyc', icon: ShieldCheck, label: 'Identity checks', to: '/users', read: kyc, figure: (v) => ({ n: v }) },
+    { key: 'kyb', icon: FileCheck, label: 'Businesses to verify', to: '/business-kyb', read: kyb, figure: (v) => ({ n: v.count, more: v.more }) },
+  ];
+  const figures = queues.map((q) => (q.read.value === undefined ? null : q.figure(q.read.value)));
+  const unchecked = queues.filter((q, i) => q.read.failed || (!q.read.loading && q.read.value !== undefined && figures[i] === null)).length;
+  const loadingQueues = queues.some((q) => q.read.loading);
+  const waiting = figures.reduce((sum, f) => sum + (f ? f.n : 0), 0);
 
-  const disputeList = disputes?.disputes || disputes?.data || [];
-  const pendingKycCount = kyc?.pending?.length || kyc?.count || 0;
-  const escrowCount = escrow?.disputes?.length || escrow?.count || 0;
-  // useWithdrawals returns the drained pending queue as an array with
-  // metadata. The backend serves the first page in offset mode with an
-  // authoritative pagination.total for the whole PENDING backlog — prefer it
-  // so the alert never under-reports just because the walker is bounded or
-  // cursor-paginated; fall back to the fetched-count when no total exists.
-  // (The legacy .pending/.count reads never existed on this shape.)
-  const backlogTotal = withdrawals?.pagination?.total;
-  const withdrawalCount = Number.isFinite(backlogTotal)
-    ? backlogTotal
-    : (withdrawals?.length || withdrawals?.counts?.pending || 0);
+  const chartRows = (p?.days || []).map((d) => ({ label: dayLabel(d.date), profit: d.profit }));
+  const noRevenue = p && p.days.every((d) => !d.profit);
 
-  // Keep these KPIs aligned with the live /api/admin/stats response contract.
-  // The endpoint exposes totalAdminProfit and activeVendors, not the legacy
-  // totalRevenue/totalBusinesses fields previously read here.
-  const platformProfit = Number(stats?.totalAdminProfit || 0);
-  const totalUsers = stats?.totalUsers || 0;
-  const activeVendors = stats?.activeVendors || 0;
-  const activeDisputes = stats?.activeDisputes || 0;
-  const periodProfit = Number(profit?.totalProfit || 0);
-  const periodVolume = useMemo(() => chartData.reduce((sum, row) => sum + row.volume, 0), [chartData]);
-
-  const isSystemHealthy = health?.status === 'ok' || health?.healthy;
-  // The backend returns every day of the period, zeros included; "empty" means
-  // no day had any profit or volume.
-  const showProfitEmpty = !profitLoading && !profitError && chartData.every((row) => row.profit === 0 && row.volume === 0);
+  const refreshAll = () => {
+    [stats, profit, health, dineIn, disputes, escrow, withdrawals, review, kyc, kyb].forEach((q) => q.refetch());
+  };
 
   return (
-    <div className="space-y-5">
-      {/* ── Header ── */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: 'var(--f-text)' }}>
-            Welcome back, Admin
-          </h1>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--f-text-3)' }}>
-            {new Date().toLocaleDateString('en', { weekday: 'long', month: 'long', day: 'numeric' })}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs"
-            style={{ background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)' }}>
-            <HealthDot ok={isSystemHealthy} />
-            <span style={{ color: 'var(--f-text-3)' }}>
-              {isSystemHealthy ? 'All systems operational' : 'System issues detected'}
-            </span>
-          </div>
-          <PillTabs value={range} onChange={setRange} options={TIME_RANGES} />
-          <button type="button" onClick={() => { refetch(); refetchProfit(); }} className="f-icon-btn" aria-label="Refresh dashboard">
-            <RefreshCw className="h-4 w-4" />
-          </button>
-        </div>
+    <div>
+      <PageHead
+        title="Command Center"
+        lede="What is waiting on an operator right now, and how the platform is running."
+        actions={<Button size="sm" icon={RefreshCw} onClick={refreshAll}>Refresh</Button>}
+      />
+
+      <div className="i-stat-row" data-testid="dash-figures">
+        <StatCard testId="stat-disputes" label="Trade disputes open" icon={Swords}
+          loading={stats.loading} failed={stats.failed || (s && s.activeDisputes === null)}
+          value={s ? count(s.activeDisputes) : null} tone={s && s.activeDisputes > 0 ? 'stop' : 'neutral'}
+          hint="Trades in DISPUTED right now" />
+        <StatCard testId="stat-users" label="Users" icon={Users}
+          loading={stats.loading} failed={stats.failed || (s && s.totalUsers === null)}
+          value={s ? count(s.totalUsers) : null} hint="Every registered account" />
+        <StatCard testId="stat-fiat-24h" label="Fiat volume, 24 h" icon={Banknote}
+          loading={stats.loading} failed={stats.failed || (s && s.fiatVolume24h === null)}
+          value={s ? money(s.fiatVolume24h, s.fiatCurrency) : null}
+          hint={s && s.totalFiatVolume !== null ? `Completed trades · all time ${money(s.totalFiatVolume, s.fiatCurrency)}` : 'Completed trades'} />
+        <StatCard testId="stat-crypto-24h" label="Crypto volume, 24 h" icon={Coins}
+          loading={stats.loading} failed={stats.failed || (s && s.cryptoVolume24h === null)}
+          value={s ? money(s.cryptoVolume24h, s.cryptoCurrency) : null}
+          hint="Completed trades, as the server totals them" />
+        {profitRefused ? (
+          <StatCard testId="stat-revenue" label={`Revenue, ${PERIODS.find((x) => x.value === range)?.label}`} icon={TrendingUp}
+            value={<span style={{ fontSize: 15, fontFamily: 'var(--font)' }}>No access</span>} hint="Revenue needs the fees.manage right." />
+        ) : (
+          <StatCard testId="stat-revenue" label={`Revenue, ${PERIODS.find((x) => x.value === range)?.label}`} icon={TrendingUp}
+            loading={profit.loading} failed={profit.failed}
+            value={p ? money(p.totalProfit, 'USDC') : null}
+            hint={p && p.totalTransactions !== null ? `${count(p.totalTransactions)} charges, after reversals` : 'After reversals'} />
+        )}
       </div>
 
-      {/* ── KPI Row ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <KpiTile label="Platform Profit" value={fmtUSD(platformProfit)} icon={TrendingUp}
-          sub="current profit-fee balance" accent loading={statsLoading} />
-        <KpiTile label="Total Users" value={fmt(totalUsers)} icon={Users}
-          sub="all registered users" loading={statsLoading}
-          onClick={() => navigate('/users')} />
-        <KpiTile label="Active Vendors" value={fmt(activeVendors)} icon={Building2}
-          sub="currently active accounts" loading={statsLoading}
-          onClick={() => navigate('/users')} />
-        <KpiTile label="Active Disputes" value={fmt(activeDisputes)} icon={AlertTriangle}
-          sub={activeDisputes > 0 ? 'requires attention' : 'all clear'}
-          trend={activeDisputes > 0 ? 'down' : undefined} loading={statsLoading}
-          onClick={() => navigate('/war-room')} />
-      </div>
-
-      {/* ── Revenue Chart + Alerts ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 az-chart-container">
-          <div className="flex items-center justify-between mb-5">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5" style={{ marginTop: 26 }}>
+        <section className="i-section xl:col-span-2" data-testid="dash-revenue">
+          <div className="i-section__head">
             <div>
-              <p className="az-section-label">Profit Trend</p>
-              <p className="text-2xl font-bold font-mono mt-1" style={{ color: 'var(--f-text)' }}>
-                {profitLoading ? '…' : fmtUSD(periodProfit)}
-              </p>
-              <p className="text-[11px] mt-1" style={{ color: 'var(--f-text-3)' }}>
-                {PERIOD_LABELS[range]} · {profitFetching && !profitLoading ? 'Updating…' : profitError ? 'Unavailable' : `${fmtUSD(periodVolume)} volume`}
-              </p>
+              <h2 className="i-h2">Revenue by day</h2>
+              <p className="i-section__lede">What Azaman kept each day over {PERIOD_WORDS[range]}, in USDC.</p>
             </div>
-            <div className="flex items-center gap-3 text-xs" style={{ color: 'var(--f-text-3)' }}>
-              <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: orange }} />
-                Profit
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: 'var(--f-line-strong)' }} />
-                Volume
-              </span>
-            </div>
+            <Segmented options={PERIODS} value={range} onChange={setRange} ariaLabel="Revenue period" />
           </div>
-          {profitLoading ? (
-            <div className="h-[220px] rounded-lg animate-pulse" style={{ background: 'var(--f-surface-sunken)' }} aria-label="Loading profit trend" />
-          ) : profitError ? (
-            <div className="h-[220px] flex flex-col items-center justify-center rounded-lg text-center"
-              style={{ background: 'var(--f-surface-sunken)' }} role="alert">
-              <AlertTriangle className="h-5 w-5 mb-2" style={{ color: 'var(--f-bad)' }} />
-              <p className="text-xs font-medium" style={{ color: 'var(--f-text-2)' }}>Profit data could not be loaded.</p>
-              <Button variant="ghost" size="sm" onClick={() => refetchProfit()} className="mt-2 text-xs">Retry</Button>
-            </div>
-          ) : showProfitEmpty ? (
-            <div className="h-[220px] flex flex-col items-center justify-center rounded-lg text-center"
-              style={{ background: 'var(--f-surface-sunken)' }}>
-              <Activity className="h-5 w-5 mb-2 opacity-40" style={{ color: 'var(--f-text-3)' }} />
-              <p className="text-xs font-medium" style={{ color: 'var(--f-text-2)' }}>No profit activity in this period</p>
-              <p className="text-[11px] mt-1" style={{ color: 'var(--f-text-3)' }}>Try a wider range to see more activity.</p>
-            </div>
-          ) : (
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={chartData} barGap={2} barCategoryGap="28%">
-                <CartesianGrid vertical={false} strokeDasharray="3 3" stroke={lineColor} strokeOpacity={0.5} />
-                <XAxis dataKey="label" tick={{ fill: textColor, fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: textColor, fontSize: 10 }} axisLine={false} tickLine={false}
-                  tickFormatter={v => v >= 1000 ? `${v/1000}k` : v} />
-                <Tooltip content={<ChartTip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
-                <Bar dataKey="profit" name="Profit" fill={orange} radius={[3,3,0,0]} maxBarSize={18} />
-                <Bar dataKey="volume" name="Volume" fill="var(--f-surface-sunken)" radius={[3,3,0,0]} maxBarSize={18} />
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-        </div>
+          <Card>
+            <CardBody>
+              {profit.loading ? <div className="i-skel" style={{ height: 230 }} aria-label="Loading revenue" />
+                : profit.failed ? <ReadFailed error={profit.error} what="revenue" onRetry={() => profit.refetch()} testId="dash-revenue-failed" />
+                  : noRevenue ? <Empty icon={Activity} title="No revenue in this period" body="No fee was kept on any day in this period. A wider period may show some." />
+                    : (
+                      <>
+                        <ResponsiveContainer width="100%" height={230}>
+                          <BarChart data={chartRows} barCategoryGap="24%">
+                            <CartesianGrid {...GRID} />
+                            <XAxis dataKey="label" {...AXIS} minTickGap={12} />
+                            <YAxis {...AXIS} width={52} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })}k` : String(v))} />
+                            <Tooltip content={<RevenueTip />} cursor={{ fill: 'var(--accent-soft)' }} />
+                            <Bar dataKey="profit" name="Revenue" fill="var(--accent)" radius={[3, 3, 0, 0]} maxBarSize={22} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                        {p && (
+                          <p style={{ margin: '8px 0 0', font: '400 12px/1.5 var(--font)', color: 'var(--text-3)' }}>
+                            {p.volumeDaysKnown > 0
+                              ? `Trade volume was recorded on ${p.volumeDaysKnown} of ${p.days.length} days: ${money(p.volumeKnownTotal, 'USDC')}.`
+                              : 'No daily volume snapshot exists for this period, so volume is not shown.'}
+                          </p>
+                        )}
+                      </>
+                    )}
+            </CardBody>
+          </Card>
+        </section>
 
-        <div className="space-y-4">
-          <div className="rounded-xl p-4 space-y-3"
-            style={{ background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)' }}>
-            <p className="az-section-label">Action Required</p>
-            <div className="space-y-2">
-              <AlertRow icon={ShieldCheck} label="KYC Pending" count={pendingKycCount} severity="warn" to="/users" />
-              <AlertRow icon={FileCheck} label="Business KYB" count={stats?.pendingBusinessKyb || 0} severity="warn" to="/business-kyb" />
-              <AlertRow icon={Lock} label="Escrow Disputes" count={escrowCount} severity="bad" to="/escrow-disputes" />
-              <AlertRow icon={Wallet} label="Withdrawals" count={withdrawalCount} severity="warn" to="/withdrawals" />
-              <AlertRow icon={AlertTriangle} label="Active Disputes" count={activeDisputes} severity="bad" to="/war-room" />
-            </div>
-            {!pendingKycCount && !escrowCount && !withdrawalCount && !activeDisputes && (
-              <div className="flex items-center gap-2 py-2 text-xs" style={{ color: 'var(--f-ok)' }}>
-                <CheckCircle className="h-4 w-4" />
-                All queues clear
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-xl p-4"
-            style={{ background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)' }}>
-            <p className="az-section-label mb-3">System Health</p>
-            {[
-              { label: 'API Server', ok: health?.api !== false },
-              { label: 'Database', ok: health?.database !== false },
-              { label: 'Workers', ok: health?.workers !== false },
-              { label: 'Escrow Engine', ok: health?.escrow !== false },
-            ].map(({ label, ok }) => (
-              <div key={label} className="flex items-center justify-between py-2 border-b last:border-0"
-                style={{ borderColor: 'var(--f-line)' }}>
-                <span className="text-xs" style={{ color: 'var(--f-text-2)' }}>{label}</span>
-                <div className="flex items-center gap-1.5">
-                  <HealthDot ok={ok} />
-                  <span className="text-xs font-medium" style={{ color: ok ? 'var(--f-ok)' : 'var(--f-bad)' }}>
-                    {ok ? 'Operational' : 'Down'}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 rounded-xl overflow-hidden"
-          style={{ background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)' }}>
-          <div className="flex items-center justify-between px-4 py-3 border-b"
-            style={{ borderColor: 'var(--f-line)' }}>
-            <p className="az-section-label">Recent Disputes</p>
-            <Button variant="ghost" size="sm" onClick={() => navigate('/war-room')}
-              className="text-xs h-6 px-2 gap-1" style={{ color: 'var(--f-text-3)' }}>
-              View all <ArrowRight className="h-3 w-3" />
-            </Button>
-          </div>
-          {disputeList.length === 0 ? (
-            <div className="py-10 text-center">
-              <CheckCircle className="h-6 w-6 mx-auto mb-2 opacity-30" style={{ color: 'var(--f-ok)' }} />
-              <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>No active disputes</p>
-            </div>
-          ) : (
+        <section className="i-section" data-testid="dash-queues">
+          <div className="i-section__head">
             <div>
-              <div className="grid grid-cols-12 gap-2 px-4 py-2 border-b text-[10px] font-bold uppercase tracking-wider"
-                style={{ borderColor: 'var(--f-line)', color: 'var(--f-text-3)' }}>
-                <span className="col-span-2">ID</span>
-                <span className="col-span-3">Customer</span>
-                <span className="col-span-3">Status</span>
-                <span className="col-span-2 text-right">Amount</span>
-                <span className="col-span-2 text-right">Actions</span>
-              </div>
-              {disputeList.slice(0, 6).map((d, i) => (
-                <div key={d.id || i}
-                  className="grid grid-cols-12 gap-2 px-4 py-3 border-b last:border-0 items-center hover:bg-[var(--f-surface-sunken)] transition-colors cursor-pointer"
-                  style={{ borderColor: 'var(--f-line)' }}
-                  onClick={() => navigate('/war-room')}>
-                  <span className="col-span-2 font-mono text-[10px]" style={{ color: 'var(--f-text-3)' }}>
-                    #{String(d.id || '').slice(-4)}
-                  </span>
-                  <span className="col-span-3 text-xs truncate" style={{ color: 'var(--f-text-2)' }}>
-                    {d.buyer?.username || d.customerName || '—'}
-                  </span>
-                  <span className="col-span-3">
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
-                      style={{
-                        background: d.status === 'RESOLVED' ? 'var(--f-ok-bg)' : 'var(--f-warn-bg)',
-                        color: d.status === 'RESOLVED' ? 'var(--f-ok)' : 'var(--f-warn)',
-                      }}>
-                      {d.status || 'OPEN'}
-                    </span>
-                  </span>
-                  <span className="col-span-2 text-right text-xs font-mono" style={{ color: 'var(--f-text-2)' }}>
-                    {d.amountUsdc ? `${Number(d.amountUsdc).toFixed(2)}` : '—'}
-                  </span>
-                  <span className="col-span-2 flex justify-end">
-                    <ArrowUpRight className="h-3.5 w-3.5" style={{ color: 'var(--f-text-3)' }} />
-                  </span>
-                </div>
-              ))}
+              <h2 className="i-h2">Waiting on an operator</h2>
+              <p className="i-section__lede">Each queue counted by the server.</p>
             </div>
-          )}
-        </div>
-
-        <div className="rounded-xl p-4 space-y-3"
-          style={{ background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)' }}>
-          <p className="az-section-label">Quick Navigation</p>
-          {[
-            { label: 'War Room', desc: 'Live trades & disputes', icon: Zap, to: '/war-room', accent: true },
-            { label: 'Businesses', desc: 'All registered merchants', icon: Building2, to: '/businesses' },
-            { label: 'Users & KYC', desc: 'Identity verification queue', icon: Users, to: '/users' },
-            { label: 'Revenue', desc: 'P&L and profit breakdown', icon: TrendingUp, to: '/profits' },
-            { label: 'Fee Engine', desc: 'Rates, splits, profiles', icon: Activity, to: '/fee-engine' },
-            { label: 'AI Operations', desc: 'Smart insights & actions', icon: Radio, to: '/ai-ops' },
-            { label: 'Audit Log', desc: 'Full action history', icon: Shield, to: '/audit-log' },
-          ].map(({ label, desc, icon: Icon, to, accent }) => (
-            <button key={to} type="button" onClick={() => navigate(to)}
-              className="w-full flex items-center gap-3 p-2.5 rounded-lg text-left transition-all hover:opacity-80"
-              style={{
-                background: accent ? 'var(--az-orange-bg)' : 'var(--f-surface-sunken)',
-                border: `1px solid ${accent ? 'var(--az-orange-ring)' : 'var(--f-line)'}`,
-              }}>
-              <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
-                style={{ background: accent ? 'var(--az-orange-bg)' : 'var(--f-surface-raised)' }}>
-                <Icon style={{ width: 14, height: 14, color: accent ? 'var(--az-orange)' : 'var(--f-text-3)' }} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold truncate"
-                  style={{ color: accent ? 'var(--az-orange)' : 'var(--f-text)' }}>{label}</p>
-                <p className="text-[10px] truncate" style={{ color: 'var(--f-text-3)' }}>{desc}</p>
-              </div>
-              <ArrowRight className="h-3.5 w-3.5 ml-auto shrink-0" style={{ color: 'var(--f-text-3)' }} />
-            </button>
-          ))}
-        </div>
+            {!loadingQueues && (unchecked > 0
+              ? <Tag tone="warn">{unchecked} not checked</Tag>
+              : waiting === 0 ? <Tag tone="ok">Nothing waiting</Tag> : <Tag tone="warn">{count(waiting)} waiting</Tag>)}
+          </div>
+          <div className="grid gap-2">
+            {queues.map((q) => <QueueRow key={q.key} testId={`queue-${q.key}`} icon={q.icon} label={q.label} to={q.to} read={q.read} figure={q.figure} />)}
+          </div>
+        </section>
       </div>
 
-      {/* ── Dine-in lifecycle projection ── */}
-      <DineInPanel overview={dineIn} loading={dineInLoading} />
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5" style={{ marginTop: 26 }}>
+        <section className="i-section xl:col-span-2" data-testid="dash-recent-disputes">
+          <div className="i-section__head">
+            <div>
+              <h2 className="i-h2">Newest trade disputes</h2>
+              <p className="i-section__lede">The five most recent trades in dispute. Rule on them in the War Room.</p>
+            </div>
+            <Button size="sm" variant="ghost" iconRight={ArrowRight} onClick={() => navigate('/war-room')}>War Room</Button>
+          </div>
+          <Card>
+            {disputes.loading ? <CardBody><div className="i-skel" style={{ height: 150 }} /></CardBody>
+              : disputes.failed ? <ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} />
+                : disputes.value.items.length === 0 ? <Empty icon={CheckCircle2} title="No trade is in dispute" body="When a buyer or vendor disputes a trade, it appears here." />
+                  : (
+                    <div className="overflow-x-auto">
+                      <table className="f-tab">
+                        <thead><tr><th>Trade</th><th>Buyer</th><th>Vendor</th><th className="text-right">Amount</th><th className="text-right">Trade began</th></tr></thead>
+                        <tbody>
+                          {disputes.value.items.slice(0, 5).map((t) => (
+                            <tr key={t.id} onClick={() => navigate('/war-room')} style={{ cursor: 'pointer' }}>
+                              <td className="f-num">#{t.id}</td>
+                              <td><Who party={t.buyer} /></td>
+                              <td><Who party={t.vendor} /></td>
+                              <td className="f-num text-right">{money(t.amountFiat, t.currency)}</td>
+                              <td className="text-right" style={{ color: 'var(--text-3)' }}><Ago iso={t.createdAt} /></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+          </Card>
+        </section>
+
+        <section className="i-section" data-testid="dash-health">
+          <div className="i-section__head">
+            <div>
+              <h2 className="i-h2">Platform</h2>
+              <p className="i-section__lede">As the server reports itself.</p>
+            </div>
+            <Button size="sm" variant="ghost" icon={Server} onClick={() => navigate('/pools')}>Pools</Button>
+          </div>
+          <Card>
+            <CardBody>
+              {health.loading ? <div className="i-skel" style={{ height: 180 }} />
+                : health.failed ? <ReadFailed error={health.error} what="the platform status" onRetry={() => health.refetch()} testId="dash-health-failed" />
+                  : (() => {
+                    const h = health.value;
+                    return (
+                      <div>
+                        <Fact label="Server answered"><Ago iso={h.answeredAt} />{h.uptime ? ` · up ${h.uptime}` : ''}</Fact>
+                        <Fact label="Last trade completed"><Ago iso={h.lastTradeCompleted} /></Fact>
+                        <Fact label="Last deposit"><Ago iso={h.lastDeposit} /></Fact>
+                        <Fact label="Rate">{h.rate.usdToGhs !== null ? `1 USD = ${money(h.rate.usdToGhs, 'GHS')}` : '—'}{h.rate.source ? ` · ${h.rate.source}` : ''}</Fact>
+                        <Fact label="Profit fees pool">{money(h.pools.profitFees, 'USDC')}</Fact>
+                        <Fact label="Hot wallet">{money(h.pools.hotWallet, 'USDC')}</Fact>
+                        <Fact label="Fiat pool">{h.pools.fiatPoolUnit ? money(h.pools.fiatPool, h.pools.fiatPoolUnit) : '—'}</Fact>
+                      </div>
+                    );
+                  })()}
+            </CardBody>
+          </Card>
+        </section>
+      </div>
+
+      <section className="i-section" style={{ marginTop: 26 }} data-testid="dash-dine-in">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Dine-in</h2>
+            <p className="i-section__lede">Restaurant tabs from open to closed. Totals count tabs kept in USDC only: the server does not sum tabs kept in cedis.</p>
+          </div>
+        </div>
+        {dineIn.loading ? <div className="i-skel" style={{ height: 120 }} />
+          : dineIn.failed ? <Card><ReadFailed error={dineIn.error} what="the dine-in figures" onRetry={() => dineIn.refetch()} /></Card>
+            : (() => {
+              const d = dineIn.value;
+              return (
+                <>
+                  <div className="i-stat-row">
+                    <StatCard label="Open tabs" value={count(d.openTabs)} icon={Utensils} failed={d.openTabs === null} />
+                    <StatCard label="Waiting to be paid" value={count(d.finalizedTabs)} failed={d.finalizedTabs === null} hint="Finalized tabs" />
+                    <StatCard label="Closed today" value={count(d.closedToday)} failed={d.closedToday === null} />
+                    <StatCard label="Closed in 24 h (USDC tabs)" value={money(d.volumeUsdc, 'USDC')} failed={d.volumeUsdc === null}
+                      hint={d.tipsUsdc !== null ? `Tips ${money(d.tipsUsdc, 'USDC')}` : undefined} />
+                  </div>
+                  <Card>
+                    {d.recent.length === 0 ? <Empty icon={Utensils} title="No dine-in tabs yet" body="Tabs opened at a restaurant's tables appear here." />
+                      : (
+                        <div className="overflow-x-auto">
+                          <table className="f-tab">
+                            <thead><tr><th>Business</th><th>Tab</th><th>Status</th><th>Invoice</th><th className="text-right">Total (USDC column)</th></tr></thead>
+                            <tbody>
+                              {d.recent.slice(0, 8).map((t) => (
+                                <tr key={t.id}>
+                                  <td>{t.business || <span style={{ color: 'var(--text-3)' }}>Not named</span>}</td>
+                                  <td className="f-num">…{t.id.slice(-6)}</td>
+                                  <td><Tag tone={t.status === 'OPEN' ? 'ok' : t.status === 'FINALIZED' ? 'warn' : 'neutral'}>{t.status || '—'}</Tag></td>
+                                  <td>{t.invoiceStatus ? <Tag tone={t.invoiceStatus === 'PAID' ? 'ok' : 'neutral'}>{t.invoiceStatus}</Tag> : <span style={{ color: 'var(--text-3)' }}>None</span>}</td>
+                                  <td className="f-num text-right">{money(t.totalUsdc, 'USDC')}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                  </Card>
+                </>
+              );
+            })()}
+      </section>
     </div>
   );
 }

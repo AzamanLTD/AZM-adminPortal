@@ -1,691 +1,421 @@
-import { getSLA, detectPatterns } from "@/lib/disputes";
-import { SlaTimer } from "@/components/forge/SlaTimer";
-import { useState, useMemo } from 'react';
-import { useDisputes } from '@/lib/useAdminData';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { financialApi } from '@/lib/financialApi';
-import api from '@/lib/api';
-import { Button } from '@/components/forge';
-import { Tag } from '@/components/forge';
-import { Input } from '@/components/forge';
-import { Textarea } from '@/components/forge';
-import {
-  Swords, MessageSquare, CheckCircle, XCircle, RefreshCw,
-  AlertTriangle, ShieldAlert, Clock, Flame, History,
-  FileSearch,
-} from 'lucide-react';
+/**
+ * War Room (/war-room): trades in dispute, waiting for a ruling, and every
+ * trade not yet finished. Answers are read in src/lib/readers/ops.js.
+ *
+ *   GET  /api/admin/disputes?page=1&limit=100          disputes.view
+ *   GET  /api/admin/trades/live?page=1&limit=100       trades.view
+ *   POST /api/admin/disputes/:tradeId/resolve          disputes.resolve
+ *        { ruling: BUYER_WINS|VENDOR_WINS|SPLIT, reason (≥10), buyerPercent, override? }
+ *        422 EXTREME_RULING_REQUIRES_OVERRIDE for a split outside 5–95%
+ *   POST /api/admin/disputes/force-release             disputes.resolve   { tradeId, adminNotes }
+ *   POST /api/admin/disputes/force-cancel              disputes.resolve   { tradeId, adminNotes }
+ *   POST /api/admin/chat/inject                        messages.inject    { tradeId, message }
+ *
+ * A trade has no "disputed at" time on the server: ages here run from when
+ * the trade began, and say so.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import {
+  Swords, Clock, Coins, Activity, RefreshCw, ChevronDown, ChevronUp, MessageSquare, Scale,
+  ShieldAlert, CheckCircle2, XCircle, AlertTriangle, Paperclip, Send,
+} from 'lucide-react';
+import { PageHead, StatCard, Empty } from '@/components/kit';
+import {
+  Button, Card, CardBody, Tag, Segmented, Input, Textarea,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/forge';
+import { financialApi } from '@/lib/financialApi';
+import { useAuth } from '@/lib/AuthContext';
+import { useDisputeQueue, useLiveTrades } from '@/lib/readers/ops.hooks';
+import {
+  money, count, moneyList, sumByCurrency, hoursSince, age, adminMay, disputePatterns,
+  checkTradeRuling, isExtremeSplit,
+} from '@/lib/readers/ops';
+import { ReadFailed, Ago, Notice, Who } from '@/components/ops/OpsBits';
 
 const RULINGS = [
-  { value: 'BUYER_WINS',  label: 'Buyer Wins',  color: 'text-[var(--f-ok)]', active: 'border-[var(--f-ok)] bg-[var(--f-ok)10]' },
-  { value: 'VENDOR_WINS', label: 'Vendor Wins', color: 'text-[var(--f-info)]', active: 'border-[var(--f-info)] bg-[var(--f-info)10]' },
-  { value: 'SPLIT',       label: 'Split Funds', color: 'text-[var(--f-warn)]', active: 'border-[var(--f-warn)] bg-[var(--f-warn)10]' },
+  { value: 'BUYER_WINS', label: 'Buyer wins', desc: 'The escrow goes to the buyer.' },
+  { value: 'VENDOR_WINS', label: 'Vendor wins', desc: 'The escrow goes to the vendor.' },
+  { value: 'SPLIT', label: 'Split', desc: 'Share it by percent.' },
 ];
 
+const TRADE_STATUS = {
+  PENDING: ['neutral', 'Waiting for vendor'],
+  PENDING_PAYMENT: ['warn', 'Awaiting payment'],
+  PAID: ['info', 'Paid'],
+  DISPUTED: ['bad', 'In dispute'],
+  AUTO_CANCELLED: ['neutral', 'Auto-cancelled'],
+};
 
+const ROLE = {
+  buyer: { label: 'Buyer', bg: 'var(--surface-sunk)', align: 'flex-start' },
+  vendor: { label: 'Vendor', bg: 'var(--accent-soft)', align: 'flex-end' },
+  admin: { label: 'Admin', bg: 'var(--hold-bg)', align: 'center' },
+  system: { label: 'System', bg: 'transparent', align: 'center' },
+  other: { label: 'Someone else', bg: 'var(--surface-sunk)', align: 'flex-start' },
+};
 
-// ── Extreme Ruling Confirmation Modal ────────────────────────────────────────
-function ExtremeRulingModal({ pending, onConfirm, onCancel }) {
-  if (!pending) return null;
-  const { buyerPercent } = pending;
-  const vendorPercent = 100 - buyerPercent;
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div
-        className="absolute inset-0 bg-bg/70 backdrop-blur-sm"
-        onClick={onCancel}
-      />
-      <div className="relative az-card  w-full max-w-md mx-4 p-6 space-y-5 ">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-warn-bg flex items-center justify-center flex-shrink-0">
-            <AlertTriangle className="w-5 h-5 text-[var(--f-warn)]" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-[var(--f-warn)]">Extreme Ruling</h2>
-            <p className="text-xs text-[var(--f-text-2)] mt-0.5">This split is outside the normal 5–95% range</p>
-          </div>
-        </div>
-        <div className="bg-[var(--f-surface)] border border-[var(--f-line-strong)] rounded-xl p-4 space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-[var(--f-text-2)]">Buyer receives</span>
-            <span className="font-bold text-[var(--f-text)] f-mono">{buyerPercent}%</span>
-          </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-[var(--f-text-2)]">Vendor receives</span>
-            <span className="font-bold text-[var(--f-text)] f-mono">{vendorPercent}%</span>
-          </div>
-        </div>
-        <p className="text-sm text-[var(--f-text-2)] leading-relaxed">
-          You are assigning <span className="text-[var(--f-text)] font-semibold">{buyerPercent}%</span> to the buyer and{' '}
-          <span className="text-[var(--f-text)] font-semibold">{vendorPercent}%</span> to the vendor.
-          This is an unusual split. Are you absolutely certain?
-        </p>
-        <div className="flex gap-3 pt-1">
-          <Button
-            variant="ghost"
-            className="flex-1 border border-[var(--f-line-strong)] text-[var(--f-text-2)] hover:text-[var(--f-text)] hover:bg-[var(--f-line)]"
-            onClick={onCancel}
-          >
-            Cancel
-          </Button>
-          <Button
-            className="flex-1 border border-[var(--f-bad)] bg-transparent text-[var(--f-bad)] hover:bg-[var(--f-bad)15] font-semibold"
-            onClick={onConfirm}
-          >
-            <ShieldAlert className="w-4 h-4 mr-2" />
-            Confirm Extreme Ruling
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
+/** Ticks every 30 s so ages stay true while the page is open. */
+function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
 }
 
-// ── Reason Input Modal ──────────────────────────────────────────────────────
-function ReasonModal({ open, title, placeholder, confirmLabel, onConfirm, onCancel, isPending }) {
+function AgeTag({ iso, now }) {
+  const h = hoursSince(iso, now);
+  if (h === null) return <Tag tone="neutral">Start time not sent</Tag>;
+  return <Tag tone={h >= 4 ? 'bad' : h >= 1 ? 'warn' : 'neutral'}>Trade began {age(iso, now)} ago</Tag>;
+}
+
+/** Why a request was refused or failed, for a toast. */
+const said = (err, fallback) => (err?.statusCode === 403 ? `Refused: ${err.message}` : err?.message || fallback);
+
+// ── A reason, asked for before a forced action ───────────────────────────────
+function ForceDialog({ open, kind, trade, busy, onCancel, onConfirm }) {
   const [reason, setReason] = useState('');
-  if (!open) return null;
-
+  useEffect(() => { if (!open) setReason(''); }, [open]);
+  const release = kind === 'release';
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-bg/70 backdrop-blur-sm" onClick={onCancel} />
-      <div className="relative az-card w-full max-w-md mx-4 p-6 space-y-4 ">
-        <h2 className="text-base font-bold text-[var(--f-text)]">{title}</h2>
-        <Textarea
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder={placeholder}
-          className="bg-[var(--f-bg)] border-[var(--f-line-strong)] text-[var(--f-text)] focus:border-[var(--f-info)40] placeholder:text-[var(--f-text-3)] min-h-[80px]"
-          autoFocus
-        />
-        <div className="flex gap-3">
-          <Button
-            variant="ghost"
-            className="flex-1 border border-[var(--f-line-strong)] text-[var(--f-text-2)] hover:text-[var(--f-text)] hover:bg-[var(--f-line)]"
-            onClick={onCancel}
-          >
-            Cancel
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onCancel(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{release ? `Force release trade #${trade?.id}` : `Force cancel trade #${trade?.id}`}</DialogTitle>
+          <DialogDescription>
+            {release
+              ? 'Completes the trade and releases the crypto to the party receiving it. This moves money and cannot be undone here.'
+              : 'Cancels the trade and returns the escrowed crypto to whoever locked it. This moves money and cannot be undone here.'}
+          </DialogDescription>
+        </DialogHeader>
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} rows={3}
+          placeholder="Why (kept in the trade chat and the audit log)" aria-label="Reason" />
+        <DialogFooter>
+          <Button variant="ghost" onClick={onCancel}>Keep the trade as it is</Button>
+          <Button variant={release ? 'primary' : 'danger'} loading={busy} disabled={!reason.trim()} onClick={() => onConfirm(reason.trim())}>
+            {release ? 'Release the crypto' : 'Cancel the trade'}
           </Button>
-          <Button
-            className="flex-1 font-semibold text-sm"
-            disabled={!reason.trim() || isPending}
-            onClick={() => { onConfirm(reason.trim()); setReason(''); }}
-          >
-            {isPending ? 'Processing…' : confirmLabel}
-          </Button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-/* ── Pattern Alert ─────────────────────────────────────────────────────────── */
-function PatternAlert({ pattern }) {
-  const Icon = pattern.icon;
-  const styles = {
-    high: 'bg-[var(--f-bad-bg)] border-[var(--f-bad)] text-[var(--f-bad)]',
-    medium: 'bg-[var(--f-warn-bg)] border-[var(--f-warn-bg)] text-[var(--f-warn)]',
-    warning: 'bg-orange-500/10 border-orange-500/20 text-orange-400',
-  };
-  return (
-    <div className={`flex items-center gap-2 p-2 rounded-lg border text-xs ${styles[pattern.level] || styles.medium}`}>
-      <Icon className="w-3.5 h-3.5 shrink-0" />
-      <span>{pattern.label}</span>
-    </div>
-  );
-}
-
-/* ── Evidence Section ──────────────────────────────────────────────────────── */
-function EvidenceSection({ dispute }) {
-  const messages = dispute.messages || [];
-  // The first message often contains the dispute reason/context
-  const evidenceMessages = messages.filter(m =>
-    m.sender === 'system' || m.sender === 'admin' || (m.text && m.text.length > 50)
-  );
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--f-text-2)]">
-        <FileSearch className="w-3.5 h-3.5" />
-        EVIDENCE & CONTEXT
-      </div>
-      <div className="bg-[var(--f-bg)] border border-[var(--f-line)] rounded-lg p-3 space-y-2 max-h-32 overflow-y-auto">
-        {evidenceMessages.length === 0 ? (
-          <p className="text-xs text-[var(--f-text-3)] italic">No evidence messages in this dispute</p>
-        ) : (
-          evidenceMessages.slice(0, 5).map((m, i) => (
-            <div key={i} className="text-xs">
-              <span className={`font-semibold capitalize ${
-                m.sender === 'system' ? 'text-[var(--f-text-3)]' :
-                m.sender === 'admin' ? 'text-[var(--f-warn)]' :
-                m.sender === 'buyer' ? 'text-[var(--f-info)]' : 'text-[var(--f-ok)]'
-              }`}>{m.sender}:</span>{' '}
-              <span className="text-[var(--f-text-2)]">{m.text}</span>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ── Dispute Card ─────────────────────────────────────────────────────────────
-function DisputeCard({ dispute, allDisputes }) {
-  const [expanded, setExpanded]   = useState(false);
-  const [ruling, setRuling]       = useState('BUYER_WINS');
-  const [reason, setReason]       = useState('');
-  const [buyerPct, setBuyerPct]   = useState(50);
-  const [injectMsg, setInjectMsg] = useState('');
-  const [tab, setTab]             = useState('resolve');
-
-  const [extremeRulingPending, setExtremeRulingPending] = useState(null);
-  const [reasonModal, setReasonModal] = useState(null);
-
+// ── One dispute ──────────────────────────────────────────────────────────────
+function DisputeCard({ trade, all, now, mayResolve, mayInject }) {
   const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState(mayResolve ? 'rule' : mayInject ? 'message' : 'none');
+  const [ruling, setRuling] = useState('');
+  const [buyerPct, setBuyerPct] = useState(50);
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [extreme, setExtreme] = useState(false);
+  const [force, setForce] = useState(/** @type {null | 'release' | 'cancel'} */ (null));
 
-  // Detect patterns for this dispute
-  const patterns = useMemo(
-    () => detectPatterns(allDisputes, dispute),
-    [allDisputes, dispute]
-  );
-
-  const forceRelease = useMutation({
-    mutationFn: /** @param {{ id: string | number, reason: string }} data */ ({ id, reason }) => financialApi.disputes.forceRelease(id, reason),
-    onMutate: async ({ id }) => {
-      await qc.cancelQueries({ queryKey: ['admin', 'disputes'] });
-      const prev = qc.getQueryData(['admin', 'disputes']);
-      qc.setQueryData(['admin', 'disputes'], old => {
-        if (!Array.isArray(old)) return old;
-        return old.map(d => d.id === id ? { ...d, status: 'released', dispute_status: 'resolved' } : d);
-      });
-      return { prev };
-    },
-    onSuccess: () => { toast.success('Escrow released to buyer'); qc.invalidateQueries({ queryKey: ['admin', 'disputes'] }); },
-    /** @param {Error & { statusCode?: number }} e */
-    onError: async (e, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(['admin', 'disputes'], ctx.prev);
-      if (e?.statusCode === 409) {
-        // A concurrent admin already won the atomic settlement claim.
-        // The optimistic projection is stale, so reconcile from the
-        // authoritative dispute endpoint instead of treating the request as
-        // a successful release.
-        await qc.invalidateQueries({ queryKey: ['admin', 'disputes'], refetchType: 'active' });
-        toast.error('Trade was already resolved by another admin. The dispute list was refreshed.');
-        return;
-      }
-      toast.error(e.message || 'Force release failed');
-    },
-  });
-
-  const forceCancel = useMutation({
-    mutationFn: /** @param {{ id: string | number, reason: string }} data */ ({ id, reason }) => financialApi.disputes.forceCancel(id, reason),
-    onMutate: async ({ id }) => {
-      await qc.cancelQueries({ queryKey: ['admin', 'disputes'] });
-      const prev = qc.getQueryData(['admin', 'disputes']);
-      qc.setQueryData(['admin', 'disputes'], old => {
-        if (!Array.isArray(old)) return old;
-        return old.map(d => d.id === id ? { ...d, status: 'cancelled', dispute_status: 'resolved' } : d);
-      });
-      return { prev };
-    },
-    onSuccess: () => { toast.success('Trade cancelled, escrow returned to vendor'); qc.invalidateQueries({ queryKey: ['admin', 'disputes'] }); },
-    /** @param {Error & { statusCode?: number }} e */
-    onError: (e, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(['admin', 'disputes'], ctx.prev);
-      toast.error(e.message || 'Force cancel failed');
-    },
-  });
+  const patterns = useMemo(() => disputePatterns(all, trade), [all, trade]);
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['admin', 'disputes'] });
+    qc.invalidateQueries({ queryKey: ['admin', 'live-trades'] });
+    qc.invalidateQueries({ queryKey: ['admin', 'stats'] });
+  };
+  const onActionError = (err, fallback) => {
+    if (err?.statusCode === 409 || err?.statusCode === 400) {
+      toast.error(`${err.message} The queue was refreshed.`);
+      refresh();
+      return;
+    }
+    toast.error(said(err, fallback));
+  };
 
   const resolve = useMutation({
-    mutationFn: /** @param {{ id: string | number, ruling: string, reason: string, buyerPercent: number, override?: boolean }} data */ ({ id, ruling, reason, buyerPercent, override }) =>
-      financialApi.disputes.resolve(id, ruling, reason, buyerPercent, override),
-    onMutate: async ({ id }) => {
-      await qc.cancelQueries({ queryKey: ['admin', 'disputes'] });
-      const prev = qc.getQueryData(['admin', 'disputes']);
-      qc.setQueryData(['admin', 'disputes'], old => {
-        if (!Array.isArray(old)) return old;
-        return old.map(d => d.id === id ? { ...d, dispute_status: 'resolved' } : d);
-      });
-      return { prev };
-    },
-    onSuccess: () => {
-      toast.success('Dispute resolved');
-      setExtremeRulingPending(null);
-      qc.invalidateQueries({ queryKey: ['admin', 'disputes'] });
-    },
-    /** @param {Error & { response?: { data?: any }, data?: any }} err */
-    onError: (err, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(['admin', 'disputes'], ctx.prev);
-      const data = err?.response?.data || err?.data || {};
-      if (data.code === 'EXTREME_RULING_REQUIRES_OVERRIDE') {
-        setExtremeRulingPending({ tradeId: String(dispute.id), ruling, reason, buyerPercent: buyerPct });
-        return;
-      }
-      toast.error(data.message || err.message || 'Failed to resolve dispute');
+    mutationFn: /** @param {{ override?: boolean }} v */ ({ override }) => financialApi.disputes.resolve(
+      String(trade.id), ruling, reason.trim(), ruling === 'SPLIT' ? buyerPct : undefined, override,
+    ),
+    onSuccess: () => { setExtreme(false); toast.success(`Trade #${trade.id} ruled.`); refresh(); },
+    onError: (err) => {
+      if (/** @type {any} */ (err)?.code === 'EXTREME_RULING_REQUIRES_OVERRIDE') { setExtreme(true); return; }
+      setExtreme(false);
+      onActionError(err, 'The ruling was not made.');
     },
   });
-
+  const release = useMutation({
+    mutationFn: /** @param {string} why */ (why) => financialApi.disputes.forceRelease(String(trade.id), why),
+    onSuccess: () => { setForce(null); toast.success(`Trade #${trade.id} force-released.`); refresh(); },
+    onError: (err) => { setForce(null); onActionError(err, 'The release did not happen.'); },
+  });
+  const cancel = useMutation({
+    mutationFn: /** @param {string} why */ (why) => financialApi.disputes.forceCancel(String(trade.id), why),
+    onSuccess: () => { setForce(null); toast.success(`Trade #${trade.id} cancelled; the escrow went back.`); refresh(); },
+    onError: (err) => { setForce(null); onActionError(err, 'The cancellation did not happen.'); },
+  });
   const inject = useMutation({
-    mutationFn: /** @param {{ id: string | number, message: string }} data */ ({ id, message }) => financialApi.disputes.injectMessage(id, message),
-    onSuccess: () => { toast.success('Message injected'); setInjectMsg(''); },
-    onError: (e) => toast.error(e.message || 'Inject failed'),
+    mutationFn: /** @param {string} text */ (text) => financialApi.disputes.injectMessage(trade.id, text),
+    onSuccess: () => { setNote(''); toast.success('Message sent to both parties.'); refresh(); },
+    onError: (err) => toast.error(said(err, 'The message was not sent.')),
   });
 
-  const handleResolve = () => {
-    resolve.mutate({ id: String(dispute.id), ruling, reason, buyerPercent: buyerPct });
+  const problem = checkTradeRuling({ ruling, reason, buyerPercent: buyerPct });
+  const issue = () => {
+    if (problem) return;
+    if (ruling === 'SPLIT' && isExtremeSplit(buyerPct)) { setExtreme(true); return; }
+    resolve.mutate({});
   };
 
-  const handleConfirmExtreme = () => {
-    if (!extremeRulingPending) return;
-    resolve.mutate({
-      id: extremeRulingPending.tradeId,
-      ruling: extremeRulingPending.ruling,
-      reason: extremeRulingPending.reason,
-      buyerPercent: extremeRulingPending.buyerPercent,
-      override: true,
-    });
-  };
-
-  const handleReasonConfirm = (reasonText) => {
-    if (reasonModal?.type === 'release') {
-      forceRelease.mutate({ id: String(dispute.id), reason: reasonText });
-    } else if (reasonModal?.type === 'cancel') {
-      forceCancel.mutate({ id: String(dispute.id), reason: reasonText });
-    }
-    setReasonModal(null);
-  };
-
-  const buyerName = dispute.user?.username || dispute.buyer?.name || 'Unknown';
-  const vendorName = dispute.vendor?.username || dispute.vendor?.name || 'Unknown';
+  const tabs = [
+    ...(mayResolve ? [{ value: 'rule', label: 'Rule' }] : []),
+    ...(mayInject ? [{ value: 'message', label: 'Message the parties' }] : []),
+    ...(mayResolve ? [{ value: 'force', label: 'Override' }] : []),
+  ];
+  const current = tabs.some((t) => t.value === tab) ? tab : tabs[0]?.value;
 
   return (
-    <>
-      <ExtremeRulingModal
-        pending={extremeRulingPending}
-        onConfirm={handleConfirmExtreme}
-        onCancel={() => setExtremeRulingPending(null)}
-      />
+    <Card data-testid={`dispute-${trade.id}`}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+        className="w-full text-left flex items-start gap-3" style={{ padding: 14, background: 'transparent', border: 0, cursor: 'pointer' }}>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="f-num" style={{ color: 'var(--text-2)', fontSize: 12.5 }}>#{trade.id}</span>
+            <span style={{ font: '640 15px/1.2 var(--mono)', color: 'var(--text)' }}>{money(trade.amountFiat, trade.currency)}</span>
+            <span style={{ font: '500 12.5px/1.2 var(--mono)', color: 'var(--text-3)' }}>{money(trade.amountCrypto, trade.crypto)}</span>
+            {trade.paymentMethod && <Tag tone="neutral" dot={false}>{trade.paymentMethod}</Tag>}
+            <AgeTag iso={trade.createdAt} now={now} />
+          </div>
+          <div className="flex gap-4 flex-wrap" style={{ marginTop: 6, font: '400 12.5px/1.4 var(--font)', color: 'var(--text-3)' }}>
+            <span>Buyer <span style={{ color: 'var(--text-2)' }}><Who party={trade.buyer} /></span></span>
+            <span>Vendor <span style={{ color: 'var(--text-2)' }}><Who party={trade.vendor} /></span></span>
+            {trade.type && <span>{trade.type === 'SELL' ? 'Sell ad' : trade.type === 'BUY' ? 'Buy ad' : trade.type}</span>}
+          </div>
+        </div>
+        {open ? <ChevronUp size={16} style={{ color: 'var(--text-3)' }} /> : <ChevronDown size={16} style={{ color: 'var(--text-3)' }} />}
+      </button>
 
-      <ReasonModal
-        open={!!reasonModal}
-        title={reasonModal?.type === 'release' ? 'Force Release Escrow' : 'Force Cancel Trade'}
-        placeholder={reasonModal?.type === 'release' ? 'Enter reason for force release…' : 'Enter reason for cancellation…'}
-        confirmLabel={reasonModal?.type === 'release' ? 'Release Funds' : 'Cancel Trade'}
-        onConfirm={handleReasonConfirm}
-        onCancel={() => setReasonModal(null)}
-        isPending={forceRelease.isPending || forceCancel.isPending}
-      />
-
-      <div className="az-card overflow-hidden transition-all duration-200">
-        {/* Header row */}
-        <div
-          className="p-4 flex items-start justify-between gap-4 cursor-pointer hover:bg-[var(--f-surface)] transition-colors"
-          onClick={() => setExpanded(!expanded)}
-        >
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs f-mono text-[var(--f-text-2)]">#{dispute.id}</span>
-              <Tag className="bg-[var(--f-bad)22] text-[var(--f-bad)] border-[var(--f-bad)40] text-xs font-medium">
-                DISPUTED
-              </Tag>
-              <span className="text-sm font-bold text-[var(--f-text)]">
-                ${dispute.amount} <span className="text-[var(--f-text-2)] font-normal">{dispute.currency}</span>
-              </span>
-              <span className="text-xs text-[var(--f-text-3)] bg-[var(--f-line)] px-2 py-0.5 rounded-full">
-                {dispute.paymentMethod}
-              </span>
-              {/* SLA Timer */}
-              <SlaTimer createdAt={dispute.createdAt} />
-            </div>
-            <div className="flex gap-4 mt-2 text-xs text-[var(--f-text-3)]">
-              <span>Buyer: <span className="text-[var(--f-text-2)]">{buyerName}</span></span>
-              <span>Vendor: <span className="text-[var(--f-text-2)]">{vendorName}</span></span>
+      {open && (
+        <div style={{ borderTop: '1px solid var(--line)', padding: 14 }} className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-3 content-start">
+            {patterns.map((p) => <Notice key={p.label} tone={p.level} icon={AlertTriangle}>{p.label}</Notice>)}
+            <div>
+              <div className="flex items-center gap-2" style={{ font: '620 12px/1 var(--font)', color: 'var(--text-2)', marginBottom: 8 }}>
+                <MessageSquare size={13} /> Trade chat
+                {trade.proofUrl && (
+                  <a href={trade.proofUrl} target="_blank" rel="noreferrer" style={{ marginLeft: 'auto', color: 'var(--accent-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                    <Paperclip size={12} /> Payment proof
+                  </a>
+                )}
+              </div>
+              <div className="grid gap-2" style={{ maxHeight: 280, overflowY: 'auto', padding: 10, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
+                {trade.messages.length === 0
+                  ? <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-3)' }}>No message was written in this trade.</p>
+                  : trade.messages.map((m) => {
+                    const r = ROLE[m.who] || ROLE.other;
+                    return (
+                      <div key={m.id} style={{ display: 'flex', justifyContent: r.align }}>
+                        <div style={{ maxWidth: '85%', padding: '6px 10px', borderRadius: 10, background: r.bg === 'transparent' ? 'transparent' : r.bg, border: m.who === 'system' ? '1px dashed var(--line-firm)' : 'none' }}>
+                          <div style={{ font: '620 11px/1.3 var(--font)', color: 'var(--text-3)' }}>{r.label}{m.at ? ` · ${new Date(m.at).toLocaleString()}` : ''}</div>
+                          <div style={{ font: '400 12.5px/1.45 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>
+                            {m.text}
+                            {m.mediaUrl && <> <a href={m.mediaUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--accent-ink)' }}>Open file</a></>}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
             </div>
           </div>
-          <span className="text-xs text-[var(--f-text-3)] flex-shrink-0 mt-1">
-            {expanded ? '▲ Collapse' : '▼ Expand'}
-          </span>
-        </div>
 
-        {expanded && (
-          <div className="border-t border-[var(--f-line)] p-4 space-y-4">
-            {/* Pattern alerts */}
-            {patterns.length > 0 && (
-              <div className="space-y-1.5">
-                {patterns.map((p, i) => <PatternAlert key={i} pattern={p} />)}
-              </div>
+          <div className="grid gap-3 content-start">
+            {tabs.length === 0 ? (
+              <Notice tone="cool" icon={ShieldAlert}>Your role can see this dispute but cannot rule on it (disputes.resolve) or message its parties (messages.inject).</Notice>
+            ) : (
+              <Segmented options={tabs} value={current} onChange={setTab} ariaLabel="What to do" />
             )}
 
-            {/* Evidence section */}
-            <EvidenceSection dispute={dispute} />
-
-            {/* Chat messages */}
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--f-text-2)]">
-                <MessageSquare className="w-3.5 h-3.5" />
-                CHAT HISTORY
-              </div>
-              {(dispute.messages || []).map((m, i) => (
-                <div key={i} className={`flex ${m.sender === 'buyer' ? 'justify-start' : 'justify-end'}`}>
-                  <div className={`rounded-xl px-3 py-2 max-w-xs text-xs ${
-                    m.sender === 'buyer'
-                      ? 'bg-[var(--f-line)] text-[var(--f-text-2)]'
-                      : 'bg-[var(--f-info)22] text-[var(--f-info)]'
-                  }`}>
-                    <p className="font-semibold mb-0.5 capitalize">{m.sender}</p>
-                    <p>{m.text}</p>
-                  </div>
-                </div>
-              ))}
-              {(!dispute.messages || dispute.messages.length === 0) && (
-                <p className="text-xs text-[var(--f-text-3)] text-center py-2">No messages in this dispute</p>
-              )}
-            </div>
-
-            {/* Tab bar */}
-            <div className="flex gap-1 bg-[var(--f-bg)] rounded-xl p-1 border border-[var(--f-line)]">
-              {[['resolve', 'Resolve'], ['inject', 'Inject'], ['quick', 'Quick Actions']].map(([t, label]) => (
-                <button
-                  key={t}
-                  onClick={() => setTab(t)}
-                  className={`flex-1 text-xs py-1.5 rounded-lg transition-all ${
-                    tab === t
-                      ? 'bg-[var(--f-surface-raised)] text-[var(--f-text)] font-medium shadow-sm'
-                      : 'text-[var(--f-text-3)] hover:text-[var(--f-text-2)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {/* Resolve tab */}
-            {tab === 'resolve' && (
-              <div className="space-y-3">
-                <div className="flex gap-2">
+            {mayResolve && current === 'rule' && (
+              <div className="grid gap-3">
+                <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Ruling">
                   {RULINGS.map((r) => (
-                    <button
-                      key={r.value}
-                      onClick={() => setRuling(r.value)}
-                      className={`flex-1 py-2 rounded-lg border text-xs font-medium transition-all ${
-                        ruling === r.value
-                          ? r.active
-                          : 'border-[var(--f-line-strong)] text-[var(--f-text-2)] hover:bg-[var(--f-surface-raised)]'
-                      }`}
-                    >
-                      {r.label}
+                    <button key={r.value} type="button" role="radio" aria-checked={ruling === r.value} onClick={() => setRuling(r.value)}
+                      style={{
+                        textAlign: 'left', padding: 10, borderRadius: 'var(--r3)', cursor: 'pointer',
+                        border: `1px solid ${ruling === r.value ? 'var(--accent)' : 'var(--line)'}`,
+                        background: ruling === r.value ? 'var(--accent-soft)' : 'var(--surface)', color: 'var(--text)',
+                      }}>
+                      <div style={{ font: '620 12.5px/1.3 var(--font)' }}>{r.label}</div>
+                      <div style={{ font: '400 11.5px/1.4 var(--font)', color: 'var(--text-3)', marginTop: 2 }}>{r.desc}</div>
                     </button>
                   ))}
                 </div>
-
                 {ruling === 'SPLIT' && (
                   <div>
-                    <label className="text-xs text-[var(--f-text-3)] block mb-1">Buyer share: {buyerPct}%</label>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={buyerPct}
-                      onChange={(e) => setBuyerPct(parseInt(e.target.value))}
-                      className="w-full accent-[var(--f-info)]"
-                    />
+                    <label htmlFor={`split-${trade.id}`} style={{ font: '500 12px/1.4 var(--font)', color: 'var(--text-2)' }}>
+                      Buyer {buyerPct}% · vendor {100 - buyerPct}%
+                    </label>
+                    <input id={`split-${trade.id}`} type="range" min={0} max={100} step={1} value={buyerPct}
+                      onChange={(e) => setBuyerPct(parseInt(e.target.value, 10))} className="w-full" style={{ accentColor: 'var(--accent)' }} />
+                    {isExtremeSplit(buyerPct) && <Notice tone="hold" icon={AlertTriangle}>Outside 5–95%: you will be asked to confirm.</Notice>}
                   </div>
                 )}
-
-                <Textarea
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Reason for ruling (required)…"
-                  className="bg-[var(--f-bg)] border-[var(--f-line-strong)] text-[var(--f-text)] focus:border-[var(--f-info)40] placeholder:text-[var(--f-text-3)]"
-                />
-
-                <Button
-                  onClick={handleResolve}
-                  disabled={!reason.trim() || resolve.isPending}
-                  className="w-full bg-[var(--f-info)] hover:bg-[#3d7ef0] text-[var(--f-text)] font-semibold text-sm"
-                >
-                  {resolve.isPending ? 'Resolving…' : 'Resolve Dispute'}
-                </Button>
+                <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} aria-label="Reason for the ruling"
+                  placeholder="Reason for the ruling (at least 10 characters; the parties are told)" />
+                <Notice tone="cool" icon={Scale}>
+                  The server settles from the dispute balance it holds for whoever escrowed. If that party has another dispute open, rule with care.
+                </Notice>
+                {ruling && problem && reason.length > 0 && <p style={{ margin: 0, font: '500 12px/1.4 var(--font)', color: 'var(--stop)' }}>{problem}</p>}
+                <Button variant="primary" icon={Scale} loading={resolve.isPending} disabled={!!problem} onClick={issue}>Issue ruling</Button>
               </div>
             )}
 
-            {/* Inject tab */}
-            {tab === 'inject' && (
-              <div className="space-y-2">
-                <Input
-                  value={injectMsg}
-                  onChange={(e) => setInjectMsg(e.target.value)}
-                  placeholder="Admin message to inject into trade chat..."
-                  className="bg-[var(--f-bg)] border-[var(--f-line-strong)] text-[var(--f-text)] focus:border-[var(--f-info)40] placeholder:text-[var(--f-text-3)]"
-                />
-                <Button
-                  onClick={() => inject.mutate({ id: dispute.id, message: injectMsg })}
-                  disabled={!injectMsg || inject.isPending}
-                  className="w-full bg-[var(--f-info)] hover:bg-[#3d7ef0] text-[var(--f-text)] font-semibold text-sm"
-                >
-                  <MessageSquare className="w-3.5 h-3.5 mr-2" />
-                  {inject.isPending ? 'Injecting…' : 'Inject Message'}
-                </Button>
+            {mayInject && current === 'message' && (
+              <div className="grid gap-2">
+                <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Message to both parties, as Admin" aria-label="Message" />
+                <Button icon={Send} loading={inject.isPending} disabled={!note.trim()} onClick={() => inject.mutate(note.trim())}>Send to the trade chat</Button>
               </div>
             )}
 
-            {/* Quick Actions tab */}
-            {tab === 'quick' && (
-              <div className="grid grid-cols-2 gap-3">
-                <Button
-                  onClick={() => setReasonModal({ type: 'release' })}
-                  variant="outline"
-                  className="border-[var(--f-ok)40] text-[var(--f-ok)] hover:bg-[var(--f-ok)10] text-sm"
-                  disabled={forceRelease.isPending}
-                >
-                  <CheckCircle className="w-3.5 h-3.5 mr-2" />
-                  Force Release
-                </Button>
-                <Button
-                  onClick={() => setReasonModal({ type: 'cancel' })}
-                  variant="outline"
-                  className="border-[var(--f-bad)40] text-[var(--f-bad)] hover:bg-[var(--f-bad)10] text-sm"
-                  disabled={forceCancel.isPending}
-                >
-                  <XCircle className="w-3.5 h-3.5 mr-2" />
-                  Force Cancel
-                </Button>
+            {mayResolve && current === 'force' && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Button icon={CheckCircle2} loading={release.isPending} onClick={() => setForce('release')}>Force release</Button>
+                <Button variant="danger" icon={XCircle} loading={cancel.isPending} onClick={() => setForce('cancel')}>Force cancel</Button>
               </div>
             )}
           </div>
-        )}
-      </div>
-    </>
+        </div>
+      )}
+
+      <Dialog open={extreme} onOpenChange={(o) => { if (!o) setExtreme(false); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirm an extreme split</DialogTitle>
+            <DialogDescription>
+              The buyer gets {buyerPct}% and the vendor {100 - buyerPct}% of the escrow on trade #{trade.id}. Splits outside 5–95% need your confirmation.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setExtreme(false)}>Go back</Button>
+            <Button variant="danger" icon={ShieldAlert} loading={resolve.isPending} onClick={() => resolve.mutate({ override: true })}>Confirm the split</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ForceDialog open={!!force} kind={force} trade={trade} busy={release.isPending || cancel.isPending}
+        onCancel={() => setForce(null)}
+        onConfirm={(why) => (force === 'release' ? release.mutate(why) : cancel.mutate(why))} />
+    </Card>
   );
 }
 
-// ── Summary Stats Bar ────────────────────────────────────────────────────────
-function SummaryBar({ disputes }) {
-  const stats = useMemo(() => {
-    let escalated = 0;
-    let totalHours = 0;
-    let totalValue = 0;
-
-    for (const d of disputes) {
-      const sla = getSLA(d.createdAt);
-      if (sla.level === 'critical') escalated++;
-      totalHours += sla.hours;
-      totalValue += Number(d.amount) || 0;
-    }
-
-    return {
-      total: disputes.length,
-      escalated,
-      avgAge: disputes.length > 0 ? (totalHours / disputes.length).toFixed(1) : 0,
-      totalValue,
-    };
-  }, [disputes]);
-
-  return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <div className="az-card p-3">
-        <div className="flex items-center gap-2 mb-1">
-          <Swords className="w-3.5 h-3.5 text-[var(--f-bad)]" />
-          <span className="text-xs text-[var(--f-text-3)] uppercase">Total Disputes</span>
-        </div>
-        <p className="text-xl font-bold text-[var(--f-text)]">{stats.total}</p>
-      </div>
-      <div className={`az-card p-3 ${stats.escalated > 0 ? 'border-[var(--f-bad)40]' : ''}`}>
-        <div className="flex items-center gap-2 mb-1">
-          <Flame className="w-3.5 h-3.5 text-[var(--f-bad)]" />
-          <span className="text-xs text-[var(--f-text-3)] uppercase">SLA Breached</span>
-        </div>
-        <p className={`text-xl font-bold ${stats.escalated > 0 ? 'text-[var(--f-bad)]' : 'text-[var(--f-ok)]'}`}>{stats.escalated}</p>
-      </div>
-      <div className="az-card p-3">
-        <div className="flex items-center gap-2 mb-1">
-          <Clock className="w-3.5 h-3.5 text-[var(--f-warn)]" />
-          <span className="text-xs text-[var(--f-text-3)] uppercase">Avg Age</span>
-        </div>
-        <p className="text-xl font-bold text-[var(--f-warn)]">{stats.avgAge}h</p>
-      </div>
-      <div className="az-card p-3">
-        <div className="flex items-center gap-2 mb-1">
-          <History className="w-3.5 h-3.5 text-[var(--f-info)]" />
-          <span className="text-xs text-[var(--f-text-3)] uppercase">At Risk</span>
-        </div>
-        <p className="text-xl font-bold text-[var(--f-info)]">${stats.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
-      </div>
-    </div>
-  );
-}
-
-// ── Escalation Banner ───────────────────────────────────────────────────────
-function EscalationBanner({ escalatedCount }) {
-  if (escalatedCount === 0) return null;
-  return (
-    <div className="flex items-center gap-3 px-4 py-3 bg-[var(--f-bad)10] border border-[var(--f-bad)30] rounded-xl ">
-      <div className="w-8 h-8 rounded-lg bg-[var(--f-bad)22] flex items-center justify-center shrink-0">
-        <AlertTriangle className="w-4 h-4 text-[var(--f-bad)]" />
-      </div>
-      <div className="flex-1">
-        <p className="text-sm font-bold text-[var(--f-bad)]">SLA Escalation</p>
-        <p className="text-xs text-[var(--f-text-2)]">
-          {escalatedCount} {escalatedCount === 1 ? 'dispute has' : 'disputes have'} been open for more than 4 hours.
-          Immediate attention required.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-// ── Main War Room Page ────────────────────────────────────────────────────────
 export default function WarRoom() {
-  const { data: disputes = [], isLoading, refetch } = useDisputes();
-  const { data: liveTrades = [] } = useQuery({
-    queryKey: ['admin', 'live-trades'],
-    queryFn: () => api.trades.live(),
-    refetchInterval: 15000,
-  });
+  const { user } = useAuth();
+  const now = useNow();
+  const disputes = useDisputeQueue();
+  const live = useLiveTrades();
+  const mayResolve = adminMay(user, 'disputes.resolve');
+  const mayInject = adminMay(user, 'messages.inject');
 
-  const statusColors = {
-    PAID:            'bg-[var(--f-ok)22] text-[var(--f-ok)] border-[var(--f-ok)40]',
-    PENDING_PAYMENT: 'bg-warn-bg text-[var(--f-warn)] border-[var(--f-warn)40]',
-    DISPUTED:        'bg-[var(--f-bad)22] text-[var(--f-bad)] border-[var(--f-bad)40]',
-    COMPLETED:       'bg-[var(--f-info)22] text-[var(--f-info)] border-[var(--f-info)40]',
-  };
-
-  // Count escalated disputes (open > 4h)
-  const escalatedCount = useMemo(
-    () => disputes.filter(d => getSLA(d.createdAt).level === 'critical').length,
-    [disputes]
-  );
+  const items = disputes.value?.items || [];
+  const total = disputes.value ? (disputes.value.total ?? items.length) : null;
+  const older = disputes.value ? items.filter((t) => (hoursSince(t.createdAt, now) ?? 0) >= 4).length : null;
+  const held = disputes.value ? moneyList(sumByCurrency(items, (t) => ({ amount: t.amountCrypto, currency: t.crypto }))) : null;
+  const liveItems = live.value?.items || [];
+  const autoCancelled = liveItems.filter((t) => t.status === 'AUTO_CANCELLED').length;
 
   return (
-    <div className="space-y-6 ">
-      {/* Page header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 bg-[var(--f-bad)22] rounded-xl flex items-center justify-center az-glow-red">
-            <Swords className="w-4.5 h-4.5 text-[var(--f-bad)]" />
-          </div>
+    <div>
+      <PageHead
+        title="War Room"
+        lede="Trades in dispute, waiting for a ruling, and every trade that has not finished."
+        actions={<Button size="sm" icon={RefreshCw} onClick={() => { disputes.refetch(); live.refetch(); }}>Refresh</Button>}
+      />
+
+      <div className="i-stat-row">
+        <StatCard testId="war-disputes" label="In dispute" icon={Swords} loading={disputes.loading} failed={disputes.failed}
+          value={count(total)} tone={total ? 'stop' : 'neutral'}
+          hint={disputes.value && total !== null && total > items.length ? `Showing the newest ${items.length}` : 'Trades waiting for a ruling'} />
+        <StatCard testId="war-older" label="Began over 4 h ago" icon={Clock} loading={disputes.loading} failed={disputes.failed}
+          value={count(older)} tone={older ? 'hold' : 'neutral'} hint="Counted from when the trade began" />
+        <StatCard testId="war-held" label="Crypto in these disputes" icon={Coins} loading={disputes.loading} failed={disputes.failed}
+          value={held} hint={total !== null && total > items.length ? 'In the disputes shown' : 'Per currency, never added together'} />
+        <StatCard testId="war-live" label="Trades not finished" icon={Activity} loading={live.loading} failed={live.failed}
+          value={live.value ? count(live.value.total ?? liveItems.length) : null}
+          hint={autoCancelled ? `${autoCancelled} of those shown were auto-cancelled` : 'Neither completed nor cancelled'} />
+      </div>
+
+      {older > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <Notice tone="stop" icon={AlertTriangle} testId="war-escalation">
+            {older === 1 ? 'One disputed trade began' : `${older} disputed trades began`} more than 4 hours ago. They need a ruling.
+          </Notice>
+        </div>
+      )}
+
+      <section className="i-section" style={{ marginTop: 26 }} data-testid="war-dispute-list">
+        <div className="i-section__head">
           <div>
-            <h1 className="text-xl font-bold text-[var(--f-text)]">War Room</h1>
-            <p className="text-xs text-[var(--f-text-3)]">
-              <span className="text-[var(--f-bad)] font-semibold">{disputes.length}</span> active disputes
-              {' · '}
-              <span className="text-[var(--f-warn)] font-semibold">{Array.isArray(liveTrades) ? liveTrades.length : 0}</span> live trades
-            </p>
+            <h2 className="i-h2">Disputes</h2>
+            <p className="i-section__lede">Newest first. Open one to read its chat and rule on it.</p>
           </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => refetch()}
-          className="border-[var(--f-line-strong)] text-[var(--f-text-2)] hover:bg-[var(--f-surface-raised)] hover:text-[var(--f-text)] text-xs"
-        >
-          <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
-        </Button>
-      </div>
+        {disputes.loading ? <div className="grid gap-3">{[0, 1].map((i) => <div key={i} className="i-skel" style={{ height: 76 }} />)}</div>
+          : disputes.failed ? <Card><ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} testId="war-disputes-failed" /></Card>
+            : items.length === 0 ? <Card><Empty icon={CheckCircle2} title="No trade is in dispute" body="When a buyer or vendor disputes a trade, it lands here for a ruling." /></Card>
+              : (
+                <div className="grid gap-3">
+                  {items.map((t) => <DisputeCard key={t.id} trade={t} all={items} now={now} mayResolve={mayResolve} mayInject={mayInject} />)}
+                  {total !== null && total > items.length && (
+                    <Notice tone="cool">Showing the newest {items.length} of {count(total)} disputes. Older ones appear as these are ruled.</Notice>
+                  )}
+                </div>
+              )}
+      </section>
 
-      {/* Summary stats */}
-      {!isLoading && disputes.length > 0 && <SummaryBar disputes={disputes} />}
-
-      {/* Escalation banner */}
-      <EscalationBanner escalatedCount={escalatedCount} />
-
-      {/* Active Disputes */}
-      <div className="space-y-3">
-        <h2 className="text-xs font-semibold text-[var(--f-text-3)] uppercase tracking-widest">
-          Active Disputes
-        </h2>
-        {isLoading && (
-          <div className="space-y-3">
-            {[1, 2].map((i) => (
-              <div key={i} className="az-card h-20 az-shimmer" />
-            ))}
+      <section className="i-section" data-testid="war-live-trades">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Trades not finished</h2>
+            <p className="i-section__lede">Every trade the server has not completed or cancelled, newest first.</p>
           </div>
-        )}
-        {disputes.map((d) => <DisputeCard key={d.id} dispute={d} allDisputes={disputes} />)}
-        {!isLoading && disputes.length === 0 && (
-          <div className="text-center py-12 az-card">
-            <div className="w-10 h-10 bg-[var(--f-ok)22] rounded-xl flex items-center justify-center mx-auto mb-3">
-              <CheckCircle className="w-5 h-5 text-[var(--f-ok)]" />
-            </div>
-            <p className="text-sm font-medium text-[var(--f-text-2)]">No active disputes</p>
-            <p className="text-xs text-[var(--f-text-3)] mt-1">The platform is clean ✓</p>
-          </div>
-        )}
-      </div>
-
-      {/* Live Trades */}
-      <div className="space-y-3">
-        <h2 className="text-xs font-semibold text-[var(--f-text-3)] uppercase tracking-widest">
-          Live Trades ({Array.isArray(liveTrades) ? liveTrades.length : 0})
-        </h2>
-        <div className="az-card overflow-hidden">
-          <div className="grid grid-cols-5 gap-4 px-4 py-2.5 border-b border-[var(--f-line)] text-xs text-[var(--f-text-3)] uppercase tracking-wider">
-            <span>ID</span>
-            <span>Amount</span>
-            <span>Status</span>
-            <span>Buyer</span>
-            <span>Vendor</span>
-          </div>
-          {Array.isArray(liveTrades) && liveTrades.map((t) => (
-            <div
-              key={t.id}
-              className="az-table-row grid grid-cols-5 gap-4 px-4 py-3 text-sm last:border-0"
-            >
-              <span className="f-mono text-xs text-[var(--f-text-3)] truncate">#{t.id}</span>
-              <span className="font-semibold text-[var(--f-text)] f-mono">${t.amount}</span>
-              <Tag className={`text-xs border w-fit ${statusColors[t.status] || 'bg-[var(--f-line)] text-[var(--f-text-2)] border-[var(--f-line-strong)]'}`}>
-                {t.status}
-              </Tag>
-              <span className="text-[var(--f-text-2)] truncate">{t.buyer?.name || t.user?.username || '–'}</span>
-              <span className="text-[var(--f-text-2)] truncate">{t.vendor?.name || t.vendor?.username || '–'}</span>
-            </div>
-          ))}
-          {(!Array.isArray(liveTrades) || liveTrades.length === 0) && (
-            <p className="text-[var(--f-text-3)] text-sm text-center py-8">No live trades</p>
-          )}
         </div>
-      </div>
+        <Card>
+          {live.loading ? <CardBody><div className="i-skel" style={{ height: 160 }} /></CardBody>
+            : live.failed ? <ReadFailed error={live.error} what="the live trades" onRetry={() => live.refetch()} testId="war-live-failed" />
+              : liveItems.length === 0 ? <Empty icon={Activity} title="No trade is in progress" body="Trades appear here from the moment they are opened until they complete or are cancelled." />
+                : (
+                  <div className="overflow-x-auto">
+                    <table className="f-tab">
+                      <thead>
+                        <tr><th>Trade</th><th>Status</th><th className="text-right">Fiat</th><th className="text-right">Crypto</th><th>Buyer</th><th>Vendor</th><th className="text-right">Began</th></tr>
+                      </thead>
+                      <tbody>
+                        {liveItems.map((t) => {
+                          const [tone, label] = TRADE_STATUS[t.status] || ['neutral', t.status || 'Unknown'];
+                          return (
+                            <tr key={t.id}>
+                              <td className="f-num">#{t.id}</td>
+                              <td><Tag tone={tone}>{label}</Tag></td>
+                              <td className="f-num text-right">{money(t.amountFiat, t.currency)}</td>
+                              <td className="f-num text-right">{money(t.amountCrypto, t.crypto)}</td>
+                              <td><Who party={t.buyer} /></td>
+                              <td><Who party={t.vendor} /></td>
+                              <td className="text-right" style={{ color: 'var(--text-3)' }}><Ago iso={t.createdAt} /></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    {live.value.total !== null && live.value.total > liveItems.length && (
+                      <p style={{ margin: 0, padding: '10px 12px', font: '400 12px/1.4 var(--font)', color: 'var(--text-3)' }}>
+                        Showing the newest {liveItems.length} of {count(live.value.total)}.
+                      </p>
+                    )}
+                  </div>
+                )}
+        </Card>
+      </section>
     </div>
   );
 }

@@ -1,0 +1,217 @@
+// src/lib/readers/ops.hooks.js
+// =============================================================================
+// The requests the operations pages make, each read by src/lib/readers/ops.js.
+// A reader that does not recognise the answer makes the query FAIL (a
+// ShapeError), so a page shows a failure, never zeros or an empty list.
+//
+// Query keys sit under the prefixes the realtime layer already invalidates
+// (hooks/useAdminRealtime.js: ['admin','disputes'], ['escrow-disputes'],
+// ['admin','withdrawals'], ['admin','audit-log'], ...), so socket events
+// refresh these pages too. Keys under ['ops', ...] are this area's own.
+// =============================================================================
+import { useMemo } from 'react';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { opsReads } from '@/lib/api';
+import * as R from './ops';
+
+export class ShapeError extends Error {
+  /** @param {string} what */
+  constructor(what) {
+    super(`The server answered ${what} in a shape this page does not recognise.`);
+    this.shape = true;
+  }
+}
+
+/**
+ * @template T
+ * @param {() => Promise<any>} fetcher
+ * @param {(body: any) => T | null} reader
+ * @param {string} what
+ * @returns {Promise<T>}
+ */
+async function read(fetcher, reader, what) {
+  const value = reader(await fetcher());
+  if (value === null || value === undefined) throw new ShapeError(what);
+  return value;
+}
+
+/**
+ * A query as the page uses it: the read value, and whether it is loading or
+ * failed. For a shared hook whose data is not yet read, pass the reader.
+ * @param {import('@tanstack/react-query').UseQueryResult<any, any>} query
+ * @param {(data: any) => any} [reader]
+ */
+export function useRead(query, reader) {
+  const raw = query.data;
+  const value = useMemo(() => (raw === undefined ? undefined : reader ? reader(raw) : raw), [raw, reader]);
+  const shapeFailed = raw !== undefined && value === null;
+  return {
+    value: shapeFailed ? undefined : value,
+    loading: query.isLoading,
+    fetching: query.isFetching,
+    failed: query.isError || shapeFailed,
+    error: query.error || (shapeFailed ? new ShapeError('') : null),
+    refetch: query.refetch,
+  };
+}
+
+// ── Trades ───────────────────────────────────────────────────────────────────
+
+/** GET /api/admin/disputes?page=1&limit=100 — the newest 100, with the total. */
+export function useDisputeQueue() {
+  return useRead(useQuery({
+    queryKey: ['admin', 'disputes', 'queue'],
+    queryFn: () => read(() => opsReads.disputes({ page: 1, limit: 100 }), R.readDisputeQueue, 'the dispute queue'),
+    refetchInterval: 20_000,
+  }));
+}
+
+/** GET /api/admin/trades/live?page=1&limit=100 — every trade not completed or cancelled. */
+export function useLiveTrades() {
+  return useRead(useQuery({
+    queryKey: ['admin', 'live-trades', 'queue'],
+    queryFn: () => read(() => opsReads.liveTrades({ page: 1, limit: 100 }), R.readLiveTrades, 'the live trades'),
+    refetchInterval: 15_000,
+  }));
+}
+
+// ── Escrow disputes ──────────────────────────────────────────────────────────
+
+/** GET /api/admin/escrow-disputes?status=&page=&limit= */
+export function useEscrowDisputeList(status, page = 1, limit = 50) {
+  return useRead(useQuery({
+    queryKey: ['escrow-disputes', 'list', status || 'all', page, limit],
+    queryFn: () => read(() => opsReads.escrowDisputes({ status, page, limit }), R.readEscrowDisputes, 'the escrow dispute queue'),
+    refetchInterval: 30_000,
+    placeholderData: keepPreviousData,
+  }));
+}
+
+/** One exact total per dispute status (four `limit=1` pages). All or nothing. */
+export function useEscrowStatusCounts() {
+  return useRead(useQuery({
+    queryKey: ['escrow-disputes', 'counts'],
+    queryFn: async () => {
+      const totals = await Promise.all(R.ESCROW_DISPUTE_STATUSES.map((status) => read(
+        () => opsReads.escrowDisputes({ status, page: 1, limit: 1 }), R.readTotal, `the ${status} escrow disputes count`,
+      )));
+      return Object.fromEntries(R.ESCROW_DISPUTE_STATUSES.map((s, i) => [s, totals[i]]));
+    },
+    refetchInterval: 30_000,
+  }));
+}
+
+// ── Queue counts for the Command Center ──────────────────────────────────────
+
+export function usePendingWithdrawalCount() {
+  return useRead(useQuery({
+    queryKey: ['admin', 'withdrawals', 'ops-count'],
+    queryFn: () => read(() => opsReads.pendingWithdrawals({ page: 1, limit: 1 }), R.readTotal, 'the withdrawal count'),
+    refetchInterval: 30_000,
+  }));
+}
+
+export function useNeedsReviewCount() {
+  return useRead(useQuery({
+    queryKey: ['admin', 'payouts', 'needs-review', 'ops-count'],
+    queryFn: () => read(() => opsReads.needsReview({ page: 1, limit: 1 }), R.readTotal, 'the manual-review count'),
+    refetchInterval: 30_000,
+  }));
+}
+
+export function usePendingKycCount() {
+  return useRead(useQuery({
+    queryKey: ['ops', 'kyc', 'count'],
+    queryFn: () => read(() => opsReads.pendingKyc({ page: 1, limit: 1 }), R.readTotal, 'the identity-check count'),
+    refetchInterval: 60_000,
+  }));
+}
+
+export function useKybWaiting() {
+  return useRead(useQuery({
+    queryKey: ['ops', 'kyb', 'waiting'],
+    queryFn: () => read(() => opsReads.businessKyb({ status: 'PENDING', limit: 50 }), R.readKybWaiting, 'the business verification queue'),
+    refetchInterval: 60_000,
+  }));
+}
+
+// ── Notification sources ─────────────────────────────────────────────────────
+
+export function useWithdrawalFeed() {
+  return useRead(useQuery({
+    queryKey: ['admin', 'withdrawals', 'ops-feed'],
+    queryFn: () => read(() => opsReads.pendingWithdrawals({ page: 1, limit: 100 }), R.readPendingWithdrawals, 'the withdrawal queue'),
+    refetchInterval: 30_000,
+  }));
+}
+
+export function useNeedsReviewFeed() {
+  return useRead(useQuery({
+    queryKey: ['admin', 'payouts', 'needs-review', 'ops-feed'],
+    queryFn: () => read(() => opsReads.needsReview({ page: 1, limit: 100 }), R.readNeedsReview, 'the manual-review queue'),
+    refetchInterval: 30_000,
+  }));
+}
+
+export function useResolutionFeed() {
+  return useRead(useQuery({
+    queryKey: ['admin', 'dispute-resolutions', 'ops-feed'],
+    queryFn: () => read(() => opsReads.disputeResolutions({ limit: 20 }), R.readResolutions, 'the recent rulings'),
+    refetchInterval: 60_000,
+  }));
+}
+
+export function useSusuAlertFeed() {
+  return useRead(useQuery({
+    queryKey: ['ops', 'susu-alerts'],
+    queryFn: async () => {
+      const [open, seen] = await Promise.all([
+        read(() => opsReads.warRoomAlerts({ acknowledged: 'false', take: 50 }), R.readWarRoomAlerts, 'the Susu incidents'),
+        read(() => opsReads.warRoomAlerts({ acknowledged: 'true', take: 50 }), R.readWarRoomAlerts, 'the Susu incidents'),
+      ]);
+      return { items: [...open.items, ...seen.items], total: null };
+    },
+    refetchInterval: 20_000,
+  }));
+}
+
+export function useKycFeed() {
+  return useRead(useQuery({
+    queryKey: ['ops', 'kyc', 'feed'],
+    queryFn: () => read(() => opsReads.pendingKyc({ page: 1, limit: 100 }), R.readPendingKyc, 'the identity checks'),
+    refetchInterval: 60_000,
+  }));
+}
+
+export function useVendorFeed() {
+  return useRead(useQuery({
+    queryKey: ['ops', 'vendor-applications'],
+    queryFn: () => read(() => opsReads.vendorApplications({ status: 'PENDING', page: 1, limit: 50 }), R.readVendorApplications, 'the vendor applications'),
+    refetchInterval: 60_000,
+  }));
+}
+
+export function useResidencyFeed() {
+  return useRead(useQuery({
+    queryKey: ['ops', 'residency'],
+    queryFn: () => read(() => opsReads.residencyQueue(), R.readResidencyQueue, 'the residency queue'),
+    refetchInterval: 60_000,
+  }));
+}
+
+// ── Audit log ────────────────────────────────────────────────────────────────
+
+/**
+ * @param {'general'|'settings'} kind
+ * @param {number} page
+ * @param {{ action?: string, targetType?: string, actor?: string }} filters
+ */
+export function useAuditPage(kind, page, filters) {
+  return useRead(useQuery({
+    queryKey: ['admin', 'audit-log', 'ops', kind, page, filters],
+    queryFn: () => (kind === 'general'
+      ? read(() => opsReads.generalAuditLog({ page, limit: 50, action: filters.action, targetType: filters.targetType, actorId: filters.actor }), R.readGeneralAudit, 'the audit log')
+      : read(() => opsReads.settingsAuditLog({ page, limit: 50, action: filters.action, targetType: filters.targetType, adminId: filters.actor }), R.readSettingsAudit, 'the settings log')),
+    placeholderData: keepPreviousData,
+  }));
+}

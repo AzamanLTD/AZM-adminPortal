@@ -1,160 +1,196 @@
+/**
+ * Audit Log (/audit-log): every privileged action an admin or the system
+ * took, and every settings change, newest first. Answers are read in
+ * src/lib/readers/ops.js.
+ *
+ *   GET /api/admin/audit-log/general?page=&limit=&action=&targetType=&actorId=   audit.view
+ *       → { auditLog: [{ actorId, actorName, action, targetType, targetId, metadata, ipAddress, createdAt }],
+ *           pagination: { page, limit, total, totalPages, hasNext } }
+ *   GET /api/admin/audit-log?page=&limit=&action=&targetType=&adminId=           audit.view
+ *       → { logs: [{ adminId, adminName, action, targetType, targetId, changes, createdAt }],
+ *           pagination: { page, limit, total, totalPages } }
+ *
+ * The server filters by exact action, target type and person; it has no
+ * free-text search, so the page offers none.
+ */
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import api from '@/lib/api';
-import { Input, Tag } from '@/components/forge';
-import { FileText, Search, ChevronLeft, ChevronRight, AlertTriangle, Download } from 'lucide-react';
-import { Button } from '@/components/forge';
 import { toast } from 'sonner';
+import { FileText, Download, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Filter, X } from 'lucide-react';
+import { PageHead, Empty } from '@/components/kit';
+import { Button, Card, CardBody, Tag, Segmented, Input } from '@/components/forge';
+import { useAuditPage } from '@/lib/readers/ops.hooks';
+import { count, auditCsvCells, csvCell } from '@/lib/readers/ops';
+import { ReadFailed, Ago } from '@/components/ops/OpsBits';
 
-const ACTION_COLORS = {
-  SETTINGS_CHANGE: 'bg-[var(--f-info-bg)] text-[var(--f-info)]',
-  FEE_PROFILE_CREATE: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]',
-  FEE_PROFILE_UPDATE: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]',
-  FEE_PROFILE_DELETE: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]',
-  USER_BAN: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]',
-  USER_ROLE_CHANGE: 'bg-[var(--f-surface-sunken)] text-[var(--f-tint-color)]',
-  USER_RISK_TIER_CHANGE: 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]',
-  KYC_APPROVE: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]',
-  KYC_REJECT: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]',
-  DISPUTE_RESOLVE: 'bg-[var(--f-surface-sunken)] text-[var(--f-tint-color)]',
-  FORCE_RELEASE: 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]',
-  FORCE_CANCEL: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]',
-  WITHDRAWAL_APPROVE: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]',
-  WITHDRAWAL_REJECT: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]',
-  CORPORATE_PURCHASE: 'bg-[var(--f-info-bg)] text-[var(--f-info)]',
-  COLD_STORAGE_TRANSFER: 'bg-surface-sunken text-ink-2',
-  PROFIT_LIQUIDATION: 'bg-[var(--f-surface-sunken)] text-[var(--f-tint-color)]',
+const LOGS = [
+  { value: 'general', label: 'Every admin action' },
+  { value: 'settings', label: 'Settings changes' },
+];
+// Target types the server's own audit writers use (utils/audit.js callers and
+// the settings log writers).
+const TARGETS = {
+  general: ['USER', 'TRADE', 'WITHDRAWAL', 'TRANSACTION', 'ESCROW', 'ESCROW_DISPUTE', 'SMARTESCROW', 'FEE_LAB', 'MONEY_SETTING',
+    'RECONCILIATION_EXCEPTION', 'BUSINESS_PROFILE', 'BUSINESS_ORDER', 'BUSINESS_PAYOUT_REQUEST', 'STAFF_PROFILE', 'CONTROL_DEPARTMENT',
+    'DUTY', 'VAULT', 'SAVINGSGOAL', 'SYSTEM'],
+  settings: ['GLOBAL_SETTINGS', 'FEE_LAB', 'MONEY_SETTING', 'USER_RISK_TIER', 'USER_BALANCE', 'FIAT_LIQUIDITY_AUTHORITY'],
 };
+const EMPTY_FILTERS = { action: '', targetType: '', actor: '' };
 
-function escapeCsvValue(val) {
-  if (val == null) return '';
-  const s = String(val);
-  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
+const words = (action) => String(action || '').replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
-function downloadCsv(entries) {
-  const headers = ['Time', 'Action', 'Admin', 'Field', 'Old Value', 'New Value', 'Target ID', 'Note'];
-  const rows = entries.map(e => [
-    new Date(e.createdAt).toISOString(),
-    e.action,
-    e.admin,
-    e.field || '',
-    e.oldValue || '',
-    e.newValue || '',
-    e.targetId || '',
-    e.note || '',
-  ].map(escapeCsvValue).join(','));
-
-  const csv = [headers.join(','), ...rows].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `audit-log-${new Date().toISOString().split('T')[0]}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-  toast.success(`Exported ${entries.length} entries to CSV`);
+function Details({ row }) {
+  const [all, setAll] = useState(false);
+  if (row.details.length === 0) return <span style={{ color: 'var(--text-3)' }}>—</span>;
+  const list = all ? row.details : row.details.slice(0, 3);
+  return (
+    <div className="grid gap-0.5" style={{ minWidth: 0 }}>
+      {list.map((d, i) => (
+        <div key={`${d.field}-${i}`} style={{ font: '400 12px/1.45 var(--font)', color: 'var(--text-2)', overflowWrap: 'anywhere' }}>
+          <span style={{ color: 'var(--text-3)' }}>{d.field}: </span>
+          {d.value !== undefined ? d.value.slice(0, all ? 2000 : 120) : (
+            <>
+              <span style={{ color: 'var(--stop)' }}>{d.from}</span>
+              <span style={{ color: 'var(--text-3)' }}> → </span>
+              <span style={{ color: 'var(--go)' }}>{d.to}</span>
+            </>
+          )}
+        </div>
+      ))}
+      {row.details.length > 3 && (
+        <button type="button" onClick={() => setAll(!all)} className="inline-flex items-center gap-1"
+          style={{ justifySelf: 'start', background: 'transparent', border: 0, padding: 0, cursor: 'pointer', font: '560 11.5px/1.4 var(--font)', color: 'var(--accent-ink)' }}>
+          {all ? <><ChevronUp size={12} /> Fewer</> : <><ChevronDown size={12} /> {row.details.length - 3} more</>}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export default function AuditLog() {
+  const [kind, setKind] = useState(/** @type {'general'|'settings'} */ ('general'));
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
+  const [draft, setDraft] = useState(EMPTY_FILTERS);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const q = useAuditPage(kind, page, filters);
+  const v = q.value;
+  const filtered = Object.values(filters).some(Boolean);
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['audit-log', page, search],
-    queryFn: () => api.auditLog.list(page, { search }),
-  });
+  const apply = (e) => { e.preventDefault(); setFilters({ ...draft, action: draft.action.trim().toUpperCase() }); setPage(1); };
+  const clear = () => { setDraft(EMPTY_FILTERS); setFilters(EMPTY_FILTERS); setPage(1); };
+  const switchLog = (x) => { setKind(/** @type {'general'|'settings'} */ (x)); setPage(1); setDraft(EMPTY_FILTERS); setFilters(EMPTY_FILTERS); };
 
-  const entries = data?.entries || [];
-  const total = data?.total || 0;
-
-  const handleExport = () => {
-    if (entries.length === 0) {
-      toast.error('No entries to export');
-      return;
-    }
-    downloadCsv(entries);
+  const exportPage = () => {
+    if (!v || v.rows.length === 0) return;
+    const head = ['Time', 'Who', 'Who (id)', 'Action', 'Target type', 'Target id', 'Details', 'IP address'];
+    const csv = [head, ...v.rows.map(auditCsvCells)].map((r) => r.map(csvCell).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `audit-${kind}-page-${v.page}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`Saved the ${v.rows.length} entries on this page as CSV.`);
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--f-text)]">Audit Log</h1>
-          <p className="text-sm text-ink-2 mt-1">Complete history of every admin action — fee changes, bans, KYC decisions, dispute resolutions.</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={handleExport} className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-            <Download className="w-3.5 h-3.5 mr-2" /> Export CSV
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => refetch()} className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-            <FileText className="w-3.5 h-3.5 mr-2" /> Refresh
-          </Button>
-        </div>
-      </div>
-
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-3" />
-        <Input
-          placeholder="Search by action, admin, or note…"
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-          className="pl-9 bg-[var(--f-surface-raised)] border-line text-[var(--f-text)]"
-        />
-      </div>
-
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl overflow-hidden">
-        <div className="grid grid-cols-5 gap-3 px-4 py-2.5 border-b border-line text-xs text-ink-3 uppercase tracking-wide">
-          <span>Time</span><span>Action</span><span>Admin</span><span>Details</span><span>Note</span>
-        </div>
-        {isLoading && <p className="text-ink-3 text-sm text-center py-8">Loading…</p>}
-        {isError && (
-          <div className="flex flex-col items-center py-8 gap-2">
-            <AlertTriangle className="w-5 h-5 text-[var(--f-bad)]" />
-            <p className="text-sm text-[var(--f-bad)]">Failed to load audit log</p>
-            <p className="text-xs text-ink-3">{error?.message || 'Server error'}</p>
-          </div>
+    <div>
+      <PageHead
+        title="Audit Log"
+        lede="Every privileged action an admin or the system took, and every settings change, newest first."
+        actions={(
+          <>
+            <Button size="sm" icon={Download} disabled={!v || v.rows.length === 0} onClick={exportPage}>Export this page</Button>
+            <Button size="sm" icon={RefreshCw} onClick={() => q.refetch()}>Refresh</Button>
+          </>
         )}
-        {!isLoading && !isError && entries.map((e) => (
-          <div key={e.id} className="grid grid-cols-5 gap-3 px-4 py-3 border-b border-line/50 last:border-0 items-start hover:bg-surface/20 transition-colors">
-            <span className="text-xs text-ink-3">{new Date(e.createdAt).toLocaleString()}</span>
-            <Tag className={`${ACTION_COLORS[e.action] || 'bg-surface-sunken text-ink-2'} border-0 text-xs w-fit`}>
-              {e.action.replace(/_/g, ' ')}
-            </Tag>
-            <span className="text-xs text-ink-2 truncate">{e.admin}</span>
-            <div className="text-xs text-ink-2">
-              {e.field && <span>{e.field}: </span>}
-              {e.oldValue && <span className="text-[var(--f-bad)]">{e.oldValue}</span>}
-              {e.oldValue && e.newValue && <span className="text-ink-3"> → </span>}
-              {e.newValue && <span className="text-[var(--f-ok)]">{e.newValue}</span>}
-              {e.targetId && <span className="text-ink-3 ml-1">({e.targetId})</span>}
+      >
+        <Segmented options={LOGS} value={kind} onChange={switchLog} ariaLabel="Which log" />
+      </PageHead>
+
+      <Card>
+        <CardBody>
+          <form onSubmit={apply} className="grid gap-3 items-end" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
+            <label style={{ font: '500 12px/1.4 var(--font)', color: 'var(--text-2)' }}>
+              Action (exact)
+              <Input value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })}
+                placeholder={kind === 'general' ? 'FORCE_RELEASE_TRADE' : 'UPDATE_SETTINGS'} />
+            </label>
+            <label style={{ font: '500 12px/1.4 var(--font)', color: 'var(--text-2)' }}>
+              Target type
+              <select className="f-input" value={draft.targetType} onChange={(e) => setDraft({ ...draft, targetType: e.target.value })}>
+                <option value="">Any</option>
+                {TARGETS[kind].map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </label>
+            <label style={{ font: '500 12px/1.4 var(--font)', color: 'var(--text-2)' }}>
+              Admin number
+              <Input type="number" min={1} value={draft.actor} onChange={(e) => setDraft({ ...draft, actor: e.target.value })} placeholder="User id" />
+            </label>
+            <div className="flex gap-2">
+              <Button type="submit" size="sm" icon={Filter}>Apply</Button>
+              {filtered && <Button type="button" size="sm" variant="ghost" icon={X} onClick={clear}>Clear</Button>}
             </div>
-            <span className="text-xs text-ink-3 italic">{e.note || '–'}</span>
-          </div>
-        ))}
-        {!isLoading && !isError && entries.length === 0 && (
-          <p className="text-ink-3 text-sm text-center py-8">
-            {search ? `No entries matching "${search}"` : 'No audit entries yet'}
-          </p>
-        )}
-      </div>
+          </form>
+        </CardBody>
+      </Card>
 
-      <div className="flex items-center justify-between text-sm">
-        <span className="text-ink-3">Showing {entries.length} of {total}</span>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage(p => p - 1)} className="border-line text-ink-2 h-8">
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </Button>
-          <Button variant="outline" size="sm" disabled={entries.length === 0} onClick={() => setPage(p => p + 1)} className="border-line text-ink-2 h-8">
-            <ChevronRight className="w-3.5 h-3.5" />
-          </Button>
+      <section className="i-section" style={{ marginTop: 20 }} data-testid="audit-list">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">{LOGS.find((l) => l.value === kind)?.label}</h2>
+            <p className="i-section__lede">
+              {v && v.total !== null ? `${count(v.total)} ${filtered ? 'matching ' : ''}entr${v.total === 1 ? 'y' : 'ies'}.` : 'Newest first.'}
+            </p>
+          </div>
         </div>
-      </div>
+        <Card>
+          {q.loading ? <CardBody><div className="i-skel" style={{ height: 220 }} /></CardBody>
+            : q.failed ? <ReadFailed error={q.error} what={kind === 'general' ? 'the audit log' : 'the settings log'} onRetry={() => q.refetch()} testId="audit-failed" />
+              : v.rows.length === 0 ? (
+                <Empty icon={FileText}
+                  title={filtered ? 'No entry matches these filters' : 'Nothing has been recorded yet'}
+                  body={filtered ? 'The filters match exactly: check the action name, or clear them.' : 'Privileged actions are recorded here as admins take them.'}
+                  action={filtered ? <Button size="sm" variant="ghost" onClick={clear}>Clear the filters</Button> : undefined} />
+              ) : (
+                <div className="overflow-x-auto" style={{ opacity: q.fetching ? 0.7 : 1, transition: 'opacity 150ms' }}>
+                  <table className="f-tab">
+                    <thead>
+                      <tr><th style={{ width: 120 }}>When</th><th style={{ width: 150 }}>Who</th><th>Action</th><th>Target</th><th>Details</th></tr>
+                    </thead>
+                    <tbody>
+                      {v.rows.map((r) => (
+                        <tr key={r.id} style={{ verticalAlign: 'top' }}>
+                          <td style={{ paddingTop: 10, paddingBottom: 10, color: 'var(--text-3)', whiteSpace: 'nowrap' }}><Ago iso={r.at} /></td>
+                          <td style={{ paddingTop: 10, paddingBottom: 10 }}>
+                            <div style={{ color: 'var(--text)' }}>{r.who}</div>
+                            {r.ip && <div style={{ font: '400 11px/1.4 var(--mono)', color: 'var(--text-3)' }}>{r.ip}</div>}
+                          </td>
+                          <td style={{ paddingTop: 10, paddingBottom: 10 }}><Tag tone="neutral" dot={false}>{words(r.action)}</Tag></td>
+                          <td style={{ paddingTop: 10, paddingBottom: 10 }}>
+                            <div style={{ font: '500 12px/1.4 var(--font)', color: 'var(--text-2)' }}>{r.targetType || '—'}</div>
+                            {r.targetId && <div className="f-num" style={{ fontSize: 11.5, color: 'var(--text-3)', overflowWrap: 'anywhere' }}>{r.targetId}</div>}
+                          </td>
+                          <td style={{ paddingTop: 10, paddingBottom: 10, minWidth: 220 }}><Details row={r} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+        </Card>
+
+        {v && v.totalPages > 1 && (
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <span style={{ font: '400 12.5px/1.4 var(--font)', color: 'var(--text-3)' }}>Page {v.page} of {v.totalPages}</span>
+            <div className="flex gap-2">
+              <Button size="sm" icon={ChevronLeft} disabled={page <= 1 || q.fetching} onClick={() => setPage((x) => x - 1)}>Newer</Button>
+              <Button size="sm" iconRight={ChevronRight} disabled={page >= v.totalPages || q.fetching} onClick={() => setPage((x) => x + 1)}>Older</Button>
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }
