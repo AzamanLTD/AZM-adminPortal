@@ -97,6 +97,11 @@ export const MONEY_SETTING_CODES = {
     UNKNOWN_ROLLOUT_FLAG: 'MONEY_SETTING_UNKNOWN_ROLLOUT_FLAG',
     STORE_UNAVAILABLE: 'MONEY_SETTING_STORE_UNAVAILABLE',
     INTERNAL_ERROR: 'MONEY_SETTING_INTERNAL_ERROR',
+    // The write said which revision it replaces, and that is no longer the
+    // newest: another admin changed it meanwhile, or this very change was
+    // already stored (a resend). Nothing was stored by this request.
+    CHANGED_MEANWHILE: 'MONEY_SETTING_CHANGED_MEANWHILE',
+    EXPECTED_REVISION_REQUIRED: 'MONEY_SETTING_EXPECTED_REVISION_REQUIRED',
 };
 
 /**
@@ -120,6 +125,10 @@ export function refusalCopyForCode(code) {
             return 'The settings store is unreachable, so nothing was saved. Try again when the service is back.';
         case MONEY_SETTING_CODES.INTERNAL_ERROR:
             return 'The backend could not complete the change. Nothing was saved — check History before retrying.';
+        case MONEY_SETTING_CODES.CHANGED_MEANWHILE:
+            return 'This setting changed since you opened it (another admin saved it, or this change was already stored). Nothing was saved now: the current value and History are shown again.';
+        case MONEY_SETTING_CODES.EXPECTED_REVISION_REQUIRED:
+            return 'The server needs to know which version of this setting the change replaces. Nothing was saved: reload the page and try again.';
         default:
             return null;
     }
@@ -132,6 +141,8 @@ export function refusalIsPreSave(code) {
         code === MONEY_SETTING_CODES.INVALID_VALUE ||
         code === MONEY_SETTING_CODES.REASON_REQUIRED ||
         code === MONEY_SETTING_CODES.UNKNOWN_KEY ||
+        code === MONEY_SETTING_CODES.CHANGED_MEANWHILE ||
+        code === MONEY_SETTING_CODES.EXPECTED_REVISION_REQUIRED ||
         code === MONEY_SETTING_CODES.OWNER_RESOLVED
     );
 }
@@ -213,6 +224,9 @@ const moneySettingEntry = z.object({
     value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
     effectiveFrom: z.string().nullable(),
     source: z.string().nullable(),
+    // The newest revision written for this key (scheduled ones included); a
+    // save sends it back as expectedRevisionId. Absent from an older server.
+    headRevisionId: z.string().nullable().optional(),
 });
 
 export const moneySettingsResponseSchema = z.object({
@@ -473,6 +487,8 @@ export function buildMoneySettingsModel({ admin, snapshot, mode, error }) {
             reason: reason || (canWrite ? null : 'Requires the money.settings.write permission.'),
             ownerDecision: meta.ownerDecision ?? null,
             boundHint: describeBound(entry.key),
+            // undefined when the server does not send it (an older server).
+            headRevisionId: entry.headRevisionId,
         };
     });
     return {

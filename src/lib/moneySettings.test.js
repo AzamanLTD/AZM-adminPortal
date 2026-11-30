@@ -213,6 +213,20 @@ describe('API contract', () => {
         }
     });
 
+    it('sends the revision the change replaces, and a stale one is a refusal that stored nothing', async () => {
+        const seen = [];
+        const ok = { get: async () => good, update: async (k, b) => { seen.push(b); return b; }, history: async () => [] };
+        await createLiveMoneySettingsGateway(ok).update('quoteTtl.payment_topup', { value: 45, note: 'n', expectedRevisionId: 'rev-1' });
+        expect(seen[0].expectedRevisionId).toBe('rev-1');
+        await createLiveMoneySettingsGateway(ok).update('quoteTtl.payment_topup', { value: 45, note: 'n', expectedRevisionId: null });
+        expect(seen[1]).toHaveProperty('expectedRevisionId', null);
+        await createLiveMoneySettingsGateway(ok).update('quoteTtl.payment_topup', { value: 45, note: 'n' });
+        expect(seen[2]).not.toHaveProperty('expectedRevisionId');
+        const stale = { get: async () => good, update: async () => { throw Object.assign(new Error('x'), { statusCode: 409, code: 'MONEY_SETTING_CHANGED_MEANWHILE' }); }, history: async () => [] };
+        await expect(createLiveMoneySettingsGateway(stale).update('quoteTtl.payment_topup', { value: 45, note: 'n', expectedRevisionId: 'rev-1' }))
+            .rejects.toMatchObject({ code: 'MONEY_SETTING_CHANGED_MEANWHILE', message: expect.stringContaining('Nothing was saved') });
+    });
+
     it('omits effectiveFrom when none was chosen', async () => {
         const seen = [];
         const client = { get: async () => good, update: async (k, b) => { seen.push(b); return b; }, history: async () => [] };

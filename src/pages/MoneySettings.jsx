@@ -81,6 +81,9 @@ export default function MoneySettings() {
     const [editing, setEditing] = useState(null);
     const [confirmation, setConfirmation] = useState(null);
     const [saveError, setSaveError] = useState(null);
+    // A save refused because the setting changed meanwhile: said above the
+    // table, which now shows the current value.
+    const [staleNotice, setStaleNotice] = useState(/** @type {string | null} */ (null));
     const [saved, setSaved] = useState(/** @type {null | { label: string, text: string }} */ (null));
     const [saving, setSaving] = useState(false);
     // The second factor the server asks for each write: the authenticator
@@ -135,6 +138,7 @@ export default function MoneySettings() {
         setEditing(setting);
         setSaveError(null);
         setSaved(null);
+        setStaleNotice(null);
         setFactor('');
         // "Takes effect" starts empty: empty means now, as the server decides
         // it when the change arrives. A time filled in when the form opened
@@ -184,6 +188,8 @@ export default function MoneySettings() {
                 effectiveFrom: when,
                 note: confirmation.note.trim(),
                 factor: live ? (factorMode === 'totp' ? { totpToken: factor } : { password: factor }) : undefined,
+                // The version of the setting this admin was looking at.
+                expectedRevisionId: editing?.headRevisionId,
             });
             const stored = readMoneySettingSave(res);
             if (gateway.mode === MONEY_SETTINGS_MODE.LIVE && !stored) {
@@ -215,7 +221,8 @@ export default function MoneySettings() {
             // the dialog and the last authoritative snapshot visible, because
             // claiming "not saved" would be as false as claiming "saved".
             const unconfirmed = err?.code === 'MONEY_SETTINGS_UNCONFIRMED';
-            if (unconfirmed || err?.code === 'TOTP_REPLAYED') {
+            const changedMeanwhile = err?.code === 'MONEY_SETTING_CHANGED_MEANWHILE';
+            if (unconfirmed || err?.code === 'TOTP_REPLAYED' || changedMeanwhile) {
                 // The answer may have been lost after the server stored the
                 // change (a browser resends a request whose connection dropped,
                 // code and all, and the server refuses the repeat as a used
@@ -233,6 +240,15 @@ export default function MoneySettings() {
                     await load();
                     return;
                 }
+            }
+            if (changedMeanwhile) {
+                // Someone else's change is the newest now: show it, and let
+                // this admin decide again from the current value.
+                setEditing(null);
+                setConfirmation(null);
+                setStaleNotice(`${editing?.label || confirmation.key}: ${err.message}`);
+                await load();
+                return;
             }
             setSaveError(
                 err?.message
@@ -329,6 +345,12 @@ export default function MoneySettings() {
                         <span className="flex-1">{`Saved, as the server confirmed: ${saved.label}: ${saved.text}`}</span>
                         <button type="button" aria-label="Dismiss" onClick={() => setSaved(null)}><X className="w-4 h-4" style={{ color: 'var(--text-3)' }} /></button>
                     </div>
+                </section>
+            )}
+
+            {staleNotice && (
+                <section className="i-section">
+                    <Failed inline title={staleNotice} />
                 </section>
             )}
 

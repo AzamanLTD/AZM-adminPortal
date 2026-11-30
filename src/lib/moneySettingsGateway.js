@@ -83,12 +83,16 @@ export function createLiveMoneySettingsGateway(client) {
             }
             return parsed.data;
         },
-        async update(key, { value, effectiveFrom, note, factor }) {
+        async update(key, { value, effectiveFrom, note, factor, expectedRevisionId }) {
             if (!note || !String(note).trim()) {
                 throw new MoneySettingsRejected('A reason is required for every money-settings change.');
             }
             const body = { value, note: String(note).trim() };
             if (effectiveFrom) body.effectiveFrom = effectiveFrom;
+            // The revision this change replaces (null when the setting has
+            // none): the server refuses a stale one, so a resend or a change
+            // made meanwhile is never stored twice or overwritten blind.
+            if (expectedRevisionId !== undefined) body.expectedRevisionId = expectedRevisionId;
             // The second factor the server asks for a money-setting write
             // (middleware/require2FA): the authenticator code, or the password
             // of an account without one. Sent only when given.

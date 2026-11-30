@@ -290,12 +290,16 @@ export function financeStandIn(q, who = { isAdmin: true, permissions: [] }) {
   };
   const ALIASES = { 'fxSpread.payment_topup.GHS_USDC': 'fxSpread.PAYMENT_TOPUP_GHS_FROM_USDC', 'fxSpread.payment_topup.USDC_GHS': 'fxSpread.PAYMENT_TOPUP_USDC_FROM_GHS' };
   const canon = (k) => (MONEY_KEYS[k] ? k : ALIASES[k] || null);
+  // Revision ids are the server's uuids (AdminMoneySettingRevision.id).
   let revSeq = 3;
   const revisions = [
-    { id: 2, key: 'quoteTtl.payment_topup', kind: 'int', value: 45, effectiveAt: daysAgo(8), createdAt: daysAgo(8), adminId: 2, adminName: 'ama_owusu', reason: 'Match the provider window' },
-    { id: 1, key: 'quoteTtl.payment_topup', kind: 'int', value: 60, effectiveAt: daysAgo(40), createdAt: daysAgo(40), adminId: 4, adminName: 'efua_mensah', reason: 'First setting' },
+    { id: 'rev-0002', key: 'quoteTtl.payment_topup', kind: 'int', value: 45, effectiveAt: daysAgo(8), createdAt: daysAgo(8), adminId: 2, adminName: 'ama_owusu', reason: 'Match the provider window' },
+    { id: 'rev-0001', key: 'quoteTtl.payment_topup', kind: 'int', value: 60, effectiveAt: daysAgo(40), createdAt: daysAgo(40), adminId: 4, adminName: 'efua_mensah', reason: 'First setting' },
   ];
   const present = (r) => ({ key: r.key, kind: r.kind, value: r.value, effectiveFrom: r.effectiveAt, effectiveAt: r.effectiveAt, createdAt: r.createdAt, updatedBy: { adminId: r.adminId, adminName: r.adminName }, reason: r.reason, revisionId: r.id });
+  // The newest revision written for a key, scheduled ones included
+  // (services/moneySettingsService.js findHeadRevision): what a save names.
+  const headOf = (key) => revisions.filter((r) => r.key === key).sort((a, b) => (new Date(b.createdAt) - new Date(a.createdAt)) || String(b.id).localeCompare(String(a.id)))[0] || null;
   const activeOf = (key) => revisions.filter((r) => r.key === key && new Date(r.effectiveAt) <= new Date()).sort((a, b) => new Date(b.effectiveAt) - new Date(a.effectiveAt))[0] || null;
   const current = (key) => {
     const r = activeOf(key);
@@ -584,7 +588,7 @@ export function financeStandIn(q, who = { isAdmin: true, permissions: [] }) {
     // ── Money settings ─────────────────────────────────────────────────────
     { verb: 'GET', pattern: /^\/api\/admin\/money-settings$/, feed: 'money-settings', answer: adminOnly(gate('money.settings.view', () => {
       const snapshot = {
-        settings: Object.keys(MONEY_KEYS).map(current),
+        settings: Object.keys(MONEY_KEYS).map((k) => ({ ...current(k), headRevisionId: headOf(k)?.id ?? null })),
         flags: { nativeGhsSettlementEnabled: true, nativeGhsWithdrawalEnabled: true, fiatLiquidityAuthorityEnabled: true, modelBSettlementEnabled: 'unknown' },
         bounds: Object.fromEntries(Object.entries(MONEY_KEYS).map(([k, d]) => [k, { min: d.min, max: d.max, unit: d.unit }])),
         ownerResolved: { key: 'balanceHeadlineMode', value: 'NATIVE_ONLY', editableThroughThisApi: false, note: 'Owner decision D1.' },
@@ -602,9 +606,8 @@ export function financeStandIn(q, who = { isAdmin: true, permissions: [] }) {
       return ok({ success: true, key, history, data: { key, history } });
     })) },
     { verb: 'PUT', pattern: /^\/api\/admin\/money-settings\/([^/]+)$/, feed: null, answer: adminOnly(gate('money.settings.write', (m, body) => {
-      // require2FA runs before the controller: a refused value has spent the code.
-      const factor = secondFactor(body);
-      if (factor) return factor;
+      // Every check on the change runs before the second factor, so a refused
+      // value does not spend the admin's one-time code.
       const key = canon(decodeURIComponent(m[1]));
       if (!key) return moneyRefusal(400, 'MONEY_SETTING_UNKNOWN_KEY', `Unknown money setting: ${decodeURIComponent(m[1])}`);
       if (key === 'balanceHeadlineMode') return moneyRefusal(409, 'MONEY_SETTING_OWNER_RESOLVED', `${key} is an owner-resolved decision (NATIVE_ONLY) and cannot be changed through this API. A change requires the separate owner procedure.`, { key, currentValue: 'NATIVE_ONLY', editableThroughThisApi: false });
@@ -615,7 +618,17 @@ export function financeStandIn(q, who = { isAdmin: true, permissions: [] }) {
       const raw = body?.effectiveAt ?? body?.effectiveFrom;
       const when = raw ? new Date(raw) : new Date();
       if (Number.isNaN(when.getTime())) return moneyRefusal(400, 'MONEY_SETTING_INVALID_VALUE', 'effectiveAt must be a valid ISO-8601 timestamp.');
-      const rev = { id: revSeq++, key, kind: MONEY_KEYS[key].kind, value: v.value, effectiveAt: when.toISOString(), createdAt: new Date().toISOString(), adminId: 1, adminName: 'ops', reason };
+      // The write names the revision it replaces: missing is 428, stale 409.
+      if (!body || !Object.prototype.hasOwnProperty.call(body, 'expectedRevisionId')) {
+        return moneyRefusal(428, 'MONEY_SETTING_EXPECTED_REVISION_REQUIRED', 'Say which revision this change replaces: expectedRevisionId.');
+      }
+      const factor = secondFactor(body);
+      if (factor) return factor;
+      const head = headOf(key);
+      if ((body.expectedRevisionId ?? null) !== (head ? head.id : null)) {
+        return moneyRefusal(409, 'MONEY_SETTING_CHANGED_MEANWHILE', 'This setting changed since that revision; nothing was stored.', { key, headRevisionId: head ? head.id : null });
+      }
+      const rev = { id: `rev-${String(revSeq++).padStart(4, '0')}`, key, kind: MONEY_KEYS[key].kind, value: v.value, effectiveAt: when.toISOString(), createdAt: new Date().toISOString(), adminId: 1, adminName: 'ops', reason };
       revisions.unshift(rev);
       logSettings('MONEY_SETTING', key, { key, kind: rev.kind, new: String(v.value), reason, effectiveAt: rev.effectiveAt, revisionId: rev.id });
       const result = { revision: present(rev), current: current(key), scheduled: when > new Date() };
