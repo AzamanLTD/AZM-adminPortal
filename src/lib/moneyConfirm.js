@@ -106,6 +106,26 @@ export function batchApprovalPlan(rows) {
 }
 
 /**
+ * What a batch approval sends: exactly the selected payouts still on the
+ * list, the ones its confirmation shows. A selected payout that has left the
+ * list (refreshed away, or decided on its own meanwhile) is not sent, and is
+ * named so the confirmation can say so.
+ * @template {{ id: string | number, status?: string | null }} R
+ * @param {Iterable<string | number>} selectedIds
+ * @param {R[]} rows   the payouts on the list now
+ * @returns {{ rows: R[], ids: Array<string | number>, dropped: Array<string | number> }}
+ */
+export function batchToSend(selectedIds, rows) {
+  const selected = new Set(selectedIds);
+  // A payout this page is already approving or refusing on its own is no
+  // longer waiting (its status is set while the server answers).
+  const waiting = (rows || []).filter((r) => r && r.status !== 'approved' && r.status !== 'rejected');
+  const picked = waiting.filter((r) => selected.has(r.id));
+  const onList = new Set(picked.map((r) => r.id));
+  return { rows: picked, ids: picked.map((r) => r.id), dropped: [...selected].filter((id) => !onList.has(id)) };
+}
+
+/**
  * Why one payout of a batch was not approved: refused by the server (it did
  * nothing), or not known (no answer came back: it may have been approved).
  * @param {any} err
@@ -224,9 +244,66 @@ export function readEscrowRulingOutcome(body, sent) {
 // ── Trade rulings: POST /api/admin/disputes/:tradeId/resolve ────────────────
 // The server (services/disputeResolutionService) settles the amount it froze
 // for this trade's dispute, in USDC: BUYER_WINS all of it to the buyer,
-// VENDOR_WINS all of it to the vendor, SPLIT the buyer's percent (rounded
-// down to 8 places) and the rest to the vendor. The dispute list does not
-// carry that frozen amount, so the confirmation names the shares and says so.
+// VENDOR_WINS all of it to the vendor, SPLIT the buyer's percent rounded
+// down to 8 places and the rest to the vendor (rulingAmounts). Each row of
+// GET /api/admin/disputes carries that amount as frozenAmountUsdc, an exact
+// string already rounded down to 8 places ("7.50000000"); null when the
+// trade has no freeze; absent from a server older than that. Nothing is
+// frozen (0) and the server refuses the ruling.
+//
+// The amounts are worked in whole 0.00000001 USDC units (BigInt), never in
+// floating point, so what the confirmation says is what the server moves.
+
+const UNITS = 100000000n;
+const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
+
+/**
+ * The frozen amount a dispute row carries, read.
+ *   known      a positive amount, in 0.00000001 USDC units
+ *   nothing    0 (or less): the server refuses a ruling
+ *   absent     not sent at all (a server from before it was sent)
+ *   none       sent as null: the server sent no frozen amount
+ *   unreadable sent, but not an amount
+ * @param {unknown} value
+ * @returns {{ kind: 'known', units: bigint } | { kind: 'nothing' | 'absent' | 'none' | 'unreadable' }}
+ */
+export function readFrozenUsdc(value) {
+  if (value === undefined) return { kind: 'absent' };
+  if (value === null) return { kind: 'none' };
+  const text = typeof value === 'string' ? value.trim() : typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+  const m = DECIMAL.exec(text);
+  if (!m) return { kind: 'unreadable' };
+  // Rounded down to 8 places, as the server rounds it.
+  const units = BigInt(m[2]) * UNITS + BigInt((m[3] || '').slice(0, 8).padEnd(8, '0'));
+  if (m[1] === '-' || units <= 0n) return { kind: 'nothing' };
+  return { kind: 'known', units };
+}
+
+/**
+ * Units of 0.00000001 USDC as the confirmation writes them: "$1,234.5678".
+ * @param {bigint} units
+ */
+export function usdcUnits(units) {
+  const whole = (units / UNITS).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const frac = (units % UNITS).toString().padStart(8, '0').replace(/0+$/, '').padEnd(2, '0');
+  return `$${whole}.${frac}`;
+}
+
+/**
+ * What each party gets of a frozen amount, as the server works it out.
+ * @param {bigint} units   the frozen amount
+ * @param {string} ruling
+ * @param {number} buyerPct   a whole percent, 0 to 100 (SPLIT only)
+ * @returns {{ buyer: bigint, vendor: bigint } | null}   null for an unknown ruling or percent
+ */
+export function rulingShares(units, ruling, buyerPct) {
+  if (ruling === 'BUYER_WINS') return { buyer: units, vendor: 0n };
+  if (ruling === 'VENDOR_WINS') return { buyer: 0n, vendor: units };
+  if (ruling !== 'SPLIT' || !Number.isInteger(buyerPct) || buyerPct < 0 || buyerPct > 100) return null;
+  // Both are positive, so BigInt division rounds down, as the server does.
+  const buyer = (units * BigInt(buyerPct)) / 100n;
+  return { buyer, vendor: units - buyer };
+}
 
 /**
  * @param {{ ruling: string, buyerPct?: number, trade: any }} input
@@ -236,19 +313,133 @@ export function tradeRulingPlan({ ruling, buyerPct = 50, trade }) {
   const buyer = named(trade?.buyer, 'Buyer');
   const vendor = named(trade?.vendor, 'Vendor');
   const id = trade?.id;
+  const pct = Number(buyerPct);
+  if (!['BUYER_WINS', 'VENDOR_WINS', 'SPLIT'].includes(ruling)) return { ok: false, title: 'Choose a ruling', lines: [], undo: NO_UNDO };
+  const traded = [exactMoney(trade?.amountCrypto, trade?.crypto), exactMoney(trade?.amountFiat, trade?.currency)].filter(Boolean).join(' for ');
+  const tradedLine = traded ? [`The trade itself was ${traded}.`] : [];
+  const frozen = readFrozenUsdc(trade?.frozenAmountUsdc);
+
+  if (frozen.kind === 'nothing') {
+    return {
+      ok: false,
+      title: `The server will refuse a ruling on trade #${id}`,
+      lines: [
+        'Nothing is frozen for this dispute, and the server settles a ruling only from what it froze: it refuses this one ("No escrow funds found for this trade").',
+        'The ruling is not offered from here.',
+        ...tradedLine,
+      ],
+      undo: NO_UNDO,
+    };
+  }
+
+  if (frozen.kind === 'known') {
+    const shares = rulingShares(frozen.units, ruling, pct);
+    if (!shares) return { ok: false, title: 'The buyer share must be a whole percent from 0 to 100', lines: [], undo: NO_UNDO };
+    const total = usdcUnits(frozen.units);
+    const b = usdcUnits(shares.buyer);
+    const v = usdcUnits(shares.vendor);
+    const title = ruling === 'BUYER_WINS' ? `Pay ${total} USDC to ${buyer} (buyer) on trade #${id}?`
+      : ruling === 'VENDOR_WINS' ? `Pay ${total} USDC to ${vendor} (vendor) on trade #${id}?`
+        : `Split ${total} USDC on trade #${id}: ${b} to ${buyer}, ${v} to ${vendor}?`;
+    return {
+      ok: true,
+      title,
+      lines: [
+        `The server settles the ${total} USDC it froze for this dispute:`,
+        `${buyer} (buyer) gets ${b} USDC.`,
+        `${vendor} (vendor) gets ${v} USDC.`,
+        ...(ruling === 'SPLIT' ? [`The buyer's ${pct}% is rounded down to 8 decimal places; the vendor gets the rest.`] : []),
+        ...tradedLine,
+      ],
+      undo: NO_UNDO,
+    };
+  }
+
+  // The amount is not known here: the shares are, and the words say so.
   let shares;
   if (ruling === 'BUYER_WINS') shares = [`${buyer} (buyer) gets all of it.`, `${vendor} (vendor) gets none of it.`];
   else if (ruling === 'VENDOR_WINS') shares = [`${vendor} (vendor) gets all of it.`, `${buyer} (buyer) gets none of it.`];
-  else if (ruling === 'SPLIT') shares = [`${buyer} (buyer) gets ${Number(buyerPct)}%.`, `${vendor} (vendor) gets ${100 - Number(buyerPct)}% (and any indivisible remainder).`];
-  else return { ok: false, title: 'Choose a ruling', lines: [], undo: NO_UNDO };
-  const traded = [exactMoney(trade?.amountCrypto, trade?.crypto), exactMoney(trade?.amountFiat, trade?.currency)].filter(Boolean).join(' for ');
+  else shares = [`${buyer} (buyer) gets ${pct}%.`, `${vendor} (vendor) gets ${100 - pct}% (and any indivisible remainder).`];
+  const unknown = frozen.kind === 'none'
+    ? 'The frozen amount is not known: the server sent none for this trade (it sends none when it holds no freeze for it, and may then refuse the ruling).'
+    : frozen.kind === 'unreadable'
+      ? 'The frozen amount is not known: what the server sent for it is not an amount.'
+      : 'The frozen amount is not known: it is not sent to this page, so it cannot be shown here.';
   return {
     ok: true,
-    title: ruling === 'SPLIT' ? `Split trade #${id}: ${Number(buyerPct)}% to ${buyer}?` : `Rule trade #${id} for ${ruling === 'BUYER_WINS' ? buyer : vendor}?`,
+    title: ruling === 'SPLIT' ? `Split trade #${id}: ${pct}% to ${buyer}?` : `Rule trade #${id} for ${ruling === 'BUYER_WINS' ? buyer : vendor}?`,
     lines: [
       'The server settles the amount it froze for this dispute, in USDC:',
       ...shares,
-      `That frozen amount is not sent to this page, so it cannot be shown here.${traded ? ` The trade itself was ${traded}.` : ''}`,
+      unknown,
+      ...tradedLine,
+    ],
+    undo: NO_UNDO,
+  };
+}
+
+// ── Forced actions: POST /api/admin/disputes/force-release | force-cancel ──
+// (controllers/adminController.forceRelease / forceCancel) They move the
+// trade's escrow, amountCrypto in the trade's own currency, not the dispute
+// freeze a ruling settles.
+//   release  SELL ad: the buyer gets the crypto, less the trade fee the server
+//            works out at release; the vendor is taken as paid the fiat.
+//            BUY ad: the vendor gets the crypto, less the trade fee; the buyer
+//            is taken as paid the fiat.
+//   cancel   SELL ad: the crypto goes back to the vendor's trading pool.
+//            BUY ad: the crypto goes back to the buyer's available balance.
+//            No fiat paid outside the platform comes back with it.
+
+/**
+ * @param {{ kind: 'release' | 'cancel' | null, trade: any }} input
+ * @returns {{ ok: boolean, title: string, lines: string[], undo: string }}
+ */
+export function forceTradePlan({ kind, trade }) {
+  const buyer = named(trade?.buyer, 'Buyer');
+  const vendor = named(trade?.vendor, 'Vendor');
+  const id = trade?.id;
+  const release = kind === 'release';
+  const what = release ? 'force release' : 'force cancel';
+  if (kind !== 'release' && kind !== 'cancel') return { ok: false, title: 'Choose what to do', lines: [], undo: NO_UNDO };
+  const crypto = exactMoney(trade?.amountCrypto, trade?.crypto);
+  const fiat = exactMoney(trade?.amountFiat, trade?.currency);
+  if (!crypto) {
+    return {
+      ok: false, title: `The escrow of trade #${id} is not known`, undo: NO_UNDO,
+      lines: [`The server did not send how much crypto this trade holds in escrow, so the ${what} is not done from here.`],
+    };
+  }
+  const type = trade?.type;
+  if (type !== 'SELL' && type !== 'BUY') {
+    return {
+      ok: false, title: `Who gets the escrow of trade #${id} is not known`, undo: NO_UNDO,
+      lines: [`The server did not say whether this is a buy or a sell ad, and that decides who gets the ${crypto} held in escrow, so the ${what} is not done from here.`],
+    };
+  }
+  const sell = type === 'SELL';
+  const paid = fiat ? `the ${fiat} payment` : 'the fiat payment (its amount was not sent)';
+  if (release) {
+    const [gets, getsRole, payee, payeeRole] = sell ? [buyer, 'buyer', vendor, 'vendor'] : [vendor, 'vendor', buyer, 'buyer'];
+    return {
+      ok: true,
+      title: `Force release ${crypto} to ${gets} on trade #${id}?`,
+      lines: [
+        `${gets} (${getsRole}) gets the ${crypto} held in escrow, less the trade fee the server works out at release.`,
+        `${payee} (${payeeRole}) is taken to have received ${paid}, and the trade is completed.`,
+      ],
+      undo: NO_UNDO,
+    };
+  }
+  const [back, backRole, other, otherRole, where] = sell
+    ? [vendor, 'vendor', buyer, 'buyer', 'their trading pool']
+    : [buyer, 'buyer', vendor, 'vendor', 'their available balance'];
+  return {
+    ok: true,
+    title: `Force cancel trade #${id}: ${crypto} back to ${back}?`,
+    lines: [
+      `${back} (${backRole}) gets the ${crypto} held in escrow back, into ${where}.`,
+      `${other} (${otherRole}) gets nothing from escrow.`,
+      fiat ? `Any of the ${fiat} already paid outside the platform is not returned by this.` : 'Any fiat already paid outside the platform is not returned by this (its amount was not sent).',
     ],
     undo: NO_UNDO,
   };

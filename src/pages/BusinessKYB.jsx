@@ -56,21 +56,22 @@ function useInvalidate() {
  * @param {boolean} props.open   the business is waiting, so its documents can be decided
  * @param {ReturnType<typeof useRights>} props.rights
  */
-function DocumentCard({ doc, open, rights }) {
+export function DocumentCard({ doc, open, rights }) {
   const invalidate = useInvalidate();
-  const [rejecting, setRejecting] = useState(false);
+  // A decision on a document is confirmed first, approving as much as
+  // rejecting, and goes out once (the dialog's own gate).
+  const [deciding, setDeciding] = useState(/** @type {null | 'APPROVED' | 'REJECTED'} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
   const review = useMutation({
     mutationFn: /** @param {{ status: 'APPROVED' | 'REJECTED', notes?: string }} v */ (v) => businessKyb.reviewDoc(doc.id, v.status, v.notes),
     onSuccess: (_d, v) => {
       invalidate();
-      setRejecting(false);
+      setDeciding(null);
       toast.success(v.status === 'APPROVED' ? `${doc.label} approved` : `${doc.label} rejected`);
     },
-    onError: (e, v) => {
+    onError: (e) => {
       rights.heard('users.kyc_approve', e);
-      if (v.status === 'REJECTED') setError(e.message);
-      else toast.error(e.message || 'The document could not be approved.');
+      setError(e.message || 'The decision was not made.');
     },
   });
   const may = rights.can('users.kyc_approve');
@@ -90,17 +91,27 @@ function DocumentCard({ doc, open, rights }) {
       )}
       {open && doc.status === 'PENDING' && (may ? (
         <div className="flex gap-2">
-          <Button size="sm" variant="primary" icon={CheckCircle2} className="flex-1" loading={review.isPending && review.variables?.status === 'APPROVED'}
-            disabled={review.isPending} onClick={() => review.mutate({ status: 'APPROVED' })}>Approve</Button>
+          <Button size="sm" variant="primary" icon={CheckCircle2} className="flex-1" disabled={review.isPending}
+            onClick={() => { setError(null); setDeciding('APPROVED'); }}>Approve</Button>
           <Button size="sm" variant="danger" icon={FileX} className="flex-1" disabled={review.isPending}
-            onClick={() => { setError(null); setRejecting(true); }}>Reject</Button>
+            onClick={() => { setError(null); setDeciding('REJECTED'); }}>Reject</Button>
         </div>
       ) : (
         <p className="text-[12px] text-[var(--text-3)]">{rights.why('users.kyc_approve')}</p>
       ))}
       <DecisionDialog
-        open={rejecting}
-        onClose={() => setRejecting(false)}
+        open={deciding === 'APPROVED'}
+        onClose={() => setDeciding(null)}
+        title={`Approve ${doc.label.toLowerCase()}`}
+        body="It counts toward verifying the business. Once every document is approved, the business itself can be verified."
+        confirmLabel="Approve document"
+        pending={review.isPending}
+        error={error}
+        onConfirm={() => review.mutateAsync({ status: 'APPROVED' }).catch(() => undefined)}
+      />
+      <DecisionDialog
+        open={deciding === 'REJECTED'}
+        onClose={() => setDeciding(null)}
         title={`Reject ${doc.label.toLowerCase()}`}
         body="The owner sees this note and can send the document again."
         reason="required"

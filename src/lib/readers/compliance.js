@@ -389,14 +389,41 @@ export function readResidencyQueue(body) {
   return { rows, mayHaveMore: rows.length >= RESIDENCY_PAGE };
 }
 
-/** A document link that is a PDF (shown in a frame, not an image). */
+/** A document link that is a PDF (opened in a new tab, never framed or drawn). */
 export const isPdf = (url) => typeof url === 'string' && /\.pdf(\?|#|$)/i.test(url);
+
+/**
+ * A document's file name, from the last part of its web address
+ * ("…/kyb/cert-of-incorporation.pdf" → "cert-of-incorporation.pdf"); null
+ * when the address has none.
+ * @param {string} href   an address already checked by lib/safeUrl
+ * @returns {string | null}
+ */
+export function docFileName(href) {
+  let last = '';
+  try {
+    last = new URL(href).pathname.split('/').filter(Boolean).pop() || '';
+  } catch {
+    return null;
+  }
+  if (!last) return null;
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
 
 // ── Businesses ───────────────────────────────────────────────────────────────
 
-function readBusinessRow(b) {
+/** @param {any} b @param {boolean} [hiddenForAll]   the list said the owners' contacts are left out */
+function readBusinessRow(b, hiddenForAll = false) {
   if (!isObj(b) || !str(b.id) || !str(b.bizId)) return null;
   return {
+    // The server lists businesses to every admin role and leaves the owner's
+    // account out for one without users.view, saying so with contactsHidden
+    // (on the list, the row or the owner).
+    contactsHidden: hiddenForAll || b.contactsHidden === true || (isObj(b.owner) && b.owner.contactsHidden === true),
     id: b.id,
     bizId: b.bizId,
     businessName: str(b.businessName) || b.bizId,
@@ -422,11 +449,31 @@ function readBusinessRow(b) {
  */
 export function readBusinessesPage(body) {
   if (!isObj(body)) return null;
-  const rows = each(body.businesses, readBusinessRow);
+  const hidden = body.contactsHidden === true;
+  const rows = each(body.businesses, (b) => readBusinessRow(b, hidden));
   const total = int(body.total ?? body.pagination?.total);
   if (rows == null || total == null) return null;
   const p = isObj(body.pagination) ? body.pagination : {};
   return { rows, total, page: int(p.page ?? body.page) ?? 1, totalPages: Math.max(1, int(p.totalPages) ?? 1) };
+}
+
+/** What stands where a business owner's contacts would be, for an admin without users.view. */
+export const CONTACTS_HIDDEN = 'Shown to admins with users.view';
+
+/**
+ * A business owner's contacts as a page shows them. Hidden when the server
+ * says it left them out (contactsHidden), or when it sent none to an admin
+ * known not to hold users.view: never shown as "none" then, since the owner
+ * has them and this admin is not shown them.
+ * @param {{ contactsHidden?: boolean, owner?: { username: string | null, email: string | null } | null } | null} row
+ * @param {boolean} mayViewUsers   the admin may hold users.view (true while not known)
+ * @returns {{ hidden: boolean, username: string | null, email: string | null }}   hidden: both null
+ */
+export function ownerContacts(row, mayViewUsers) {
+  const username = row?.owner?.username ?? null;
+  const email = row?.owner?.email ?? null;
+  if (row?.contactsHidden || (!mayViewUsers && !username && !email)) return { hidden: true, username: null, email: null };
+  return { hidden: false, username, email };
 }
 
 /** The `total` of a filtered list asked with limit=1: how many match. */

@@ -11,6 +11,10 @@
  * profiles inside their dates, the highest priority whose scope matches the
  * trade wins (ALL and HOLIDAY match every trade); with none, the global
  * settings apply.
+ *
+ * Creating, saving, activating and deactivating each go out once: a second
+ * press while the first is on its way does nothing (lib/inFlight). Each has
+ * its own guard, so one on its way never swallows a different one.
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,6 +28,7 @@ import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import api from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { usePaneActive } from '@/lib/paneActive';
+import { sendOnce, useGate } from '@/lib/inFlight';
 import {
   FEE_PROFILE_SCOPES, feeProfileBody, fractionPct, holdsRight, readFeeProfileDeactivated, readFeeProfileSaved,
   readFeeProfiles, readResolvedProfile, refusalOf,
@@ -71,6 +76,9 @@ export default function FeeProfiles() {
   const [form, setForm] = useState(EMPTY);
   const [formProblem, setFormProblem] = useState(/** @type {string | null} */ (null));
   const [deactivate, setDeactivate] = useState(/** @type {FeeProfile | null} */ (null));
+  const saveGate = useGate();
+  const activateGate = useGate();
+  const deactivateGate = useGate();
 
   const checked = useMemo(() => feeProfileBody(form), [form]);
   /** @param {keyof typeof EMPTY} k @param {string} v */
@@ -219,7 +227,7 @@ export default function FeeProfiles() {
                           {p.isActive ? (
                             p.id !== 'default-fee-profile' && <Button size="sm" variant="ghost" icon={Power} aria-label={`Deactivate ${p.name}`} onClick={() => setDeactivate(p)} />
                           ) : (
-                            <Button size="sm" loading={reactivateMut.isPending} onClick={() => reactivateMut.mutate(p.id)}>Activate</Button>
+                            <Button size="sm" loading={reactivateMut.isPending} onClick={() => sendOnce(activateGate, reactivateMut, p.id)}>Activate</Button>
                           )}
                         </div>
                       )}
@@ -273,7 +281,7 @@ export default function FeeProfiles() {
           </div>
           <DialogFooter>
             <Button variant="ghost" disabled={saveMut.isPending} onClick={() => { setFormOpen(false); setEditing(null); }}>Cancel</Button>
-            <Button variant="primary" loading={saveMut.isPending} disabled={!checked.ok} onClick={() => saveMut.mutate()}>{editing ? 'Save' : 'Create'}</Button>
+            <Button variant="primary" loading={saveMut.isPending} disabled={!checked.ok} onClick={() => sendOnce(saveGate, saveMut)}>{editing ? 'Save' : 'Create'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -284,7 +292,7 @@ export default function FeeProfiles() {
         body={deactivate ? `"${deactivate.name}" stops applying to new trades. It is kept, and can be activated again.` : ''}
         confirmLabel="Deactivate"
         loading={deactivateMut.isPending}
-        onConfirm={() => deactivate && deactivateMut.mutateAsync(deactivate.id).catch(() => undefined)}
+        onConfirm={() => deactivate && sendOnce(deactivateGate, deactivateMut, deactivate.id)}
         onClose={() => setDeactivate(null)}
       />
     </div>

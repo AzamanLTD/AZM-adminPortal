@@ -5,7 +5,7 @@
  *   GET  /api/admin/kyc/pending                         users.view
  *   POST /api/admin/kyc/approve   { userId }            users.kyc_approve  (also makes the person a vendor)
  *   POST /api/admin/kyc/reject    { userId, reason? }   users.kyc_reject
- *   GET  /api/vendor/applications?status=PENDING        admin
+ *   GET  /api/vendor/applications?status=PENDING        users.view (each carries the applicant's account)
  *   POST /api/vendor/applications/:id/review { decision: APPROVED|REJECTED, reason? }  admin
  *   GET  /api/admin/trade-accounts/pending              trades.view
  *   POST /api/admin/trade-accounts/:id/approve|reject   trades.account_approve
@@ -54,13 +54,14 @@ function useInvalidate() {
 }
 
 /**
- * A failed list: a refusal says so, anything else can be tried again.
- * @param {{ query: { error: any, refetch: () => void }, what: string }} props
+ * A failed list: a refusal says so and names the right it needs (the
+ * server's own, else `right`), anything else can be tried again.
+ * @param {{ query: { error: any, refetch: () => void }, what: string, right?: string }} props
  */
-function ListFailed({ query, what }) {
+export function ListFailed({ query, what, right }) {
   const refused = refusalOf(query.error);
   return (
-    <Card><Failed title={refused ? `You cannot see ${what}.` : `${what[0].toUpperCase()}${what.slice(1)} could not be loaded.`}
+    <Card><Failed title={refused ? `You cannot see ${what}. ${refusedBy(query.error, right)}` : `${what[0].toUpperCase()}${what.slice(1)} could not be loaded.`}
       body={failureText(query.error)} onRetry={refused ? undefined : () => query.refetch()} /></Card>
   );
 }
@@ -224,7 +225,9 @@ function VendorQueue({ query }) {
   });
   const read = readVendorApplications(query.data);
 
-  if (query.isError && !query.data) return <ListFailed query={query} what="vendor applications" />;
+  // The applications carry each applicant's account: the server shows them
+  // to admins with users.view only, and a refusal says so.
+  if (query.isError && !query.data) return <ListFailed query={query} what="vendor applications" right="users.view" />;
   if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={150} />)}</div>;
   if (!read) return <Card><Failed title="Vendor applications came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>;
   if (!read.rows.length) return <Card><Empty icon={Store} title="No vendor applications waiting" /></Card>;
@@ -419,7 +422,7 @@ export default function Users() {
           loading={kyc.isLoading} refused={refusedBy(kyc.error)} failed={kyc.isError || (kyc.isSuccess && !kycRead)} />
         <StatCard label="Vendor applications" icon={Store} tone={vendorRead?.total ? 'hold' : 'neutral'}
           value={vendorRead ? countLabel(vendorRead.total) : null}
-          loading={vendors.isLoading} refused={refusedBy(vendors.error)} failed={vendors.isError || (vendors.isSuccess && !vendorRead)} />
+          loading={vendors.isLoading} refused={refusedBy(vendors.error, 'users.view')} failed={vendors.isError || (vendors.isSuccess && !vendorRead)} />
         <StatCard label="Trade accounts waiting" icon={CreditCard} tone={accountRows?.length ? 'hold' : 'neutral'}
           value={accountRows ? countLabel(accountRows.length) : null}
           loading={accounts.isLoading} refused={refusedBy(accounts.error)} failed={accounts.isError || (accounts.isSuccess && !accountRows)} />

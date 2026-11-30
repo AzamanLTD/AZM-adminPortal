@@ -334,6 +334,9 @@ export function readKybWaiting(body) {
 // Trade.user is the buyer (BuyerRelation). Trade has no "disputed at": the
 // only clock is createdAt, when the trade began.
 // Message has no `sender`/`text`: senderId, messageType, content.
+// A dispute row also carries frozenAmountUsdc (be-stage1 a8e5a94e): the
+// amount a ruling settles, an exact string rounded down to 8 places, or null
+// when the trade has no freeze.
 
 /** One chat message of a trade, said by role. */
 export function readTradeMessage(m, trade) {
@@ -378,6 +381,10 @@ export function readTrade(t) {
     buyer: party(t.user),
     vendor: party(t.vendor),
     messages,
+    // GET /api/admin/disputes only: the exact USDC a ruling settles, as the
+    // server sent it (a string, null, or absent from an older server). Read
+    // in lib/moneyConfirm (readFrozenUsdc); never turned into a number here.
+    frozenAmountUsdc: t.frozenAmountUsdc,
   };
 }
 

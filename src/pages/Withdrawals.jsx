@@ -29,7 +29,7 @@ import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
 import { useAuth } from '@/lib/AuthContext';
 import { useGate, sendOnce } from '@/lib/inFlight';
-import { approveEach, batchApprovalPlan, withdrawalApprovalPlan } from '@/lib/moneyConfirm';
+import { approveEach, batchApprovalPlan, batchToSend, withdrawalApprovalPlan } from '@/lib/moneyConfirm';
 import { whyNot } from '@/lib/rights';
 import { useWithdrawals } from '@/lib/useAdminData';
 import { financialApi } from '@/lib/financialApi';
@@ -190,8 +190,10 @@ export default function Withdrawals() {
   // at approval time (finance.batchSelectable), so neither is ever in a batch.
   const selectableClear = shown.filter((r) => batchSelectable(r) && !sending(r.status));
   const selectedIds = Array.from(selected);
-  const selectedRows = rows.filter((r) => selected.has(r.id));
-  const batchPlan = batchApprovalPlan(selectedRows);
+  // The batch sends exactly the payouts its confirmation lists: the selected
+  // ones still waiting on the list. One that has left it is named, not sent.
+  const toSend = batchToSend(selectedIds, rows);
+  const batchPlan = batchApprovalPlan(toSend.rows);
   const approvePlan = approveTarget ? withdrawalApprovalPlan(approveTarget) : null;
   /** @param {any} r */
   const askApprove = (r) => setApproveTarget(r);
@@ -403,10 +405,15 @@ export default function Withdrawals() {
       <Dialog open={batchOpen} onOpenChange={(/** @type {boolean} */ o) => { if (!o && !batch.isPending) setBatchOpen(false); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{`Approve ${selectedIds.length} payout${selectedIds.length === 1 ? '' : 's'}?`}</DialogTitle>
+            <DialogTitle>{`Approve ${toSend.ids.length} payout${toSend.ids.length === 1 ? '' : 's'}?`}</DialogTitle>
             <DialogDescription>Each is sent on its own, one after another; the payout worker then pays them out. Any the server refuses stay in the queue.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2 text-sm" data-testid="batch-plan">
+            {toSend.dropped.length > 0 && (
+              <p role="status" style={{ margin: 0, color: 'var(--hold)' }}>
+                {`${toSend.dropped.length === 1 ? 'One selected payout is' : `${toSend.dropped.length} selected payouts are`} no longer waiting on the list (${toSend.dropped.map((id) => `#${id}`).join(', ')}), so ${toSend.dropped.length === 1 ? 'it is' : 'they are'} left out and not sent.`}
+              </p>
+            )}
             <ul className="grid gap-1" style={{ maxHeight: 240, overflowY: 'auto', margin: 0, padding: 0, listStyle: 'none' }}>
               {batchPlan.items.map((it) => (
                 <li key={String(it.id)} className="flex items-center justify-between gap-3 rounded-lg px-3 py-1.5" style={{ background: 'var(--surface-sunk)' }}>
@@ -424,8 +431,8 @@ export default function Withdrawals() {
           </div>
           <DialogFooter>
             <Button variant="ghost" disabled={batch.isPending} onClick={() => setBatchOpen(false)}>Cancel</Button>
-            <Button variant="primary" loading={batch.isPending} disabled={batchPlan.unreadable > 0 || selectedIds.length === 0}
-                    onClick={() => sendOnce(gate, batch, selectedIds)}>Approve {selectedIds.length}</Button>
+            <Button variant="primary" loading={batch.isPending} disabled={batchPlan.unreadable > 0 || toSend.ids.length === 0}
+                    onClick={() => sendOnce(gate, batch, toSend.ids)}>Approve {toSend.ids.length}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

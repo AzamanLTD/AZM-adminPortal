@@ -16,6 +16,10 @@
  *
  * Every ruling and forced action moves money and cannot be undone: each is
  * confirmed first with who gets what (lib/moneyConfirm) and goes out once.
+ * A ruling's confirmation states the exact USDC each party gets, from the
+ * frozenAmountUsdc each dispute row carries. Decisions on a trade and
+ * messages to its parties are held back apart: a message on its way never
+ * swallows a ruling, and a press that is held back says why.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -39,7 +43,7 @@ import {
 import { ReadFailed, Ago, Notice, Who } from '@/components/ops/OpsBits';
 import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
 import { useGate, sendOnce } from '@/lib/inFlight';
-import { tradeRulingPlan } from '@/lib/moneyConfirm';
+import { forceTradePlan, readFrozenUsdc, tradeRulingPlan, usdcUnits } from '@/lib/moneyConfirm';
 import { whyNot } from '@/lib/rights';
 import { safeUrl } from '@/lib/safeUrl';
 
@@ -84,27 +88,32 @@ function AgeTag({ iso, now }) {
 /** Why a request was refused or failed, for a toast. */
 const said = (err, fallback) => (err?.statusCode === 403 ? `Refused: ${err.message}` : err?.message || fallback);
 
-// ── A reason, asked for before a forced action ───────────────────────────────
+// ── A forced action: who gets what, and a reason, before it is sent ──────────
 function ForceDialog({ open, kind, trade, busy, onCancel, onConfirm }) {
   const [reason, setReason] = useState('');
   useEffect(() => { if (!open) setReason(''); }, [open]);
   const release = kind === 'release';
+  const plan = forceTradePlan({ kind, trade });
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onCancel(); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{release ? `Force release trade #${trade?.id}` : `Force cancel trade #${trade?.id}`}</DialogTitle>
+          <DialogTitle>{plan.title}</DialogTitle>
           <DialogDescription>
-            {release
-              ? 'Completes the trade and releases the crypto to the party receiving it. This moves money and cannot be undone here.'
-              : 'Cancels the trade and returns the escrowed crypto to whoever locked it. This moves money and cannot be undone here.'}
+            {release ? 'Completes the trade over the dispute.' : 'Cancels the trade over the dispute.'} Read who gets what before you confirm.
           </DialogDescription>
         </DialogHeader>
+        <div className="grid gap-2 text-[13px]" style={{ color: 'var(--text)' }} data-testid="force-confirm">
+          {plan.lines.map((line) => <p key={line} style={{ margin: 0 }}>{line}</p>)}
+          <p className="flex items-center gap-2" style={{ margin: 0, color: 'var(--stop)', fontWeight: 600 }}>
+            <ShieldAlert size={14} className="flex-none" /> {plan.undo}
+          </p>
+        </div>
         <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} rows={3}
           placeholder="Why (kept in the trade chat and the audit log)" aria-label="Reason" />
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={onCancel}>Keep the trade as it is</Button>
-          <Button variant={release ? 'primary' : 'danger'} loading={busy} disabled={!reason.trim()} onClick={() => onConfirm(reason.trim())}>
+          <Button variant={release ? 'primary' : 'danger'} loading={busy} disabled={!plan.ok || !reason.trim()} onClick={() => onConfirm(reason.trim())}>
             {release ? 'Release the crypto' : 'Cancel the trade'}
           </Button>
         </DialogFooter>
@@ -113,11 +122,36 @@ function ForceDialog({ open, kind, trade, busy, onCancel, onConfirm }) {
   );
 }
 
+/** What the rule tab says of the amount a ruling settles. @param {{ frozen: ReturnType<typeof readFrozenUsdc> }} props */
+function FrozenNotice({ frozen }) {
+  if (frozen.kind === 'known') {
+    return <Notice tone="cool" icon={Scale}>{`Frozen for this dispute: ${usdcUnits(frozen.units)} USDC. A ruling settles exactly this, and nothing else the parties hold.`}</Notice>;
+  }
+  if (frozen.kind === 'nothing') {
+    return <Notice tone="stop" icon={AlertTriangle}>Nothing is frozen for this dispute. The server refuses a ruling on it, so none is offered here.</Notice>;
+  }
+  return (
+    <Notice tone="hold" icon={AlertTriangle}>
+      {frozen.kind === 'none' ? 'The frozen amount is not known: the server sent none for this trade, and may refuse a ruling on it.'
+        : frozen.kind === 'unreadable' ? 'The frozen amount is not known: what the server sent for it is not an amount.'
+          : 'The frozen amount is not known: this server does not send it.'} The confirmation names each party&apos;s share.
+    </Notice>
+  );
+}
+
 // ── One dispute ──────────────────────────────────────────────────────────────
-function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff }) {
+/**
+ * @param {{ trade: any, all: any[], now: number, mayResolve: boolean, mayInject: boolean, resolveOff: string | null, startOpen?: boolean }} props
+ *   startOpen: the card is drawn open (the page draws each closed)
+ */
+export function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff, startOpen = false }) {
   const qc = useQueryClient();
-  const gate = useGate();
-  const [open, setOpen] = useState(false);
+  // Two guards: one for the decisions that move this trade's money (a ruling,
+  // a forced release or cancel: only one of them may be on its way), one for
+  // messages. A message being sent never holds back a ruling.
+  const decisionGate = useGate();
+  const messageGate = useGate();
+  const [open, setOpen] = useState(startOpen);
   const [tab, setTab] = useState(mayResolve ? 'rule' : mayInject ? 'message' : 'none');
   const [ruling, setRuling] = useState('');
   const [buyerPct, setBuyerPct] = useState(50);
@@ -175,13 +209,29 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff }) {
 
   const problem = checkTradeRuling({ ruling, reason, buyerPercent: buyerPct });
   const plan = tradeRulingPlan({ ruling, buyerPct, trade });
+  const frozen = readFrozenUsdc(trade.frozenAmountUsdc);
   // Every ruling is confirmed first (`extreme` holds the confirmation open).
   const issue = () => {
     if (problem || !plan.ok) return;
     setExtreme(true);
   };
+  /**
+   * Send a decision on this trade once. A press while another decision on it
+   * is on its way sends nothing, and says so.
+   * @param {{ mutateAsync: (v: any) => Promise<unknown> }} mutation @param {unknown} variables @param {string} what
+   */
+  const decide = (mutation, variables, what) => {
+    if (sendOnce(decisionGate, mutation, variables) === undefined) {
+      toast.info(`${what} was not sent: a decision on trade #${trade.id} is already on its way. Wait for its answer.`);
+    }
+  };
   // An extreme split was confirmed above, so it goes with the server's override.
-  const sendRuling = () => sendOnce(gate, resolve, { override: ruling === 'SPLIT' && isExtremeSplit(buyerPct) ? true : undefined });
+  const sendRuling = () => decide(resolve, { override: ruling === 'SPLIT' && isExtremeSplit(buyerPct) ? true : undefined }, 'The ruling');
+  const sendMessage = () => {
+    if (sendOnce(messageGate, inject, note.trim()) === undefined) {
+      toast.info('The message was not sent again: the one before it is still on its way.');
+    }
+  };
 
   const tabs = [
     ...(mayResolve ? [{ value: 'rule', label: 'Rule' }] : []),
@@ -285,18 +335,16 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff }) {
                 )}
                 <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} aria-label="Reason for the ruling"
                   placeholder="Reason for the ruling (at least 10 characters; the parties are told)" />
-                <Notice tone="cool" icon={Scale}>
-                  The server settles from the dispute balance it holds for whoever escrowed. If that party has another dispute open, rule with care.
-                </Notice>
+                <FrozenNotice frozen={frozen} />
                 {ruling && problem && reason.length > 0 && <p style={{ margin: 0, font: '500 12px/1.4 var(--font)', color: 'var(--stop)' }}>{problem}</p>}
-                <Button variant="primary" icon={Scale} loading={resolve.isPending} disabled={!!problem} onClick={issue}>Issue ruling</Button>
+                <Button variant="primary" icon={Scale} loading={resolve.isPending} disabled={!!problem || frozen.kind === 'nothing'} onClick={issue}>Issue ruling</Button>
               </div>
             )}
 
             {mayInject && current === 'message' && (
               <div className="grid gap-2">
                 <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Message to both parties, as Admin" aria-label="Message" />
-                <Button icon={Send} loading={inject.isPending} disabled={!note.trim()} onClick={() => sendOnce(gate, inject, note.trim())}>Send to the trade chat</Button>
+                <Button icon={Send} loading={inject.isPending} disabled={!note.trim()} onClick={sendMessage}>Send to the trade chat</Button>
               </div>
             )}
 
@@ -327,7 +375,7 @@ function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff }) {
 
       <ForceDialog open={!!force} kind={force} trade={trade} busy={release.isPending || cancel.isPending}
         onCancel={() => setForce(null)}
-        onConfirm={(why) => (force === 'release' ? sendOnce(gate, release, why) : sendOnce(gate, cancel, why))} />
+        onConfirm={(why) => (force === 'release' ? decide(release, why, 'The release') : decide(cancel, why, 'The cancellation'))} />
     </Card>
   );
 }

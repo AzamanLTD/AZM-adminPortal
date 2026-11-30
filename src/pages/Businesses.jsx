@@ -1,8 +1,13 @@
 /**
  * Businesses: every business on Azaman, its KYB and its standing.
  *
- *   GET  /api/admin/businesses?page=&limit=&q=&kybStatus=&suspended=   admin
+ *   GET  /api/admin/businesses?page=&limit=&q=&kybStatus=&suspended=   every admin role
  *        (the counts are the same list asked with limit=1: its `total`)
+ *        Owners' contacts (username, email) come only to an admin with
+ *        users.view; for any other the server leaves them out (contactsHidden)
+ *        and the page says who is shown them, never "none". A server that
+ *        still asks users.view for the whole list is shown as a refusal
+ *        naming the right.
  *   POST /api/admin/businesses/:bizId/suspend    business.manage   { reason }
  *   POST /api/admin/businesses/:bizId/unsuspend  business.manage
  * The list sends no category and filters by none, so there is no category filter.
@@ -15,10 +20,27 @@ import { toast } from 'sonner';
 import { Ban, Building2, CheckCircle2, ChevronLeft, ChevronRight, Clock, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { businesses as bizApi } from '@/lib/api';
 import { Button, Card, Input, Segmented, TableSkeleton, Tag } from '@/components/forge';
-import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
-import { countLabel, day, failureText, readBusinessCount, readBusinessesPage, refusalOf, usdc } from '@/lib/readers/compliance';
+import {
+  CONTACTS_HIDDEN, countLabel, day, failureText, ownerContacts, readBusinessCount, readBusinessesPage, refusalOf, usdc,
+} from '@/lib/readers/compliance';
+
+/**
+ * The owner column of one business: the owner's account, or who is shown it.
+ * @param {{ row: any, mayViewUsers: boolean }} props
+ */
+export function OwnerCell({ row, mayViewUsers }) {
+  const c = ownerContacts(row, mayViewUsers);
+  if (c.hidden) return <span className="block text-[11.5px] text-[var(--text-3)]" title="The server leaves owners' contacts out for your role">{CONTACTS_HIDDEN}</span>;
+  return (
+    <>
+      <span className="block text-[12.5px] text-[var(--text-2)]">{c.username ? `@${c.username}` : 'Owner not sent'}</span>
+      {c.email && <span className="block text-[11px] text-[var(--text-3)]">{c.email}</span>}
+    </>
+  );
+}
 
 const KYB_FILTERS = [
   { value: '', label: 'All' }, { value: 'PENDING', label: 'Waiting' }, { value: 'VERIFIED', label: 'Verified' },
@@ -85,6 +107,7 @@ export default function Businesses() {
     onError: (e) => { rights.heard('business.manage', e); setError(e.message); },
   });
   const may = rights.can('business.manage');
+  const mayViewUsers = rights.can('users.view');
   const biz = target?.biz;
   const filtered = Boolean(search || kyb || standing);
 
@@ -103,7 +126,7 @@ export default function Businesses() {
           return (
             <StatCard key={c.key} label={c.label} icon={c.icon} value={countLabel(n)}
               tone={(c.key === 'waiting' || c.key === 'suspended') && n ? 'hold' : 'neutral'}
-              loading={q.isLoading} failed={q.isError || (q.isSuccess && n == null)} />
+              loading={q.isLoading} refused={refusedBy(q.error)} failed={q.isError || (q.isSuccess && n == null)} />
           );
         })}
       </div>
@@ -125,8 +148,8 @@ export default function Businesses() {
         </div>
 
         {list.isError && !list.data ? (
-          <Card><Failed title={refusalOf(list.error) ? 'You cannot see the businesses.' : 'The businesses could not be loaded.'}
-            body={failureText(list.error)} onRetry={() => list.refetch()} /></Card>
+          <Card><Failed title={refusalOf(list.error) ? `You cannot see the businesses. ${refusedBy(list.error)}` : 'The businesses could not be loaded.'}
+            body={failureText(list.error)} onRetry={refusalOf(list.error) ? undefined : () => list.refetch()} /></Card>
         ) : list.isLoading ? (
           <Card><TableSkeleton rows={8} cols={6} /></Card>
         ) : !read ? (
@@ -150,10 +173,7 @@ export default function Businesses() {
                       <span className="block text-[13px] font-semibold text-[var(--text)]">{b.businessName}</span>
                       <span className="block font-mono text-[11px] text-[var(--text-3)]">{b.bizId} · since {day(b.createdAt) ?? '—'}</span>
                     </td>
-                    <td>
-                      <span className="block text-[12.5px] text-[var(--text-2)]">{b.owner?.username ? `@${b.owner.username}` : '—'}</span>
-                      <span className="block text-[11px] text-[var(--text-3)]">{b.owner?.email || ''}</span>
-                    </td>
+                    <td><OwnerCell row={b} mayViewUsers={mayViewUsers} /></td>
                     <td><Tag status={b.kybStatus || undefined} /></td>
                     <td className="f-num text-right">{b.completedEscrows ?? '—'} / {b.totalEscrows ?? '—'}</td>
                     <td className="f-num text-right">{usdc(b.totalVolumeUsdc) ?? '—'}</td>

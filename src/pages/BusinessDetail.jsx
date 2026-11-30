@@ -2,8 +2,9 @@
  * A business, from the admin's side: who owns it, its checks and standing,
  * its escrow record, where it trades and what it sells.
  *
- *   GET  /api/admin/businesses?q=<bizId>              admin   the row with exactly this BIZ id (works while suspended)
- *   GET  /api/admin/marketplace-businesses/:id        admin   the full profile (by the uuid from that row)
+ *   GET  /api/admin/businesses?q=<bizId>              every admin role   the row with exactly this BIZ id (works while suspended);
+ *        the owner's contacts only with users.view (otherwise contactsHidden, and the page says who is shown them)
+ *   GET  /api/admin/marketplace-businesses/:id        users.view   the full profile (by the uuid from that row)
  *   POST /api/admin/businesses/:bizId/suspend         business.manage   { reason }
  *   POST /api/admin/businesses/:bizId/unsuspend       business.manage
  *   GET  /api/admin/businesses/:bizId/{orders,employees,hotel/…,restaurant/…,transit/…}
@@ -21,11 +22,12 @@ import {
 } from 'lucide-react';
 import { businesses as bizApi } from '@/lib/api';
 import { Button, Card, Segmented, Skel, Tag } from '@/components/forge';
-import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import {
-  CATEGORY_LABELS, day, failureText, findBusinessRow, ghs, isMissingRoute, moment, readBusinessProfile, readOpsList, refusalOf, usdc,
+  CATEGORY_LABELS, CONTACTS_HIDDEN, day, failureText, findBusinessRow, ghs, isMissingRoute, moment, ownerContacts, readBusinessProfile,
+  readOpsList, refusalOf, usdc,
 } from '@/lib/readers/compliance';
 import { safeUrl } from '@/lib/safeUrl';
 
@@ -210,8 +212,8 @@ export default function BusinessDetail() {
   if (lookup.isError || !found) {
     return (<>
       <PageHead title="Business" lede={bizId} actions={back} />
-      <Card><Failed title={lookup.isError ? (refusalOf(lookup.error) ? 'You cannot see this business.' : 'This business could not be loaded.') : 'The business came back in a shape this page does not read.'}
-        body={lookup.isError ? failureText(lookup.error) : undefined} onRetry={() => lookup.refetch()} /></Card>
+      <Card><Failed title={lookup.isError ? (refusalOf(lookup.error) ? `You cannot see this business. ${refusedBy(lookup.error)}` : 'This business could not be loaded.') : 'The business came back in a shape this page does not read.'}
+        body={lookup.isError ? failureText(lookup.error) : undefined} onRetry={refusalOf(lookup.error) ? undefined : () => lookup.refetch()} /></Card>
     </>);
   }
   if (!row) {
@@ -227,12 +229,14 @@ export default function BusinessDetail() {
   const tabs = ['orders', 'employees', ...(category && VERTICAL[category] ? VERTICAL[category] : [])];
   const currentTab = tab && tabs.includes(tab) ? tab : tabs[0];
   const may = rights.can('business.manage');
+  const owner = ownerContacts(row, rights.can('users.view'));
 
   return (
     <>
       <PageHead
         title={p?.businessName || row.businessName}
-        lede={[row.bizId, category ? CATEGORY_LABELS[category] || category : null, row.owner?.username ? `owned by @${row.owner.username}` : null].filter(Boolean).join(' · ')}
+        lede={[row.bizId, category ? CATEGORY_LABELS[category] || category : null,
+          owner.hidden ? `owner: ${CONTACTS_HIDDEN.toLowerCase()}` : owner.username ? `owned by @${owner.username}` : null].filter(Boolean).join(' · ')}
         actions={<>
           {back}
           <Button icon={RefreshCw} onClick={() => { lookup.refetch(); profileQ.refetch(); }}>Refresh</Button>
@@ -266,8 +270,11 @@ export default function BusinessDetail() {
 
       {profileQ.isError || (profileQ.isSuccess && !p) ? (
         <section className="i-section" style={{ marginTop: 26 }}>
-          <Card><Failed title={profileQ.isError ? `The full profile could not be loaded: ${failureText(profileQ.error)}` : 'The full profile came back in a shape this page does not read.'}
-            onRetry={() => profileQ.refetch()} /></Card>
+          <Card><Failed title={profileQ.isError
+            ? (refusalOf(profileQ.error) ? `The full profile is not shown to you. ${refusedBy(profileQ.error, 'users.view')}` : `The full profile could not be loaded: ${failureText(profileQ.error)}`)
+            : 'The full profile came back in a shape this page does not read.'}
+            body={refusalOf(profileQ.error) ? failureText(profileQ.error) : undefined}
+            onRetry={refusalOf(profileQ.error) ? undefined : () => profileQ.refetch()} /></Card>
         </section>
       ) : profileQ.isLoading || !p ? (
         <section className="i-section" style={{ marginTop: 26 }}><Skel h={160} /></section>
@@ -284,8 +291,8 @@ export default function BusinessDetail() {
                 <Fact label="Website" value={p.website ? <Website value={p.website} /> : null} />
               </Card>
               <Card className="p-4">
-                <Fact label="Owner" value={row.owner?.username ? `@${row.owner.username}` : null} />
-                <Fact label="Owner email" value={row.owner?.email} />
+                <Fact label="Owner" value={owner.hidden ? CONTACTS_HIDDEN : owner.username ? `@${owner.username}` : 'Not sent'} />
+                <Fact label="Owner email" value={owner.hidden ? CONTACTS_HIDDEN : owner.email || 'Not sent'} />
                 <Fact label="Business email" value={p.contactEmail} />
                 <Fact label="Phone" value={p.phoneNumber} />
                 <Fact label="Address" value={[p.address, p.country].filter(Boolean).join(', ') || null} />
