@@ -1,13 +1,16 @@
 /**
- * System Config: the app's minimum version, automatic payouts, the cedi rate,
- * the Susu fee (read here, changed in the Fee Lab) and the admin's own
+ * System config: the app's minimum version, automatic payouts, the cedi rate,
+ * the Susu fee (read here, changed in the Fee lab) and the admin's own
  * two-step sign-in. Every figure is what the server sent; a setting that did
  * not load is said to have failed and is never shown as a default.
+ *
+ * Each section saves on its own, so none of its buttons is the page's one
+ * main action: they are all plain.
  */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Smartphone, Zap, RefreshCw, Shield, Wallet, BellRing, Percent, Play, CheckCircle2, Landmark } from 'lucide-react';
+import { Smartphone, Zap, RefreshCw, Shield, Wallet, BellRing, Percent, Play, CheckCircle2, AlertTriangle, ImageOff, Landmark } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { financialApi } from '@/lib/financialApi';
@@ -18,7 +21,7 @@ import {
   holdsRight, money,
 } from '@/lib/readers/system';
 import {
-  Button, Input, Field, Card, Tag, Skel, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+  Button, Input, Field, Card, CardBody, Tag, Skel, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/forge';
 import { PageHead, StatCard, Failed, refusedBy } from '@/components/kit';
 import { whyNot } from '@/lib/rights';
@@ -76,29 +79,33 @@ function VersionGate() {
   return (
     <section className="i-section">
       <SectionHead title="App version gate" lede="Apps older than the minimum version are asked to update before they continue." />
-      <Card className="space-y-4 p-4">
-        {q.isLoading ? <Skel h={110} /> : q.isError ? <SectionFailed error={q.error} what="The version gate" onRetry={() => q.refetch()} /> : q.data?.missing ? (
-          <Failed inline title="The platform settings row does not exist yet, so there is no version gate to change." />
-        ) : (
-          <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Minimum version" hint="As 1.2.3" error={badVersion ? 'Write it as three numbers, like 1.2.3.' : undefined}>
-                {({ id, invalid }) => <Input id={id} invalid={invalid} value={form.minAppVersion} onChange={(e) => setForm((f) => ({ ...f, minAppVersion: e.target.value }))} />}
+      <Card>
+        <CardBody className="i-stack">
+          {q.isLoading ? <Skel h={110} /> : q.isError ? <SectionFailed error={q.error} what="The version gate" onRetry={() => q.refetch()} /> : q.data?.missing ? (
+            <Failed inline title="The platform settings row does not exist yet, so there is no version gate to change." />
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Minimum version" hint="As 1.2.3" error={badVersion ? 'Write it as three numbers, like 1.2.3.' : undefined}>
+                  {({ id, invalid }) => <Input id={id} invalid={invalid} value={form.minAppVersion} onChange={(e) => setForm((f) => ({ ...f, minAppVersion: e.target.value }))} />}
+                </Field>
+                <Field label="Where to update">
+                  {({ id }) => <Input id={id} value={form.forceUpdateUrl} placeholder="https://play.google.com/…" onChange={(e) => setForm((f) => ({ ...f, forceUpdateUrl: e.target.value }))} />}
+                </Field>
+              </div>
+              <Field label="What the app says">
+                {({ id }) => <Input id={id} value={form.updateMessage} onChange={(e) => setForm((f) => ({ ...f, updateMessage: e.target.value }))} />}
               </Field>
-              <Field label="Where to update">
-                {({ id }) => <Input id={id} value={form.forceUpdateUrl} placeholder="https://play.google.com/…" onChange={(e) => setForm((f) => ({ ...f, forceUpdateUrl: e.target.value }))} />}
-              </Field>
-            </div>
-            <Field label="What the app says">
-              {({ id }) => <Input id={id} value={form.updateMessage} onChange={(e) => setForm((f) => ({ ...f, updateMessage: e.target.value }))} />}
-            </Field>
-            {refused.save ? <Refused message={refused.save} /> : (
-              <Button variant="primary" icon={Smartphone} loading={save.isPending} disabled={badVersion || Object.keys(changes).length === 0} onClick={() => save.mutate()}>
-                Save the version gate
-              </Button>
-            )}
-          </>
-        )}
+              {refused.save ? <Refused message={refused.save} /> : (
+                <div>
+                  <Button icon={Smartphone} loading={save.isPending} disabled={badVersion || Object.keys(changes).length === 0} onClick={() => save.mutate()}>
+                    Save the version gate
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </CardBody>
       </Card>
     </section>
   );
@@ -179,47 +186,49 @@ function Payouts() {
           hint={s?.autoPayoutIntervalMs ? `Checks every ${(s.autoPayoutIntervalMs / 60_000).toLocaleString(undefined, { maximumFractionDigits: 1 })} min` : undefined}
           loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'withdrawals.review')} />
       </div>
-      <Card className="space-y-4 p-4">
-        {q.isLoading ? <Skel h={110} /> : q.isError ? <SectionFailed error={q.error} what="The payout settings" onRetry={() => q.refetch()} /> : (
-          <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Pay only when the pool holds at least (USDC)">
-                {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.threshold} onChange={(e) => setForm((f) => ({ ...f, threshold: e.target.value }))} />}
-              </Field>
-              <Field label="Largest withdrawal paid automatically (USDC)">
-                {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.max} onChange={(e) => setForm((f) => ({ ...f, max: e.target.value }))} />}
-              </Field>
-              <Field label="Check every (hours)" hint="At least 10 seconds" error={form.hours !== '' && !(intervalMs >= 10_000) ? 'Too short: the server needs at least 10 seconds.' : undefined}>
-                {({ id, invalid }) => <Input id={id} invalid={invalid} type="number" min="0.003" step="0.1" value={form.hours} onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value }))} />}
-              </Field>
-              <Field label="Automatic payouts">
-                {({ id }) => (
-                  <select id={id} className="f-input" value={form.enabled ? 'on' : 'off'} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.value === 'on' }))}>
-                    <option value="on">On</option>
-                    <option value="off">Off</option>
-                  </select>
-                )}
-              </Field>
-            </div>
-            {writeRefusal ? <Refused message={writeRefusal} /> : (
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" loading={save.isPending} disabled={!valid || !changed} onClick={() => save.mutate()}>Save payout settings</Button>
-                <Button icon={Play} onClick={() => setConfirming(true)} disabled={batch.isPending || !s?.autoPayoutEnabled}>Run a batch now</Button>
-                {s && !s.autoPayoutEnabled && <span className="self-center text-xs" style={{ color: 'var(--text-3)' }}>The server runs a batch only while automatic payouts are on.</span>}
+      <Card>
+        <CardBody className="i-stack">
+          {q.isLoading ? <Skel h={110} /> : q.isError ? <SectionFailed error={q.error} what="The payout settings" onRetry={() => q.refetch()} /> : (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Pay only when the pool holds at least (USDC)">
+                  {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.threshold} onChange={(e) => setForm((f) => ({ ...f, threshold: e.target.value }))} />}
+                </Field>
+                <Field label="Largest withdrawal paid automatically (USDC)">
+                  {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.max} onChange={(e) => setForm((f) => ({ ...f, max: e.target.value }))} />}
+                </Field>
+                <Field label="Check every (hours)" hint="At least 10 seconds" error={form.hours !== '' && !(intervalMs >= 10_000) ? 'Too short: the server needs at least 10 seconds.' : undefined}>
+                  {({ id, invalid }) => <Input id={id} invalid={invalid} type="number" min="0.003" step="0.1" value={form.hours} onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value }))} />}
+                </Field>
+                <Field label="Automatic payouts">
+                  {({ id }) => (
+                    <select id={id} className="f-input" value={form.enabled ? 'on' : 'off'} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.value === 'on' }))}>
+                      <option value="on">On</option>
+                      <option value="off">Off</option>
+                    </select>
+                  )}
+                </Field>
               </div>
-            )}
-            {lastRun && (
-              <div className="i-failed i-failed--inline" role="status">
-                <CheckCircle2 size={15} style={{ flex: 'none' }} />
-                <span>
-                  {lastRun.ran
-                    ? `${lastRun.processed ?? 0} paid, ${lastRun.flagged ?? 0} flagged for review, ${lastRun.unknownOutcome ?? 0} waiting on the provider.`
-                    : lastRun.parked ? `Parked: nothing was paid (${lastRun.parkedReason || 'no reason given'}).` : (lastRun.message || 'The batch did not run.')}
-                </span>
-              </div>
-            )}
-          </>
-        )}
+              {writeRefusal ? <Refused message={writeRefusal} /> : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button loading={save.isPending} disabled={!valid || !changed} onClick={() => save.mutate()}>Save payout settings</Button>
+                  <Button icon={Play} onClick={() => setConfirming(true)} disabled={batch.isPending || !s?.autoPayoutEnabled}>Run a batch now</Button>
+                  {s && !s.autoPayoutEnabled && <span className="i-small">The server runs a batch only while automatic payouts are on.</span>}
+                </div>
+              )}
+              {lastRun && (
+                <div className={`i-banner ${lastRun.ran ? 'i-banner--go' : 'i-banner--hold'}`} role="status">
+                  {lastRun.ran ? <CheckCircle2 size={16} strokeWidth={1.75} /> : <AlertTriangle size={16} strokeWidth={1.75} />}
+                  <div className="i-banner__body">
+                    {lastRun.ran
+                      ? `${lastRun.processed ?? 0} paid, ${lastRun.flagged ?? 0} flagged for review, ${lastRun.unknownOutcome ?? 0} waiting on the provider.`
+                      : lastRun.parked ? `Parked: nothing was paid (${lastRun.parkedReason || 'no reason given'}).` : (lastRun.message || 'The batch did not run.')}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </CardBody>
       </Card>
 
       <Dialog open={confirming} onOpenChange={(o) => { if (!o && !batch.isPending) setConfirming(false); }}>
@@ -277,30 +286,35 @@ function Rates() {
           hint={r ? `Last set by an admin ${fmtDateTime(r.lastAdminSetAt)}` : undefined}
           loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'platform.settings')} />
       </div>
-      <Card className="space-y-4 p-4">
-        {q.isLoading ? <Skel h={70} /> : q.isError ? <SectionFailed error={q.error} what="The rate settings" onRetry={() => q.refetch()} /> : (
-          <>
-            <Field label="Admin fallback rate (GH₵ per USD)" hint="Saving it marks the rate source as an admin override." error={fallback && !valid ? 'A positive number, at most 1,000,000.' : undefined}>
-              {({ id, invalid }) => <Input id={id} invalid={invalid} type="number" step="0.0001" min="0.000001" value={fallback} onChange={(e) => setFallback(e.target.value)} />}
-            </Field>
-            {refused.save || rateRefusal ? <Refused message={refused.save || /** @type {string} */ (rateRefusal)} /> : (
-              <Button variant="primary" loading={save.isPending} disabled={!valid || value === r?.liveUsdToGhs} onClick={() => save.mutate()}>Save the fallback rate</Button>
-            )}
-          </>
-        )}
+      <Card>
+        <CardBody className="i-stack">
+          {q.isLoading ? <Skel h={70} /> : q.isError ? <SectionFailed error={q.error} what="The rate settings" onRetry={() => q.refetch()} /> : (
+            <>
+              <Field label="Admin fallback rate (GH₵ per USD)" hint="Saving it marks the rate source as an admin override." error={fallback && !valid ? 'A positive number, at most 1,000,000.' : undefined} className="sm:max-w-[50%]">
+                {({ id, invalid }) => <Input id={id} invalid={invalid} type="number" step="0.0001" min="0.000001" value={fallback} onChange={(e) => setFallback(e.target.value)} />}
+              </Field>
+              {refused.save || rateRefusal ? <Refused message={refused.save || /** @type {string} */ (rateRefusal)} /> : (
+                <div>
+                  <Button loading={save.isPending} disabled={!valid || value === r?.liveUsdToGhs} onClick={() => save.mutate()}>Save the fallback rate</Button>
+                </div>
+              )}
+            </>
+          )}
+        </CardBody>
       </Card>
     </section>
   );
 }
 
-// ── The Susu fee (read here; published from the Fee Lab) ───────────────────
+// ── The Susu fee (read here; published from the Fee lab) ───────────────────
 function SusuFee() {
   const q = useQuery(readQuery(['config', 'rate-settings'], api.settings.get, readRateSettings, 'rate settings'));
   const pct = q.data?.susuProfitPct;
   return (
     <section className="i-section">
-      <SectionHead title="Susu platform fee" lede={<>Taken from each Susu cycle's pool before the payout. It is changed in the <Link to="/fee-lab" className="underline">Fee Lab</Link>, with a second factor and an audit entry.</>} />
-      <div className="i-stat-row">
+      <SectionHead title="Susu platform fee" lede={<>Taken from each Susu cycle's pool before the payout. It is changed in the <Link to="/fee-lab" className="i-link">Fee lab</Link>, with a second factor and an audit entry.</>} />
+      {/* One tile, as wide as the tiles of the sections above it. */}
+      <div className="i-stat-row" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))' }}>
         <StatCard label="Fee on each cycle" icon={Percent}
           value={pct == null ? (q.data ? 'Not set' : null) : `${(pct * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`}
           loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'platform.settings')} />
@@ -340,34 +354,43 @@ function TwoFactor() {
 
   return (
     <section className="i-section">
-      <SectionHead title="Your two-step sign-in" lede="A six-digit code from an authenticator app, which the server can ask for before a sensitive change such as a Fee Lab publish."
+      <SectionHead title="Your two-step sign-in" lede="A six-digit code from an authenticator app, which the server can ask for before a sensitive change such as a Fee lab publish."
         actions={q.data && <Tag tone={q.data.enabled ? 'ok' : 'warn'}>{q.data.enabled ? 'On' : 'Off'}</Tag>} />
-      <Card className="space-y-4 p-4">
-        {q.isLoading ? <Skel h={60} /> : q.isError ? <SectionFailed error={q.error} what="Your two-step status" onRetry={() => q.refetch()} /> : q.data?.enabled ? (
-          <div className="flex flex-wrap items-end gap-2">
-            <Field label="A current code, to turn it off" className="min-w-[220px] flex-1">
-              {({ id }) => <Input id={id} inputMode="numeric" maxLength={6} value={offCode} placeholder="123456" onChange={(e) => setOffCode(e.target.value.replace(/\D/g, ''))} />}
-            </Field>
-            <Button variant="danger" loading={disable.isPending} disabled={offCode.length !== 6} onClick={() => disable.mutate(offCode)}>Turn it off</Button>
-          </div>
-        ) : setup ? (
-          <div className="space-y-3">
-            <p className="text-sm" style={{ color: 'var(--text-2)' }}>Scan this with your authenticator app, then type the six-digit code it shows.</p>
-            {safeUrl(setup.qrCode, { image: true })
-              ? <img src={/** @type {string} */ (safeUrl(setup.qrCode, { image: true }))} alt="Two-step sign-in code to scan" className="mx-auto h-48 w-48 rounded-lg" />
-              : <p role="status" className="text-center text-xs" style={{ color: 'var(--stop)' }}>The code picture the server sent is not an image this page will show. Type the key below instead.</p>}
-            <p className="text-center text-xs" style={{ color: 'var(--text-3)' }}>Or type this key: <span className="select-all font-mono" style={{ color: 'var(--text-2)' }}>{setup.secret}</span></p>
+      <Card>
+        <CardBody className="i-stack">
+          {q.isLoading ? <Skel h={60} /> : q.isError ? <SectionFailed error={q.error} what="Your two-step status" onRetry={() => q.refetch()} /> : q.data?.enabled ? (
             <div className="flex flex-wrap items-end gap-2">
-              <Field label="Code from the app" className="min-w-[220px] flex-1">
-                {({ id }) => <Input id={id} inputMode="numeric" maxLength={6} value={code} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}
+              <Field label="A current code, to turn it off" className="min-w-[220px] flex-1 sm:max-w-[320px]">
+                {({ id }) => <Input id={id} inputMode="numeric" maxLength={6} value={offCode} placeholder="123456" onChange={(e) => setOffCode(e.target.value.replace(/\D/g, ''))} />}
               </Field>
-              <Button variant="primary" loading={verify.isPending} disabled={code.length !== 6} onClick={() => verify.mutate(code)}>Turn it on</Button>
-              <Button variant="ghost" onClick={() => setSetup(null)}>Cancel</Button>
+              <Button variant="danger" loading={disable.isPending} disabled={offCode.length !== 6} onClick={() => disable.mutate(offCode)}>Turn it off</Button>
             </div>
-          </div>
-        ) : (
-          <Button variant="primary" icon={Shield} loading={start.isPending} onClick={() => start.mutate()}>Set up two-step sign-in</Button>
-        )}
+          ) : setup ? (
+            <>
+              <p className="i-text" style={{ margin: 0 }}>Scan this with your authenticator app, then type the six-digit code it shows.</p>
+              {safeUrl(setup.qrCode, { image: true })
+                ? <img src={/** @type {string} */ (safeUrl(setup.qrCode, { image: true }))} alt="Two-step sign-in code to scan" className="mx-auto h-48 w-48" style={{ borderRadius: 'var(--r2)', border: '1px solid var(--line)' }} />
+                : (
+                  <div role="status" className="i-banner i-banner--stop">
+                    <ImageOff size={16} strokeWidth={1.75} />
+                    <div className="i-banner__body">The code picture the server sent is not an image this page will show. Type the key below instead.</div>
+                  </div>
+                )}
+              <p className="i-small" style={{ margin: 0, textAlign: 'center' }}>Or type this key: <span className="i-code select-all" style={{ color: 'var(--text-2)' }}>{setup.secret}</span></p>
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Code from the app" className="min-w-[220px] flex-1 sm:max-w-[320px]">
+                  {({ id }) => <Input id={id} inputMode="numeric" maxLength={6} value={code} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}
+                </Field>
+                <Button loading={verify.isPending} disabled={code.length !== 6} onClick={() => verify.mutate(code)}>Turn it on</Button>
+                <Button variant="ghost" onClick={() => setSetup(null)}>Cancel</Button>
+              </div>
+            </>
+          ) : (
+            <div>
+              <Button icon={Shield} loading={start.isPending} onClick={() => start.mutate()}>Set up two-step sign-in</Button>
+            </div>
+          )}
+        </CardBody>
       </Card>
     </section>
   );
@@ -375,9 +398,9 @@ function TwoFactor() {
 
 export default function Config() {
   return (
-    <div className="space-y-6">
+    <div>
       <PageHead
-        title="System Config"
+        title="System config"
         lede="The app's minimum version, automatic payouts, the cedi rate, the Susu fee, and your own two-step sign-in."
       />
       <VersionGate />

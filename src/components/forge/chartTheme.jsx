@@ -1,6 +1,6 @@
 export const AXIS = {
   stroke:'var(--f-line)',
-  tick:{ fill:'var(--f-text-3)', fontSize:12, fontFamily:"'Geist Variable', ui-sans-serif, system-ui, sans-serif" },
+  tick:{ fill:'var(--f-text-3)', fontSize:13, fontFamily:"'Geist Variable', ui-sans-serif, system-ui, sans-serif" },
   tickLine:false, axisLine:false,
 };
 export const GRID = { stroke:'var(--f-line)', strokeDasharray:'0', vertical:false };

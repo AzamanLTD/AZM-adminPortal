@@ -41,11 +41,17 @@ export function ResolveSusuDialog({ susu, alertId, onClose }) {
   /** @param {string} value @param {any} Icon @param {string} title @param {string} body */
   const choice = (value, Icon, title, body) => (
     <button type="button" onClick={() => setAction(value)} aria-pressed={action === value}
-      className="rounded-lg border p-3 text-left transition-colors"
-      style={{ borderColor: action === value ? 'var(--accent)' : 'var(--line)', background: action === value ? 'var(--accent-soft)' : 'var(--surface)' }}>
-      <Icon className="mb-1.5 h-4 w-4" style={{ color: 'var(--accent-ink)' }} />
-      <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>{title}</p>
-      <p className="mt-0.5 text-xs" style={{ color: 'var(--text-3)' }}>{body}</p>
+      className="text-left"
+      style={{
+        display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', alignItems: 'flex-start',
+        padding: '12px 14px', borderRadius: 'var(--r2)', cursor: 'pointer',
+        border: `1px solid ${action === value ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
+        background: action === value ? 'var(--accent-soft)' : 'var(--surface)',
+        transition: 'border-color var(--t-hover) var(--ease), background-color var(--t-hover) var(--ease)',
+      }}>
+      <Icon size={16} strokeWidth={1.75} style={{ color: 'var(--text-2)', marginBottom: 6 }} aria-hidden />
+      <p style={{ margin: 0, font: '500 14px/1.35 var(--font)', color: 'var(--text)' }}>{title}</p>
+      <p className="i-small" style={{ margin: '2px 0 0' }}>{body}</p>
     </button>
   );
 

@@ -47,7 +47,7 @@ export default function ResidencyQueue() {
   return (
     <>
       <PageHead
-        title="Residency Queue"
+        title="Residency"
         lede="Check the residency documents people sent to join a Susu, and verify or reject each one."
         actions={<Button icon={RefreshCw} loading={queue.isFetching && !queue.isLoading} onClick={() => queue.refetch()}>Refresh</Button>}
       />
@@ -74,7 +74,7 @@ export default function ResidencyQueue() {
           <Card><Failed title={refused ? 'You cannot see the residency queue.' : 'The residency queue could not be loaded.'}
             body={failureText(queue.error)} onRetry={refused ? undefined : () => queue.refetch()} /></Card>
         ) : queue.isLoading ? (
-          <div className="grid gap-3">{[0, 1, 2].map((i) => <Skel key={i} h={96} />)}</div>
+          <div className="grid gap-3">{[0, 1, 2].map((i) => <Skel key={i} h={126} />)}</div>
         ) : !read ? (
           <Card><Failed title="The residency queue came back in a shape this page does not read." onRetry={() => queue.refetch()} /></Card>
         ) : read.rows.length === 0 ? (
@@ -82,20 +82,20 @@ export default function ResidencyQueue() {
         ) : (
           <div className="grid gap-3" data-testid="residency-queue">
             {read.rows.map((r) => (
-              <Card key={r.id} className="grid items-center gap-4 p-4 sm:grid-cols-[120px_1fr_auto]">
+              <Card key={r.id} className="grid items-center gap-4 p-5 sm:grid-cols-[120px_1fr_auto]">
                 <DocPreview url={r.url} label={`@${r.username}: residency document`} height={84} />
-                <div className="min-w-0">
-                  <div className="text-[14px] font-semibold text-[var(--text)]">@{r.username || r.id}</div>
-                  <div className="truncate text-[12px] text-[var(--text-3)]">{r.email || 'No email'}</div>
-                  <div className="mt-1 text-[12px] text-[var(--text-2)]">Sent {moment(r.submittedAt) ?? '—'}</div>
+                <div className="grid min-w-0 gap-0.5">
+                  <h3 className="i-h3">@{r.username || r.id}</h3>
+                  <p className="i-small truncate">{r.email || 'No email'}</p>
+                  <p className="i-text mt-1">Sent {moment(r.submittedAt) ?? '—'}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="primary" icon={CheckCircle2} onClick={() => { setError(null); setTarget({ s: r, decision: 'approve' }); }}>Verify</Button>
+                  <Button icon={CheckCircle2} onClick={() => { setError(null); setTarget({ s: r, decision: 'approve' }); }}>Verify</Button>
                   <Button variant="danger" icon={XCircle} onClick={() => { setError(null); setTarget({ s: r, decision: 'reject' }); }}>Reject</Button>
                 </div>
               </Card>
             ))}
-            {read.mayHaveMore && <p className="text-[12px] text-[var(--text-3)]">These are the oldest 50. More appear as these are decided.</p>}
+            {read.mayHaveMore && <p className="i-small">These are the oldest 50. More appear as these are decided.</p>}
           </div>
         )}
       </section>

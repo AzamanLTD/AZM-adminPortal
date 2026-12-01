@@ -193,9 +193,9 @@ export default function QrForge() {
   const dirty = editUrl.trim() !== (dest.data?.url || '') || editLabel.trim() !== (dest.data?.label || '');
 
   return (
-    <div className="space-y-6">
+    <>
       <PageHead
-        title="QR Forge"
+        title="QR codes"
         lede="Print-ready QR codes whose destination you can change after they are printed, and the scans they bring in."
       />
 
@@ -206,40 +206,39 @@ export default function QrForge() {
         <StatCard label="Scans a day" icon={CalendarDays} value={a && a.recentScans != null ? (a.recentScans / WINDOW_DAYS).toFixed(1) : '—'} hint={`Average over ${WINDOW_DAYS} days`} loading={analytics.isLoading} failed={analytics.isError} />
       </div>
 
-      <section className="i-section">
+      <section className="i-section" style={{ marginTop: 26 }}>
         <SectionHead title="The permanent code" lede="One address is baked into every printed permanent code. The server sends each scan on to the destination set here." />
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_360px]">
-          <div className="space-y-5">
-            <Card className="space-y-3 p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text)' }}>
-                <Link2 className="h-4 w-4" style={{ color: 'var(--accent-ink)' }} /> Address in the code
-              </div>
-              <div className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: 'var(--surface-sunk)' }}>
-                <code className="flex-1 truncate font-mono text-xs" style={{ color: 'var(--text)' }}>{PERMANENT_QR_URL}</code>
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1fr_360px]">
+          <div className="grid gap-4">
+            <Card className="grid gap-3 p-5">
+              <h3 className="i-h3">Address in the code</h3>
+              <div className="flex items-center gap-2 rounded-[var(--r2)] bg-[var(--surface-sunk)] py-1.5 pl-3 pr-1.5">
+                <Link2 size={16} strokeWidth={1.75} className="flex-none text-[var(--text-3)]" aria-hidden />
+                <code className="i-code flex-1 truncate text-[14px] text-[var(--text-2)]">{PERMANENT_QR_URL}</code>
                 <Button size="sm" variant="ghost" icon={Copy} onClick={() => copy(PERMANENT_QR_URL, 'The code address')}>Copy</Button>
               </div>
             </Card>
 
-            <Card className="space-y-4 p-4">
-              <div className="text-sm font-semibold" style={{ color: 'var(--text)' }}>Where it leads</div>
+            <Card className="grid gap-4 p-5">
+              <h3 className="i-h3">Where it leads</h3>
               {dest.isLoading ? <Skel h={40} /> : dest.isError ? (
                 <Failed inline title={failMessage(dest.error, 'The current destination could not be loaded.')} onRetry={() => dest.refetch()} />
               ) : dest.data && (
                 safeUrl(dest.data.url) ? (
                   <a href={/** @type {string} */ (safeUrl(dest.data.url))} target="_blank" rel="noopener noreferrer"
-                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--surface-sunk)', color: 'var(--accent-ink)' }}>
+                    className="flex items-center gap-2 rounded-[var(--r2)] bg-[var(--surface-sunk)] px-3 py-2.5 text-[14px] text-[var(--accent-ink)]">
                     <span className="truncate font-medium">{dest.data.label || dest.data.url}</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                    <span className="ml-auto hidden truncate text-xs sm:block" style={{ color: 'var(--text-3)', maxWidth: 260 }}>{dest.data.url}</span>
+                    <ExternalLink size={14} strokeWidth={1.75} className="shrink-0" aria-hidden />
+                    <span className="ml-auto hidden max-w-[260px] truncate text-[13px] text-[var(--text-3)] sm:block">{dest.data.url}</span>
                   </a>
                 ) : (
-                  <div role="status" className="rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--surface-sunk)', color: 'var(--stop)' }}>
+                  <div role="status" className="rounded-[var(--r2)] border border-[var(--stop-edge)] bg-[var(--stop-bg)] px-3 py-2.5 text-[14px] text-[var(--stop)]">
                     {`${dest.data.label || dest.data.url}: not linked, the destination is not a web address`}
                   </div>
                 )
               )}
               <Field label="New destination" hint="Must start with http:// or https://" error={editUrl && !isUrl(editUrl) ? 'This is not a web address.' : undefined}>
-                {({ id, invalid }) => <Input id={id} invalid={invalid} className="font-mono" value={editUrl} placeholder="https://…"
+                {({ id, invalid }) => <Input id={id} invalid={invalid} value={editUrl} placeholder="https://…"
                   onChange={(e) => { setTouched(true); setEditUrl(e.target.value); }} />}
               </Field>
               <Field label="Label (for your records)">
@@ -255,44 +254,51 @@ export default function QrForge() {
                 {touched && dest.data && <Button variant="ghost" onClick={() => setTouched(false)}>Undo my edits</Button>}
               </div>
               {history.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-3)' }}><Clock className="h-3 w-3" /> Used from this browser</div>
-                  {history.map((h) => (
-                    <button key={`${h.url}-${h.ts}`} type="button" className="block w-full truncate rounded-md px-2 py-1 text-left text-xs"
-                      style={{ background: 'var(--surface-sunk)', color: 'var(--text-2)' }}
-                      onClick={() => { setTouched(true); setEditUrl(String(h.url || '')); setEditLabel(String(h.label || '')); }}>
-                      {h.label ? `${h.label} · ` : ''}{h.url}
-                    </button>
-                  ))}
+                <div className="grid gap-1">
+                  <p className="i-caption flex items-center gap-1.5"><Clock size={14} strokeWidth={1.75} aria-hidden /> Used from this browser</p>
+                  <div className="i-rows">
+                    {history.map((h) => (
+                      <button key={`${h.url}-${h.ts}`} type="button" className="i-row i-row--link min-h-[48px] py-2 text-left"
+                        onClick={() => { setTouched(true); setEditUrl(String(h.url || '')); setEditLabel(String(h.label || '')); }}>
+                        <span className="i-row__main">
+                          <span className="i-row__title truncate">{h.label || h.url}</span>
+                          {h.label && <span className="i-row__meta truncate">{h.url}</span>}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </Card>
           </div>
 
-          <Card className="space-y-4 p-4">
-            <div className="text-sm font-semibold" style={{ color: 'var(--text)' }}>Preview and download</div>
-            <div className="grid place-items-center rounded-xl p-4"
+          <Card className="grid gap-4 p-5">
+            <h3 className="i-h3">Preview and download</h3>
+            <div className="grid place-items-center rounded-[var(--r4)] p-4"
               style={scheme.light === CLEAR
                 ? { backgroundImage: 'repeating-conic-gradient(var(--line) 0% 25%, var(--surface-sunk) 0% 50%)', backgroundSize: '16px 16px' }
                 : { background: 'var(--surface-sunk)' }}>
-              <canvas ref={canvasRef} className="block max-w-full rounded-lg" aria-label="The permanent QR code" />
+              <canvas ref={canvasRef} className="block max-w-full rounded-[var(--r2)]" aria-label="The permanent QR code" />
             </div>
-            {scheme.light === CLEAR && <p className="text-center text-xs" style={{ color: 'var(--text-3)' }}>The squares show where the image is see-through.</p>}
+            {scheme.light === CLEAR && <p className="i-small text-center">The squares show where the image is see-through.</p>}
             <div className="grid grid-cols-2 gap-2" role="group" aria-label="Colours">
-              {SCHEMES.map((s) => (
-                <button key={s.value} type="button" aria-pressed={schemeKey === s.value} onClick={() => setSchemeKey(s.value)}
-                  className="rounded-lg border px-2.5 py-2 text-left text-xs font-medium"
-                  style={{ borderColor: schemeKey === s.value ? 'var(--accent)' : 'var(--line)', background: schemeKey === s.value ? 'var(--accent-soft)' : 'var(--surface)', color: 'var(--text)' }}>
-                  {s.label}
-                </button>
-              ))}
+              {SCHEMES.map((s) => {
+                const on = schemeKey === s.value;
+                return (
+                  <button key={s.value} type="button" aria-pressed={on} onClick={() => setSchemeKey(s.value)}
+                    className={`rounded-[var(--r2)] border px-3 py-2 text-left text-[14px] font-medium text-[var(--text)] transition-colors ${on ? '' : 'hover:border-[var(--line-firm)]'}`}
+                    style={{ borderColor: on ? 'var(--accent-ink)' : 'var(--line)', background: on ? 'var(--accent-soft)' : 'var(--surface)' }}>
+                    {s.label}
+                  </button>
+                );
+              })}
             </div>
-            <p className="text-xs" style={{ color: 'var(--text-3)' }}>{scheme.note} Every size uses the highest error correction, so it still scans with up to 30% covered.</p>
-            <div className="grid grid-cols-2 gap-2">
+            <p className="i-small">{scheme.note} Every size uses the highest error correction, so it still scans with up to 30% covered.</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
               {SIZES.map(({ key, label, px, Icon }) => (
                 <Button key={key} icon={Icon} loading={downloading === key} disabled={!!downloading}
                   onClick={() => download(PERMANENT_QR_URL, px, 'azaman_qr', key)}>
-                  {label} <span style={{ color: 'var(--text-3)' }}>{px}px</span>
+                  {label} <span className="i-num font-normal text-[var(--text-3)]">{px}px</span>
                 </Button>
               ))}
             </div>
@@ -302,42 +308,42 @@ export default function QrForge() {
 
       <section className="i-section">
         <SectionHead title="Scans" lede={`Every scan of every code (permanent and campaign), by UTC day, over the last ${WINDOW_DAYS} days.`} />
-        {analytics.isLoading ? <Skel h={200} /> : analytics.isError ? (
-          <Failed title="The scans could not be loaded." body={failMessage(analytics.error, '')} onRetry={() => analytics.refetch()} />
+        {analytics.isLoading ? <Skel h={240} /> : analytics.isError ? (
+          <Card><Failed title="The scans could not be loaded." body={failMessage(analytics.error, '')} onRetry={() => analytics.refetch()} /></Card>
         ) : a && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <Card className="space-y-3 p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text)' }}><BarChart3 className="h-4 w-4" /> Scans a day</div>
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+            <Card className="grid gap-4 p-5">
+              <h3 className="i-h3">Scans a day</h3>
               {a.recentScans === 0 ? (
                 <Empty icon={BarChart3} title={`No scans in the last ${WINDOW_DAYS} days`} />
               ) : (
-                <>
+                <div className="grid gap-2">
                   <div className="flex h-44 items-end gap-1" role="img" aria-label={`Scans a day over the last ${WINDOW_DAYS} days`}>
                     {days.map((d) => (
                       <div key={d.date} className="flex h-full flex-1 flex-col justify-end" title={`${d.count} scan(s) on ${d.date}`}>
-                        <div className="w-full rounded-t-sm" style={{ height: `${(d.count / maxDay) * 100}%`, minHeight: d.count ? 2 : 0, background: 'var(--accent)' }} />
+                        <div className="w-full rounded-t-[3px]" style={{ height: `${(d.count / maxDay) * 100}%`, minHeight: d.count ? 2 : 0, background: 'var(--accent)' }} />
                       </div>
                     ))}
                   </div>
-                  <div className="flex justify-between font-mono text-[10px]" style={{ color: 'var(--text-3)' }}>
+                  <div className="i-small i-num flex justify-between border-t border-[var(--line)] pt-2">
                     <span>{days[0]?.date}</span><span>{days[days.length - 1]?.date}</span>
                   </div>
-                </>
+                </div>
               )}
             </Card>
-            <Card className="space-y-3 p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text)' }}><Activity className="h-4 w-4" /> The last ten scans</div>
+            <Card>
+              <div className="px-5 pb-2 pt-5"><h3 className="i-h3">The last ten scans</h3></div>
               {a.lastScans.length === 0 ? <Empty icon={ScanLine} title="No scans yet" /> : (
-                <div className="overflow-x-auto">
-                  <table className="f-tab i-table">
+                <div className="i-table-wrap rounded-[inherit]">
+                  <table className="i-table">
                     <thead><tr><th>When</th><th>Code</th><th>IP address</th><th>Came from</th></tr></thead>
                     <tbody>
                       {a.lastScans.map((s) => (
                         <tr key={s.id}>
                           <td className="whitespace-nowrap">{fmtDateTime(s.createdAt)}</td>
                           <td>{s.campaignId ? (campaignName.get(s.campaignId) || 'A campaign') : 'Permanent'}</td>
-                          <td className="font-mono text-xs">{s.ipAddress || 'Not recorded'}</td>
-                          <td className="max-w-[160px] truncate text-xs" title={s.referrer || s.userAgent || ''}>{s.referrer || 'Direct'}</td>
+                          <td className="whitespace-nowrap">{s.ipAddress ? <span className="i-code text-[var(--text-2)]">{s.ipAddress}</span> : 'Not recorded'}</td>
+                          <td className="max-w-[160px] truncate" title={s.referrer || s.userAgent || ''}>{s.referrer || 'Direct'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -353,43 +359,45 @@ export default function QrForge() {
         <SectionHead title="Campaigns"
           lede="Codes with their own address and destination. A campaign that is turned off or deleted redirects its codes to /qr/go, an address the server does not answer today, so those printed codes stop working."
           actions={<Button variant="primary" icon={Plus} onClick={() => setNewOpen(true)}>New campaign</Button>} />
-        {campaigns.isLoading ? <TableSkeleton rows={3} cols={5} /> : campaigns.isError ? (
-          <Failed title="The campaigns could not be loaded." body={failMessage(campaigns.error, '')} onRetry={() => campaigns.refetch()} />
+        {campaigns.isLoading ? <Card><TableSkeleton rows={3} cols={5} /></Card> : campaigns.isError ? (
+          <Card><Failed title="The campaigns could not be loaded." body={failMessage(campaigns.error, '')} onRetry={() => campaigns.refetch()} /></Card>
         ) : campaigns.data && campaigns.data.length === 0 ? (
-          <Empty icon={QrCode} title="No campaigns yet" body="Create one to get a code with its own address and its own scan count."
-            action={<Button icon={Plus} onClick={() => setNewOpen(true)}>New campaign</Button>} />
+          <Card><Empty icon={QrCode} title="No campaigns yet" body="Create one to get a code with its own address and its own scan count."
+            action={<Button icon={Plus} onClick={() => setNewOpen(true)}>New campaign</Button>} /></Card>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="f-tab i-table">
-              <thead><tr><th>Campaign</th><th>Leads to</th><th className="text-right">Scans</th><th>State</th><th aria-label="Actions" /></tr></thead>
-              <tbody>
-                {(campaigns.data || []).map((c) => {
-                  const url = `${PERMANENT_QR_URL}/${c.slug}`;
-                  return (
-                    <tr key={c.id}>
-                      <td>
-                        <span className="block font-medium" style={{ color: 'var(--text)' }}>{c.name}</span>
-                        <span className="block font-mono text-xs" style={{ color: 'var(--text-3)' }}>/{c.slug} · since {fmtDate(c.createdAt)}</span>
-                      </td>
-                      <td className="max-w-[220px] truncate text-xs" title={c.destinationUrl || ''}>{c.destinationUrl || '—'}</td>
-                      <td className="f-num text-right">{c.totalScans?.toLocaleString() ?? '—'}</td>
-                      <td><Tag tone={c.isActive ? 'ok' : 'neutral'}>{c.isActive ? 'On' : 'Off'}</Tag></td>
-                      <td className="whitespace-nowrap text-right">
-                        <Button size="sm" variant="ghost" icon={Copy} aria-label={`Copy the address of ${c.name}`} onClick={() => copy(url, 'The campaign address')} />
-                        <Button size="sm" variant="ghost" icon={Download} aria-label={`Download the ${c.name} code`} loading={downloading === c.id} disabled={!!downloading}
-                          onClick={() => download(url, 1200, `azaman_qr_${c.slug}`, c.id)} />
-                        <Button size="sm" variant="ghost" icon={Link2} aria-label={`Change where ${c.name} leads`} onClick={() => setEditing({ id: c.id, name: c.name, url: c.destinationUrl || '' })} />
-                        <Button size="sm" variant="ghost" icon={c.isActive ? EyeOff : Eye} aria-label={c.isActive ? `Turn ${c.name} off` : `Turn ${c.name} on`}
-                          loading={updateCampaign.isPending && updateCampaign.variables?.id === c.id && !editing}
-                          onClick={() => updateCampaign.mutate({ id: c.id, data: { isActive: !c.isActive } })} />
-                        <Button size="sm" variant="ghost" icon={Trash2} aria-label={`Delete ${c.name}`} onClick={() => setDeleting({ id: c.id, name: c.name })} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <Card>
+            <div className="i-table-wrap rounded-[inherit]">
+              <table className="i-table">
+                <thead><tr><th>Campaign</th><th>Leads to</th><th data-numeric>Scans</th><th>State</th><th aria-label="Actions" /></tr></thead>
+                <tbody>
+                  {(campaigns.data || []).map((c) => {
+                    const url = `${PERMANENT_QR_URL}/${c.slug}`;
+                    return (
+                      <tr key={c.id}>
+                        <td className="py-2.5">
+                          <span className="block font-medium text-[var(--text)]">{c.name}</span>
+                          <span className="i-small block whitespace-nowrap"><span className="i-code text-[var(--text-2)]">/{c.slug}</span> · since {fmtDate(c.createdAt)}</span>
+                        </td>
+                        <td className="max-w-[220px] truncate" title={c.destinationUrl || ''}>{c.destinationUrl || '—'}</td>
+                        <td data-numeric>{c.totalScans?.toLocaleString() ?? '—'}</td>
+                        <td><Tag tone={c.isActive ? 'ok' : 'neutral'}>{c.isActive ? 'On' : 'Off'}</Tag></td>
+                        <td className="whitespace-nowrap text-right">
+                          <Button size="sm" variant="ghost" icon={Copy} aria-label={`Copy the address of ${c.name}`} onClick={() => copy(url, 'The campaign address')} />
+                          <Button size="sm" variant="ghost" icon={Download} aria-label={`Download the ${c.name} code`} loading={downloading === c.id} disabled={!!downloading}
+                            onClick={() => download(url, 1200, `azaman_qr_${c.slug}`, c.id)} />
+                          <Button size="sm" variant="ghost" icon={Link2} aria-label={`Change where ${c.name} leads`} onClick={() => setEditing({ id: c.id, name: c.name, url: c.destinationUrl || '' })} />
+                          <Button size="sm" variant="ghost" icon={c.isActive ? EyeOff : Eye} aria-label={c.isActive ? `Turn ${c.name} off` : `Turn ${c.name} on`}
+                            loading={updateCampaign.isPending && updateCampaign.variables?.id === c.id && !editing}
+                            onClick={() => updateCampaign.mutate({ id: c.id, data: { isActive: !c.isActive } })} />
+                          <Button size="sm" variant="ghost" icon={Trash2} aria-label={`Delete ${c.name}`} onClick={() => setDeleting({ id: c.id, name: c.name })} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
         )}
       </section>
 
@@ -399,7 +407,7 @@ export default function QrForge() {
             <DialogTitle>New campaign</DialogTitle>
             <DialogDescription>Its address is made from the name; the server adds a few characters if the name is taken.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
+          <div className="grid gap-4">
             <Field label="Name" required>{({ id }) => <Input id={id} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Kumasi market launch" autoFocus />}</Field>
             <Field label="Leads to" required error={newUrl && !isUrl(newUrl) ? 'This is not a web address.' : undefined}>
               {({ id, invalid }) => <Input id={id} invalid={invalid} value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="https://…" />}
@@ -445,6 +453,6 @@ export default function QrForge() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

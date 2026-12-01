@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Clock3, History, Percent, RotateCcw, Save, Timer } from 'lucide-react';
+import { AlertTriangle, Clock3, History, Percent, RotateCcw, Save, Timer } from 'lucide-react';
 import { Button, Card, CardBody, Field, Input, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import api from '@/lib/api';
@@ -25,6 +25,8 @@ const TRAIL_SIZE = 50;
 
 /** @param {string | null} at */
 const ago = (at) => (at ? new Date(at).toLocaleString() : 'time not recorded');
+/** Where a change was made, by the names the portal gives its pages. */
+const ORIGIN = /** @type {Record<string, string>} */ ({ 'Fee Lab': 'Fee lab', 'Smart Escrow': 'Smart escrow' });
 
 /** @param {{ draft: string, funded: string }} f */
 function check(f) {
@@ -76,7 +78,7 @@ export default function SmartEscrowPolicy() {
     },
     onSuccess: async (res) => {
       const ok = readSettingsSave(res);
-      if (ok) { toast.success('Smart Escrow policy saved. New lifecycle events use it.'); setProblem(null); }
+      if (ok) { toast.success('Smart escrow policy saved. New lifecycle events use it.'); setProblem(null); }
       else setProblem('The server answered without confirming the save. Reload to see the policy in force.');
       qc.invalidateQueries({ queryKey: ['admin', 'audit-log'] });
       // Refill the form from what the server now holds, not from the old answer.
@@ -96,7 +98,7 @@ export default function SmartEscrowPolicy() {
   return (
     <div>
       <PageHead
-        title="Smart Escrow"
+        title="Smart escrow"
         lede="The platform's escrow fee and how long an escrow may wait before it expires; each store decides whether to offer escrow."
         actions={form && s ? (
           <>
@@ -106,16 +108,18 @@ export default function SmartEscrowPolicy() {
         ) : null}
       />
 
-      <div className="i-stat-row">
-        <StatCard label="Escrow fee" value={s ? fractionPct(s.smartEscrowFeePct) : null} hint="Charged to the payer when the escrow is funded" icon={Percent} loading={loading} failed={failed || (s != null && s.smartEscrowFeePct == null)} />
-        <StatCard label="Draft expiry" value={s?.escrowDraftExpiryHours != null ? `${s.escrowDraftExpiryHours} hours` : null} hint="An unfunded escrow lapses after this" icon={Timer} loading={loading} failed={failed || (s != null && s.escrowDraftExpiryHours == null)} />
-        <StatCard label="Funded expiry" value={s?.escrowFundedExpiryDays != null ? `${s.escrowFundedExpiryDays} days` : null} hint="A funded escrow with no activity lapses after this" icon={Clock3} loading={loading} failed={failed || (s != null && s.escrowFundedExpiryDays == null)} />
-      </div>
+      <section className="i-section">
+        <div className="i-stat-row">
+          <StatCard label="Escrow fee" value={s ? fractionPct(s.smartEscrowFeePct) : null} hint="Charged to the payer when the escrow is funded" icon={Percent} loading={loading} failed={failed || (s != null && s.smartEscrowFeePct == null)} />
+          <StatCard label="Draft expiry" value={s?.escrowDraftExpiryHours != null ? `${s.escrowDraftExpiryHours} hours` : null} hint="An unfunded escrow lapses after this" icon={Timer} loading={loading} failed={failed || (s != null && s.escrowDraftExpiryHours == null)} />
+          <StatCard label="Funded expiry" value={s?.escrowFundedExpiryDays != null ? `${s.escrowFundedExpiryDays} days` : null} hint="A funded escrow with no activity lapses after this" icon={Clock3} loading={loading} failed={failed || (s != null && s.escrowFundedExpiryDays == null)} />
+        </div>
+      </section>
 
       {failed ? (
         <section className="i-section">
           <Failed
-            title={err.status === 403 ? 'The server refused: platform settings need the platform.settings permission, held by super admins.' : 'The Smart Escrow policy could not be loaded just now.'}
+            title={err.status === 403 ? 'The server refused: platform settings need the platform.settings permission, held by super admins.' : 'The smart escrow policy could not be loaded just now.'}
             body={err.message}
             onRetry={() => settings.refetch()}
           />
@@ -130,14 +134,16 @@ export default function SmartEscrowPolicy() {
               </div>
             </div>
             <Card>
-              <CardBody className="space-y-4">
+              <CardBody className="grid gap-4">
                 {loading || !form || !s ? <div className="i-skel" style={{ height: 120 }} /> : (
                   <>
-                    <div className="grid gap-4 md:grid-cols-3">
-                      <div>
-                        <p className="text-xs uppercase tracking-wide" style={{ color: 'var(--text-3)' }}>Escrow fee</p>
-                        <p className="mt-1 text-lg font-semibold f-num" style={{ color: 'var(--text)' }}>{fractionPct(s.smartEscrowFeePct)}</p>
-                        <p className="mt-1 text-xs" style={{ color: 'var(--text-3)' }}>Published from the <Link to="/fee-lab" className="underline">Fee Lab</Link> with a second factor.</p>
+                    <div className="i-grid-3">
+                      <div className="f-field">
+                        <span className="i-label">Escrow fee</span>
+                        <span className="i-num flex items-center" style={{ height: 40, padding: '0 12px', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text)', fontWeight: 600 }}>
+                          {fractionPct(s.smartEscrowFeePct)}
+                        </span>
+                        <span className="f-field__hint">Published from the <Link to="/fee-lab" className="i-link">Fee lab</Link> with a second factor.</span>
                       </div>
                       <Field label="Draft expiry (hours)" hint="1 to 720. An unfunded escrow lapses after this.">
                         {({ id }) => <Input id={id} inputMode="numeric" value={form.draft} onChange={(e) => { setForm({ ...form, draft: e.target.value }); setProblem(null); }} />}
@@ -146,9 +152,19 @@ export default function SmartEscrowPolicy() {
                         {({ id }) => <Input id={id} inputMode="numeric" value={form.funded} onChange={(e) => { setForm({ ...form, funded: e.target.value }); setProblem(null); }} />}
                       </Field>
                     </div>
-                    {checked && !checked.ok && <Failed inline title={checked.error} />}
+                    {checked && !checked.ok && (
+                      <div className="i-banner i-banner--hold" role="status">
+                        <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+                        <div className="i-banner__body">{checked.error}</div>
+                      </div>
+                    )}
                     {problem && <Failed inline title={problem} />}
-                    {dirty && checked?.ok && <p className="text-xs" style={{ color: 'var(--hold)' }}>Not saved yet: the policy in force is still the one above.</p>}
+                    {dirty && checked?.ok && (
+                      <div className="i-banner i-banner--hold" role="status">
+                        <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+                        <div className="i-banner__body">Not saved yet: the policy in force is still the one above.</div>
+                      </div>
+                    )}
                   </>
                 )}
               </CardBody>
@@ -163,17 +179,17 @@ export default function SmartEscrowPolicy() {
               </div>
             </div>
             {form && s && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="i-grid-3">
                 {[
                   { n: 1, title: 'Checkout creates a draft', body: `It lapses after ${form.draft || '?'} hours if it is not funded.` },
                   { n: 2, title: 'The customer funds it', body: `The fee is ${fractionPct(s.smartEscrowFeePct)} of the amount held.` },
                   { n: 3, title: 'Funded and waiting', body: `It lapses after ${form.funded || '?'} days without activity.` },
                 ].map((step) => (
                   <Card key={step.n}>
-                    <CardBody>
+                    <CardBody className="grid gap-2 justify-items-start">
                       <Tag tone="neutral" dot={false}>{`Step ${step.n}`}</Tag>
-                      <p className="mt-2 text-sm font-medium" style={{ color: 'var(--text)' }}>{step.title}</p>
-                      <p className="mt-1 text-xs" style={{ color: 'var(--text-3)' }}>{step.body}</p>
+                      <h3 className="i-h3" style={{ marginTop: 4 }}>{step.title}</h3>
+                      <p className="i-muted" style={{ margin: 0 }}>{step.body}</p>
                     </CardBody>
                   </Card>
                 ))}
@@ -185,29 +201,29 @@ export default function SmartEscrowPolicy() {
             <div className="i-section__head">
               <div>
                 <h2 className="i-h2">Changes</h2>
-                <p className="i-section__lede">{`Escrow changes among the latest ${TRAIL_SIZE} settings changes, from this page and the Fee Lab.`}</p>
+                <p className="i-section__lede">{`Escrow changes among the latest ${TRAIL_SIZE} settings changes, from this page and the Fee lab.`}</p>
               </div>
             </div>
             <Card>
-              <CardBody>
-                {trail.isLoading ? <div className="i-skel" style={{ height: 48 }} />
-                  : trail.isError ? <Failed inline title={`The change log could not be loaded: ${refusalOf(trail.error).message}`} onRetry={() => trail.refetch()} />
+              <CardBody style={{ paddingTop: 8, paddingBottom: 8 }}>
+                {trail.isLoading ? <div className="i-skel" style={{ height: 48, margin: '12px 0' }} />
+                  : trail.isError ? <div style={{ padding: '12px 0' }}><Failed inline title={`The change log could not be loaded: ${refusalOf(trail.error).message}`} onRetry={() => trail.refetch()} /></div>
                   : (trail.data || []).length === 0 ? <Empty icon={History} title={`No escrow change among the latest ${TRAIL_SIZE} settings changes.`} />
                   : (
-                    <div className="space-y-2">
+                    <div className="i-rows">
                       {(trail.data || []).slice(0, 10).map((c) => (
-                        <div key={c.id} className="rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
-                          <div className="flex justify-between gap-3 text-xs">
-                            <span style={{ color: 'var(--text-2)' }}>{c.who} · {c.origin}</span>
-                            <span style={{ color: 'var(--text-3)' }}>{ago(c.at)}</span>
+                        <div key={c.id} className="i-row" style={{ alignItems: 'flex-start' }}>
+                          <div className="i-row__main" style={{ gap: 6 }}>
+                            <span className="flex flex-wrap gap-2">
+                              {c.items.map((it) => (
+                                <Tag key={it.label} tone="neutral" dot={false} className="i-num">
+                                  {it.label}: {it.from} → {it.to}
+                                </Tag>
+                              ))}
+                            </span>
+                            <span className="i-row__meta">{c.who} · {ORIGIN[c.origin] || c.origin}</span>
                           </div>
-                          <div className="flex flex-wrap gap-2 mt-2">
-                            {c.items.map((it) => (
-                              <span key={it.label} className="text-xs px-2 py-1 rounded-full" style={{ background: 'var(--surface)', color: 'var(--text-2)' }}>
-                                {it.label}: {it.from} → {it.to}
-                              </span>
-                            ))}
-                          </div>
+                          <span className="i-row__end i-small">{ago(c.at)}</span>
                         </div>
                       ))}
                     </div>

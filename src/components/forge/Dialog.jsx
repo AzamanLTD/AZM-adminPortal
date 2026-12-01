@@ -3,6 +3,7 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { usePaneActive } from '@/lib/paneActive';
 import { X } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 export function Dialog({ open, onOpenChange, children }) {
   // It is drawn over the whole window, so it steps aside while its page is
@@ -24,7 +25,7 @@ export function DialogContent({ children, className = '', showClose = true }) {
     <RadixDialog.Portal>
       <RadixDialog.Overlay className="f-scrim" />
       <RadixDialog.Content
-        className={`fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-az-lg border border-line bg-surface-raised p-6 shadow-float focus:outline-none ${className}`}
+        className={cn('fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-az-lg border border-line bg-surface-raised p-6 shadow-float focus:outline-none', className)}
       >
         {children}
         {showClose && (

@@ -179,6 +179,8 @@ export function systemStandIn(q, who = {}) {
     liveUsdToGhs: 12.5, liveRetailRate: 15.42, liveCorporateRate: 15.05, liveRateSource: 'KOTANI_PAY',
     lastRateSync: minutesAgo(18), lastExternalSync: minutesAgo(18), lastAdminSetAt: daysAgo(12), lastEchoAt: null,
     susuProfitPct: 0.03,
+    // Smart Escrow policy, as adminSettingsController.getSettings sends it (numbers).
+    smartEscrowFeePct: 0.005, escrowDraftExpiryHours: 24, escrowFundedExpiryDays: 30,
   };
   const twoFa = { enabled: false, secret: null };
   const qrPicture = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="white"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM9 9h3v3H9zM15 15h2v2h-2zM9 1h2v2H9zM1 9h2v2H1z" fill="black"/></svg>')}`;

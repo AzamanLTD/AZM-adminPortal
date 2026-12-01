@@ -17,7 +17,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowUpDown, Banknote, Coins, Flame, Landmark, PiggyBank, RefreshCw, ShoppingCart, Sigma } from 'lucide-react';
+import { AlertTriangle, ArrowUpDown, Banknote, Coins, Flame, Landmark, PiggyBank, RefreshCw, ShoppingCart, Sigma } from 'lucide-react';
 import {
   Button, Card, CardBody, CardHead, CardTitle, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader,
   DialogTitle, Field, Input,
@@ -34,6 +34,19 @@ import {
 
 const EMPTY_BUY = { usdcAmount: '', fiatSentTotal: '', discountRate: '', actualMarketRate: '' };
 const EMPTY_COLD = { amountUsdc: '', direction: 'TO_COLD', notes: '' };
+
+/** The server's names for a rate source and the engine's state, in words. */
+const WORDS = /** @type {Record<string, string>} */ ({
+  KOTANI_PAY: 'Kotani Pay', BINANCE_P2P: 'Binance P2P', AZM_ADMIN_OVERRIDE: 'Set by an admin', AZM_ADMIN_MOCK: 'Admin test rate', MOCK: 'Test rate',
+});
+/** @param {string | null} code */
+const words = (code) => {
+  if (!code) return null;
+  if (WORDS[code]) return WORDS[code];
+  if (!/^[A-Z0-9_]+$/.test(code)) return code;
+  const s = code.toLowerCase().replace(/_/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
 
 /** @param {string | null} at */
 const ago = (at) => (at ? new Date(at).toLocaleString() : 'not recorded');
@@ -76,29 +89,31 @@ export default function Pools() {
   return (
     <div>
       <PageHead
-        title="Pool Monitor"
+        title="Pools"
         lede="What each system pool holds now, each in its own currency, and the treasury entries made by hand."
         actions={<Button icon={RefreshCw} loading={health.isFetching && !loading} onClick={() => health.refetch()}>Refresh</Button>}
       />
 
-      <div className="i-stat-row">
-        <StatCard label="Master crypto" value={h ? formatMoney(h.masterCryptoUsdc, 'USDC') : null} hint="USDC, cold and corporate" icon={Landmark} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.masterCryptoUsdc == null)} />
-        <StatCard label="Hot wallet" value={h ? formatMoney(h.hotWalletUsdc, 'USDC') : null} hint="USDC, on-chain payouts" icon={Flame} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.hotWalletUsdc == null)} />
-        <StatCard
-          label="Fiat pool"
-          value={fiat?.value != null ? formatMoney(fiat.value, fiat.unit === 'GHS' ? 'GHS' : 'USDC') : 'Not known'}
-          hint={fiat ? (fiat.value == null ? 'The server could not establish the pool state.' : fiat.regime === 'GHS_AUTHORITY' ? 'GHS, mobile-money payouts' : 'Legacy pool, in USDC') : undefined}
-          tone={fiatLow ? 'stop' : 'neutral'}
-          icon={Banknote} loading={loading} refused={refusedBy(health.error)} failed={failed}
-        />
-        <StatCard label="Profit and fees" value={h ? formatMoney(h.profitFeesUsdc, 'USDC') : null} hint="USDC" icon={PiggyBank} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.profitFeesUsdc == null)} />
-        <StatCard
-          label="System total"
-          value={h ? formatMoney(h.totalUsdc, 'USDC') : null}
-          hint={h ? poolsTotalHint(h) : undefined}
-          icon={Sigma} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.totalUsdc == null)}
-        />
-      </div>
+      <section className="i-section">
+        <div className="i-stat-row">
+          <StatCard label="Master crypto" value={h ? formatMoney(h.masterCryptoUsdc, 'USDC') : null} hint="USDC, cold and corporate" icon={Landmark} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.masterCryptoUsdc == null)} />
+          <StatCard label="Hot wallet" value={h ? formatMoney(h.hotWalletUsdc, 'USDC') : null} hint="USDC, on-chain payouts" icon={Flame} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.hotWalletUsdc == null)} />
+          <StatCard
+            label="Fiat pool"
+            value={fiat?.value != null ? formatMoney(fiat.value, fiat.unit === 'GHS' ? 'GHS' : 'USDC') : 'Not known'}
+            hint={fiat ? (fiat.value == null ? 'The server could not establish the pool state.' : fiat.regime === 'GHS_AUTHORITY' ? 'GHS, mobile-money payouts' : 'Legacy pool, in USDC') : undefined}
+            tone={fiatLow ? 'stop' : 'neutral'}
+            icon={Banknote} loading={loading} refused={refusedBy(health.error)} failed={failed}
+          />
+          <StatCard label="Profit and fees" value={h ? formatMoney(h.profitFeesUsdc, 'USDC') : null} hint="USDC" icon={PiggyBank} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.profitFeesUsdc == null)} />
+          <StatCard
+            label="System total"
+            value={h ? formatMoney(h.totalUsdc, 'USDC') : null}
+            hint={h ? poolsTotalHint(h) : undefined}
+            icon={Sigma} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.totalUsdc == null)}
+          />
+        </div>
+      </section>
 
       {failed ? (
         <section className="i-section">
@@ -112,7 +127,10 @@ export default function Pools() {
         <>
           {fiatLow && floor && fiat && (
             <section className="i-section">
-              <Failed inline title={`The fiat pool is below its alert floor of ${formatMoney(floor.alertThreshold, fiat.unit === 'GHS' ? 'GHS' : 'USDC')}. Top up the mobile-money float before payouts stall.`} />
+              <div className="i-banner i-banner--stop" role="status">
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+                <div className="i-banner__body">{`The fiat pool is below its alert floor of ${formatMoney(floor.alertThreshold, fiat.unit === 'GHS' ? 'GHS' : 'USDC')}. Top up the mobile-money float before payouts stall.`}</div>
+              </div>
             </section>
           )}
           {payout.isError && (
@@ -130,12 +148,12 @@ export default function Pools() {
             </div>
             <Card>
               <CardBody>
-                {loading || !h ? <div className="i-skel" style={{ height: 80 }} /> : (
-                  <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+                {loading || !h ? <div className="i-skel" style={{ height: 72 }} /> : (
+                  <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4" style={{ margin: 0 }}>
                     <Fact label="Retail rate (sell USDC)" value={h.oracle.retail != null ? `1 USDC = ${formatMoney(h.oracle.retail, 'GHS')}` : 'Not set'} />
                     <Fact label="Corporate rate (buy USDC)" value={h.oracle.corporate != null ? `1 USDC = ${formatMoney(h.oracle.corporate, 'GHS')}` : 'Not set'} />
-                    <Fact label="Rate source" value={h.oracle.source || 'Unknown'} note={h.oracle.lastExternalSync ? `Last market reading ${ago(h.oracle.lastExternalSync)}` : 'No market reading recorded'} />
-                    <Fact label="Engine" value={h.engine.status || 'Unknown'} note={`Last trade ${ago(h.engine.lastTrade)} · last deposit ${ago(h.engine.lastDeposit)}`} />
+                    <Fact label="Rate source" value={words(h.oracle.source) || 'Unknown'} note={h.oracle.lastExternalSync ? `Last market reading ${ago(h.oracle.lastExternalSync)}` : 'No market reading recorded'} />
+                    <Fact label="Engine" value={words(h.engine.status) || 'Unknown'} note={`Last trade ${ago(h.engine.lastTrade)} · last deposit ${ago(h.engine.lastDeposit)}`} />
                   </dl>
                 )}
               </CardBody>
@@ -152,7 +170,7 @@ export default function Pools() {
             {treasuryOff ? (
               <Failed inline title={`Treasury entries are not offered to this account: ${treasuryOff}`} />
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="i-grid-2">
                 <CorporatePurchase onDone={() => qc.invalidateQueries({ queryKey: ['admin', 'health'] })} />
                 <ColdStorage />
               </div>
@@ -168,9 +186,9 @@ export default function Pools() {
 function Fact({ label, value, note }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs uppercase tracking-wide" style={{ color: 'var(--text-3)' }}>{label}</dt>
-      <dd className="mt-1 font-semibold f-num" style={{ color: 'var(--text)' }}>{value}</dd>
-      {note && <dd className="mt-0.5 text-xs" style={{ color: 'var(--text-3)' }}>{note}</dd>}
+      <dt className="i-caption">{label}</dt>
+      <dd className="i-num" style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{value}</dd>
+      {note && <dd className="i-small" style={{ margin: '2px 0 0' }}>{note}</dd>}
     </div>
   );
 }
@@ -223,23 +241,27 @@ function CorporatePurchase({ onDone }) {
 
   return (
     <Card>
-      <CardHead><CardTitle><ShoppingCart className="mr-1 inline h-4 w-4" aria-hidden />Corporate USDC purchase</CardTitle></CardHead>
-      <CardBody className="space-y-3">
-        <div className="grid grid-cols-2 gap-3">
+      <CardHead>
+        <CardTitle className="flex items-center gap-2">
+          <ShoppingCart size={16} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} aria-hidden />Corporate USDC purchase
+        </CardTitle>
+      </CardHead>
+      <CardBody className="grid gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="USDC bought">{({ id }) => <Input id={id} inputMode="decimal" placeholder="5000" value={form.usdcAmount} onChange={(e) => set('usdcAmount', e.target.value)} />}</Field>
           <Field label="Cedis sent (GH₵)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="76500" value={form.fiatSentTotal} onChange={(e) => set('fiatSentTotal', e.target.value)} />}</Field>
           <Field label="Rate paid (GH₵ per USDC)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="15.30" value={form.discountRate} onChange={(e) => set('discountRate', e.target.value)} />}</Field>
           <Field label="Market rate (GH₵ per USDC)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="15.45" value={form.actualMarketRate} onChange={(e) => set('actualMarketRate', e.target.value)} />}</Field>
         </div>
         {saved != null && (
-          <p className="text-xs" style={{ color: 'var(--text-2)' }}>
-            Against the market rate this saved {formatMoney(saved, 'GHS')}.
+          <p className="i-small" style={{ margin: 0, color: 'var(--text-2)' }}>
+            Against the market rate this saved <span className="i-num">{formatMoney(saved, 'GHS')}</span>.
           </p>
         )}
         {problem && <Failed inline title={problem} />}
         <Button variant="primary" block disabled={!checked.ok || busy} onClick={() => setConfirming(true)}>Record the purchase</Button>
         {!checked.ok && Object.values(form).some(Boolean) && (
-          <p className="text-xs" style={{ color: 'var(--text-3)' }}>{/** @type {{ error: string }} */ (checked).error}</p>
+          <p className="i-small" style={{ margin: 0 }}>{/** @type {{ error: string }} */ (checked).error}</p>
         )}
       </CardBody>
       <Dialog open={confirming} onOpenChange={(/** @type {boolean} */ o) => { if (!o && !busy) setConfirming(false); }}>
@@ -288,9 +310,13 @@ function ColdStorage() {
 
   return (
     <Card>
-      <CardHead><CardTitle><ArrowUpDown className="mr-1 inline h-4 w-4" aria-hidden />Cold storage movement</CardTitle></CardHead>
-      <CardBody className="space-y-3">
-        <p className="text-xs" style={{ color: 'var(--text-3)' }}>A record of a hardware-wallet movement made outside the app. It does not move money or change a pool.</p>
+      <CardHead>
+        <CardTitle className="flex items-center gap-2">
+          <ArrowUpDown size={16} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} aria-hidden />Cold storage movement
+        </CardTitle>
+      </CardHead>
+      <CardBody className="grid gap-4">
+        <p className="i-small" style={{ margin: 0 }}>A record of a hardware-wallet movement made outside the app. It does not move money or change a pool.</p>
         <Field label="Direction">
           {({ id }) => (
             <select id={id} className="f-input" value={form.direction} onChange={(e) => set('direction', e.target.value)}>

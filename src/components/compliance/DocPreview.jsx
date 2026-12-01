@@ -25,16 +25,16 @@ export function DocPreview({ url, label, height = 120 }) {
   const [broken, setBroken] = useState(false);
   if (!url) {
     return (
-      <div className="flex items-center justify-center gap-2 rounded-[10px] border border-dashed border-[var(--line-firm)] text-[12px] text-[var(--text-3)]" style={{ height }}>
-        <ImageOff size={14} /> Not sent
+      <div className="flex items-center justify-center gap-2 rounded-[var(--r2)] border border-dashed border-[var(--line-firm)] text-[13px] text-[var(--text-3)]" style={{ height }}>
+        <ImageOff size={16} strokeWidth={1.75} aria-hidden /> Not sent
       </div>
     );
   }
   const href = safeUrl(url);
   if (!href) {
     return (
-      <div role="status" className="flex items-center justify-center gap-2 rounded-[10px] border border-dashed border-[var(--stop-edge)] px-2 text-center text-[12px] text-[var(--stop)]" style={{ height }}>
-        <ShieldOff size={14} className="flex-none" /> Not opened: the link sent is not a web address.
+      <div role="status" className="flex flex-col items-center justify-center gap-1.5 rounded-[var(--r2)] border border-dashed border-[var(--stop-edge)] px-3 py-2 text-center text-[13px] leading-[1.35] text-[var(--stop)]" style={{ minHeight: height }}>
+        <ShieldOff size={16} strokeWidth={1.75} className="flex-none" aria-hidden /> Not opened: the link sent is not a web address.
       </div>
     );
   }
@@ -42,22 +42,22 @@ export function DocPreview({ url, label, height = 120 }) {
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} aria-label={`Look at ${label}`}
-        className="group relative block w-full overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--surface-sunk)] text-left hover:border-[var(--line-firm)]"
+        className="relative block w-full overflow-hidden rounded-[var(--r2)] border border-[var(--line)] bg-[var(--surface-sunk)] text-left transition-colors hover:border-[var(--line-firm)]"
         style={{ height }}>
         {broken ? (
-          <span className="flex h-full flex-col items-center justify-center gap-1.5 text-[12px] text-[var(--text-2)]">
-            <FileText size={20} className="text-[var(--accent-ink)]" />
+          <span className="flex h-full flex-col items-center justify-center gap-1.5 px-2 text-center text-[13px] text-[var(--text-2)]">
+            <FileText size={18} strokeWidth={1.75} className="text-[var(--text-3)]" aria-hidden />
             Not drawn here: open the document
           </span>
         ) : (
-          <img src={href} alt={label} referrerPolicy="no-referrer" onError={() => setBroken(true)} className="h-full w-full object-cover transition-opacity group-hover:opacity-90" />
+          <img src={href} alt={label} referrerPolicy="no-referrer" onError={() => setBroken(true)} className="h-full w-full object-cover" />
         )}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-3xl">
           <DialogHeader><DialogTitle>{label}</DialogTitle></DialogHeader>
           <DocFrame href={href} label={label} />
-          <NewTabLink href={href} label={label} />
+          <div className="mt-3"><NewTabLink href={href} label={label} /></div>
         </DialogContent>
       </Dialog>
     </>
@@ -72,11 +72,11 @@ export function DocPreview({ url, label, height = 120 }) {
 export function PdfCard({ href, label, height = 120 }) {
   const name = docFileName(href) || label;
   return (
-    <div className="flex flex-col items-center justify-center gap-1 rounded-[10px] border border-[var(--line)] bg-[var(--surface-sunk)] px-2 text-center"
+    <div className="flex flex-col items-center justify-center gap-1 rounded-[var(--r2)] border border-[var(--line)] bg-[var(--surface-sunk)] px-3 py-2 text-center"
       style={{ minHeight: height }} data-testid="doc-pdf">
-      <FileText size={18} className="flex-none text-[var(--accent-ink)]" aria-hidden />
-      <span className="max-w-full truncate text-[12px] font-semibold text-[var(--text)]" title={name}>{name}</span>
-      <span className="text-[11px] text-[var(--text-3)]">PDF document, not shown in the portal</span>
+      <FileText size={18} strokeWidth={1.75} className="flex-none text-[var(--text-2)]" aria-hidden />
+      <span className="max-w-full truncate text-[14px] font-medium text-[var(--text)]" title={name}>{name}</span>
+      <span className="i-small">PDF document, not shown in the portal</span>
       <NewTabLink href={href} label={label} />
     </div>
   );
@@ -86,8 +86,8 @@ export function PdfCard({ href, label, height = 120 }) {
 function NewTabLink({ href, label }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${label} in a new tab`}
-      className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--accent-ink)] hover:underline">
-      Open in a new tab <ExternalLink size={12} aria-hidden />
+      className="i-link inline-flex items-center gap-1 text-[13px] font-medium">
+      Open in a new tab <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
     </a>
   );
 }
@@ -100,7 +100,7 @@ function NewTabLink({ href, label }) {
  */
 export function DocFrame({ href, label }) {
   return (
-    <div className="flex min-h-[320px] items-center justify-center overflow-hidden rounded-[10px] bg-[var(--surface-sunk)]">
+    <div className="i-well flex min-h-[320px] items-center justify-center overflow-hidden">
       <img src={href} alt={label} referrerPolicy="no-referrer" className="max-h-[60vh] w-auto object-contain" />
     </div>
   );

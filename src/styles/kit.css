@@ -289,3 +289,5 @@ a.i-link, .i-link { color: var(--accent-ink); font-weight: 500; text-decoration:
   .i-tabs::-webkit-scrollbar { display: none; }
   .i-tabs__tab { flex: none; }
 }
+/* The forge card too: a table's sticky head keeps the card's rounded corners. */
+.f-card > .i-table-wrap { border-radius: inherit; }

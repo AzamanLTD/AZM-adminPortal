@@ -1,10 +1,10 @@
 /**
- * Staff & Access: the workforce profiles of the control plane (who holds what
- * authority, in which department, with which duties), and their lifecycle.
- * Routes: routes/adminControlPlaneRoutes.js under /api/admin/control-plane;
- * read by src/lib/readers/system.js.
+ * Staff and access: the workforce profiles of the control plane (who holds
+ * what authority, in which department, with which duties), and their
+ * lifecycle. Routes: routes/adminControlPlaneRoutes.js under
+ * /api/admin/control-plane; read by src/lib/readers/system.js.
  */
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, RefreshCw, ShieldCheck, UserCheck, UserX, Users, Building2, ListChecks, KeyRound, Wifi } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,7 +14,7 @@ import {
   readStaffList, readStaffDetail, readDepartments, readDutyCatalog, readPermissionCatalog,
 } from '@/lib/readers/system';
 import {
-  Button, Input, Field, Textarea, Tag, Card, Skel, TableSkeleton,
+  Button, Input, Field, Textarea, Tag, Card, CardBody, Skel, TableSkeleton,
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed, refusedBy } from '@/components/kit';
@@ -24,6 +24,15 @@ const ADMIN_TYPES = ['SUPER_ADMIN', 'FINANCE_ADMIN', 'SUPPORT_ADMIN', 'COMPLIANC
 const EMPTY_FORM = { userId: '', authorityClass: 'EMPLOYEE', adminType: 'SUPPORT_ADMIN', employeeType: '', departmentId: '', supervisorId: '' };
 /** @param {string|null} v */
 const tone = (v) => (v === 'ACTIVE' || v === 'ONLINE' ? 'ok' : v === 'SUSPENDED' || v === 'AWAY' ? 'warn' : v === 'INACTIVE' ? 'bad' : 'neutral');
+
+/** A short label above a group of tags, with its icon. @param {{ icon: any, children: import('react').ReactNode }} props */
+function Caption({ icon: Icon, children }) {
+  return (
+    <p className="i-caption flex items-center gap-1.5">
+      <Icon size={16} strokeWidth={1.75} aria-hidden /> {children}
+    </p>
+  );
+}
 
 /** A query whose answer is read; an unreadable answer is a failure. */
 const read = (key, fetcher, reader, what) => ({
@@ -102,9 +111,9 @@ export default function Workforce() {
   const d = detail.data;
 
   return (
-    <div className="space-y-6">
+    <div>
       <PageHead
-        title="Staff & Access"
+        title="Staff and access"
         lede="Who works on the platform, what authority each person holds, and which department and duties they carry."
         actions={(
           <>
@@ -114,94 +123,102 @@ export default function Workforce() {
         )}
       />
 
-      <div className="i-stat-row">
-        <StatCard label="Staff profiles" icon={Users} value={counts.total.toLocaleString()} loading={staff.isLoading} failed={staff.isError} refused={staffRefused} />
-        <StatCard label="Active" icon={UserCheck} value={counts.active.toLocaleString()} hint="Not suspended or deactivated" loading={staff.isLoading} failed={staff.isError} refused={staffRefused} />
-        <StatCard label="Online now" icon={Wifi} value={counts.online.toLocaleString()} hint="Active staff showing online" loading={staff.isLoading} failed={staff.isError} refused={staffRefused} />
-      </div>
+      <div className="i-stack" style={{ gap: 32 }}>
+        <div className="i-stat-row">
+          <StatCard label="Staff profiles" icon={Users} value={counts.total.toLocaleString()} loading={staff.isLoading} failed={staff.isError} refused={staffRefused} />
+          <StatCard label="Active" icon={UserCheck} value={counts.active.toLocaleString()} hint="Not suspended or deactivated" loading={staff.isLoading} failed={staff.isError} refused={staffRefused} />
+          <StatCard label="Online now" icon={Wifi} value={counts.online.toLocaleString()} hint="Active staff showing online" loading={staff.isLoading} failed={staff.isError} refused={staffRefused} />
+        </div>
 
-      <section className="i-section">
-        <SectionHead title="Staff directory" lede="Open a person to see their permissions and duties. Your own profile and, unless you are a global super admin, a global super admin's cannot be changed here." />
-        {staff.isLoading ? <TableSkeleton rows={5} cols={6} /> : staff.isError ? (
-          staffRefused
-            ? <Failed title="The staff list was refused for this admin." body={staffRefused} />
-            : <Failed title="The staff list could not be loaded." body={failMessage(staff.error, '')} onRetry={() => staff.refetch()} />
-        ) : rows.length === 0 ? (
-          <Empty icon={Users} title="No staff profiles yet" body="Give an existing user a profile to bring them into the control plane."
-            action={<Button icon={Plus} onClick={() => setAdding(true)}>Add a staff profile</Button>} />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="f-tab i-table">
-              <thead><tr><th>Person</th><th>Authority</th><th>Department</th><th>Status</th><th>Presence</th><th aria-label="Actions" /></tr></thead>
-              <tbody>
-                {rows.map((s) => (
-                  <tr key={s.id}>
-                    <td>
-                      <button type="button" className="text-left" onClick={() => setSelected(s.id)}>
-                        <span className="block font-medium" style={{ color: 'var(--text)' }}>{s.username || s.email || `User ${s.userId}`}{s.userId === Number(me) ? ' (you)' : ''}</span>
-                        <span className="block text-xs" style={{ color: 'var(--text-3)' }}>{s.email}</span>
-                      </button>
-                    </td>
-                    <td>
-                      <span className="block">{s.isGlobalSuperAdmin ? 'Global super admin' : words(s.authorityClass)}</span>
-                      <span className="block text-xs" style={{ color: 'var(--text-3)' }}>{words(s.adminType || s.employeeType)}</span>
-                    </td>
-                    <td>{s.departmentName || <span style={{ color: 'var(--text-3)' }}>None</span>}</td>
-                    <td><Tag tone={tone(s.status)}>{words(s.status)}</Tag></td>
-                    <td><Tag tone={tone(s.presence)}>{words(s.presence)}</Tag></td>
-                    <td className="whitespace-nowrap text-right">
-                      {canChange(s) && (s.status === 'ACTIVE'
-                        ? <Button size="sm" icon={UserX} onClick={() => setLifecycle({ id: s.id, name: s.username || s.email || `User ${s.userId}`, action: 'suspend' })}>Suspend</Button>
-                        : <Button size="sm" icon={UserCheck} loading={change.isPending && change.variables?.id === s.id} onClick={() => change.mutate({ id: s.id, action: 'activate' })}>Activate</Button>)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section className="i-section">
-          <SectionHead title="Departments" />
-          <Card className="space-y-3 p-4">
-            <div className="flex gap-2">
-              <Input aria-label="New department name" placeholder="New department" value={departmentName} maxLength={80} onChange={(e) => setDepartmentName(e.target.value)} />
-              <Button icon={Building2} loading={addDepartment.isPending} disabled={departmentName.trim().length < 2} onClick={() => addDepartment.mutate()}>Add</Button>
-            </div>
-            {departments.isLoading ? <Skel h={60} /> : departments.isError ? (
-              <Failed inline title={failMessage(departments.error, 'The departments could not be loaded.')} onRetry={() => departments.refetch()} />
-            ) : departments.data?.length === 0 ? <Empty icon={Building2} title="No departments yet" /> : (
-              <div className="space-y-2">
-                {departments.data?.map((dep) => (
-                  <div key={dep.id} className="flex items-center justify-between rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--surface-sunk)' }}>
-                    <span style={{ color: 'var(--text)' }}>{dep.name}</span>
-                    <span className="text-xs" style={{ color: 'var(--text-3)' }}>{dep.staffCount ?? '—'} staff · {dep.isActive ? 'in use' : 'retired'}</span>
-                  </div>
-                ))}
+          <SectionHead title="Staff directory" lede="Open a person to see their permissions and duties. Your own profile and, unless you are a global super admin, a global super admin's cannot be changed here." />
+          <Card>
+            {staff.isLoading ? <TableSkeleton rows={5} cols={6} /> : staff.isError ? (
+              staffRefused
+                ? <Failed title="The staff list was refused for this admin." body={staffRefused} />
+                : <Failed title="The staff list could not be loaded." body={failMessage(staff.error, '')} onRetry={() => staff.refetch()} />
+            ) : rows.length === 0 ? (
+              <Empty icon={Users} title="No staff profiles yet" body="Give an existing user a profile to bring them into the control plane."
+                action={<Button icon={Plus} onClick={() => setAdding(true)}>Add a staff profile</Button>} />
+            ) : (
+              <div className="i-table-wrap">
+                <table className="i-table">
+                  <thead><tr><th>Person</th><th>Authority</th><th>Department</th><th>Status</th><th>Presence</th><th aria-label="Actions" /></tr></thead>
+                  <tbody>
+                    {rows.map((s) => (
+                      <tr key={s.id}>
+                        <td style={{ paddingTop: 10, paddingBottom: 10 }}>
+                          <button type="button" className="text-left hover:underline" style={{ textUnderlineOffset: 3 }} onClick={() => setSelected(s.id)}>
+                            <span className="block" style={{ color: 'var(--text)', fontWeight: 500 }}>{s.username || s.email || `User ${s.userId}`}{s.userId === Number(me) ? ' (you)' : ''}</span>
+                            <span className="block i-small">{s.email}</span>
+                          </button>
+                        </td>
+                        <td className="whitespace-nowrap" style={{ paddingTop: 10, paddingBottom: 10 }}>
+                          <span className="block" style={{ color: 'var(--text)' }}>{s.isGlobalSuperAdmin ? 'Global super admin' : words(s.authorityClass)}</span>
+                          <span className="block i-small">{words(s.adminType || s.employeeType)}</span>
+                        </td>
+                        <td>{s.departmentName || <span className="i-muted">None</span>}</td>
+                        <td><Tag tone={tone(s.status)}>{words(s.status)}</Tag></td>
+                        <td><Tag tone={tone(s.presence)}>{words(s.presence)}</Tag></td>
+                        <td className="whitespace-nowrap text-right">
+                          {canChange(s) && (s.status === 'ACTIVE'
+                            ? <Button size="sm" icon={UserX} onClick={() => setLifecycle({ id: s.id, name: s.username || s.email || `User ${s.userId}`, action: 'suspend' })}>Suspend</Button>
+                            : <Button size="sm" icon={UserCheck} loading={change.isPending && change.variables?.id === s.id} onClick={() => change.mutate({ id: s.id, action: 'activate' })}>Activate</Button>)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </Card>
         </section>
 
-        <section className="i-section">
-          <SectionHead title="What can be given" lede="The duties and permissions the control plane knows." />
-          <Card className="space-y-4 p-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide" style={{ color: 'var(--text-3)' }}><ListChecks className="h-3.5 w-3.5" /> Duties</div>
-              {duties.isLoading ? <Skel h={28} /> : duties.isError ? <Failed inline title={failMessage(duties.error, 'The duties could not be loaded.')} onRetry={() => duties.refetch()} /> : (
-                <div className="flex flex-wrap gap-2">{duties.data?.length ? duties.data.map((x) => <Tag key={x.id} tone="neutral" dot={false}>{x.name}</Tag>) : <span className="text-xs" style={{ color: 'var(--text-3)' }}>None defined.</span>}</div>
-              )}
-            </div>
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide" style={{ color: 'var(--text-3)' }}><KeyRound className="h-3.5 w-3.5" /> Permissions</div>
-              {permissions.isLoading ? <Skel h={28} /> : permissions.isError ? <Failed inline title={failMessage(permissions.error, 'The permissions could not be loaded.')} onRetry={() => permissions.refetch()} /> : (
-                <div className="flex flex-wrap gap-2">{permissions.data?.length ? permissions.data.map((p) => <Tag key={p.key} tone="neutral" dot={false}>{p.key}</Tag>) : <span className="text-xs" style={{ color: 'var(--text-3)' }}>None defined.</span>}</div>
-              )}
-            </div>
-          </Card>
-        </section>
+        <div className="i-grid-2" style={{ gap: 24 }}>
+          <section className="i-section">
+            <SectionHead title="Departments" />
+            <Card>
+              <CardBody className="i-stack">
+                <div className="flex gap-2">
+                  <Input aria-label="New department name" placeholder="New department" value={departmentName} maxLength={80} onChange={(e) => setDepartmentName(e.target.value)} />
+                  <Button icon={Building2} loading={addDepartment.isPending} disabled={departmentName.trim().length < 2} onClick={() => addDepartment.mutate()}>Add</Button>
+                </div>
+                {departments.isLoading ? <Skel h={60} /> : departments.isError ? (
+                  <Failed inline title={failMessage(departments.error, 'The departments could not be loaded.')} onRetry={() => departments.refetch()} />
+                ) : departments.data?.length === 0 ? <Empty icon={Building2} title="No departments yet" /> : (
+                  <div className="i-rows">
+                    {departments.data?.map((dep) => (
+                      <div key={dep.id} className="i-row" style={{ minHeight: 48 }}>
+                        <div className="i-row__main"><span className="i-row__title">{dep.name}</span></div>
+                        <div className="i-row__end i-small"><span><span className="i-num">{dep.staffCount ?? '—'}</span> staff · {dep.isActive ? 'in use' : 'retired'}</span></div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+          </section>
+
+          <section className="i-section" style={{ marginTop: 0 }}>
+            <SectionHead title="What can be given" lede="The duties and permissions the control plane knows." />
+            <Card>
+              <CardBody className="i-stack" style={{ gap: 20 }}>
+                <div className="grid gap-2.5">
+                  <Caption icon={ListChecks}>Duties</Caption>
+                  {duties.isLoading ? <Skel h={28} /> : duties.isError ? <Failed inline title={failMessage(duties.error, 'The duties could not be loaded.')} onRetry={() => duties.refetch()} /> : (
+                    <div className="flex flex-wrap gap-2">{duties.data?.length ? duties.data.map((x) => <Tag key={x.id} tone="neutral" dot={false}>{x.name}</Tag>) : <span className="i-small">None defined.</span>}</div>
+                  )}
+                </div>
+                <div className="grid gap-2.5">
+                  <Caption icon={KeyRound}>Permissions</Caption>
+                  {permissions.isLoading ? <Skel h={28} /> : permissions.isError ? <Failed inline title={failMessage(permissions.error, 'The permissions could not be loaded.')} onRetry={() => permissions.refetch()} /> : (
+                    <div className="flex flex-wrap gap-2">{permissions.data?.length ? permissions.data.map((p) => <Tag key={p.key} tone="neutral" dot={false}><span className="i-code">{p.key}</span></Tag>) : <span className="i-small">None defined.</span>}</div>
+                  )}
+                </div>
+              </CardBody>
+            </Card>
+          </section>
+        </div>
       </div>
 
       {/* A person's profile */}
@@ -214,27 +231,27 @@ export default function Workforce() {
           {detail.isLoading ? <Skel h={120} /> : detail.isError ? (
             <Failed inline title={failMessage(detail.error, 'This profile could not be loaded.')} onRetry={() => detail.refetch()} />
           ) : d && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="i-stack" style={{ gap: 20 }}>
+              <dl className="i-kv">
                 {[
                   ['Authority', d.staff.isGlobalSuperAdmin ? 'Global super admin' : `${words(d.staff.authorityClass)} · ${words(d.staff.adminType || d.staff.employeeType)}`],
                   ['Department', d.staff.departmentName || 'None'],
                   ['Status', words(d.staff.status)],
                   ['Last active', fmtDateTime(d.staff.lastActiveAt)],
                 ].map(([label, value]) => (
-                  <div key={label} className="rounded-lg px-3 py-2" style={{ background: 'var(--surface-sunk)' }}>
-                    <div className="text-xs" style={{ color: 'var(--text-3)' }}>{label}</div>
-                    <div className="mt-0.5 text-sm" style={{ color: 'var(--text)' }}>{value}</div>
-                  </div>
+                  <Fragment key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </Fragment>
                 ))}
+              </dl>
+              <div className="grid gap-2.5">
+                <Caption icon={ShieldCheck}>Permissions granted</Caption>
+                <div className="flex flex-wrap gap-2">{d.permissions.length ? d.permissions.map((p) => <Tag key={p.key} tone="neutral" dot={false}><span className="i-code">{p.key}</span>{p.expiresAt ? ` · until ${fmtDateTime(p.expiresAt)}` : ''}</Tag>) : <span className="i-small">None.</span>}</div>
               </div>
-              <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide" style={{ color: 'var(--text-3)' }}><ShieldCheck className="h-3.5 w-3.5" /> Permissions granted</div>
-                <div className="flex flex-wrap gap-2">{d.permissions.length ? d.permissions.map((p) => <Tag key={p.key} tone="neutral" dot={false}>{p.key}{p.expiresAt ? ` · until ${fmtDateTime(p.expiresAt)}` : ''}</Tag>) : <span className="text-xs" style={{ color: 'var(--text-3)' }}>None.</span>}</div>
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide" style={{ color: 'var(--text-3)' }}><ListChecks className="h-3.5 w-3.5" /> Duties</div>
-                <div className="flex flex-wrap gap-2">{d.duties.length ? d.duties.map((x) => <Tag key={x.id} tone={x.status === 'ACTIVE' ? 'ok' : 'neutral'}>{x.name} · {words(x.status).toLowerCase()}</Tag>) : <span className="text-xs" style={{ color: 'var(--text-3)' }}>None.</span>}</div>
+              <div className="grid gap-2.5">
+                <Caption icon={ListChecks}>Duties</Caption>
+                <div className="flex flex-wrap gap-2">{d.duties.length ? d.duties.map((x) => <Tag key={x.id} tone={x.status === 'ACTIVE' ? 'ok' : 'neutral'}>{x.name} · {words(x.status).toLowerCase()}</Tag>) : <span className="i-small">None.</span>}</div>
               </div>
             </div>
           )}

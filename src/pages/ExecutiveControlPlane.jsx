@@ -11,18 +11,34 @@
  */
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Users, Wifi, ShieldAlert, Landmark, AlertTriangle, TrendingUp, ExternalLink, Lock } from 'lucide-react';
+import { RefreshCw, Users, Wifi, ShieldAlert, Landmark, AlertTriangle, TrendingUp, ChevronRight, Lock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getExecutiveSummary } from '@/lib/controlPlaneExecutiveApi';
 import { readExecutiveSummary, money } from '@/lib/readers/system';
 import { readRevenue } from '@/lib/readers/finance';
 import { useProfitBreakdown } from '@/lib/useAdminData';
-import { Button, Card, Skel } from '@/components/forge';
+import { Button, Card, CardBody, Skel } from '@/components/forge';
 import { PageHead, StatCard, Failed, refusedBy } from '@/components/kit';
 import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
 
 // The escrow dispute statuses (prisma DisputeStatus), in the order a case moves.
 const DISPUTE_ORDER = ['PENDING', 'ASSIGNED', 'UNDER_REVIEW', 'RESOLVED'];
+
+/** Two sections side by side: heads level at the top, cards ending level. */
+const PAIRED = { marginTop: 0, gridTemplateRows: 'auto 1fr' };
+
+/**
+ * A small figure in a well: what it counts, and how many.
+ * @param {{ label: import('react').ReactNode, value: import('react').ReactNode }} props
+ */
+function Figure({ label, value }) {
+  return (
+    <div className="i-well" style={{ padding: '12px 14px' }}>
+      <p className="i-small" style={{ margin: 0 }}>{label}</p>
+      <p className="i-num" style={{ margin: '4px 0 0', font: '600 20px/1.2 var(--font)', color: 'var(--text)' }}>{value}</p>
+    </div>
+  );
+}
 
 export default function ExecutiveControlPlane() {
   const navigate = useNavigate();
@@ -71,49 +87,47 @@ export default function ExecutiveControlPlane() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="i-section">
+        <section className="i-section" style={PAIRED}>
           <SectionHead title="Money exceptions" lede="Transactions that have not settled, across all time."
-            actions={<Button size="sm" variant="ghost" iconRight={ExternalLink} onClick={() => navigate('/control-plane')}>Control Plane</Button>} />
-          <Card className="p-4">
-            {q.isLoading ? <Skel h={80} /> : q.isError ? (sf.refused ? <Failed inline title={sf.refused} /> : <Failed inline title="Not loaded." onRetry={() => q.refetch()} />) : e && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {[
-                  ['Pending', e.exceptions.pendingCount],
-                  ['Failed', e.exceptions.failedCount],
-                  ['Frozen in a dispute', e.exceptions.frozenDisputeCount],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className="rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
-                    <p className="text-xs" style={{ color: 'var(--text-3)' }}>{label}</p>
-                    <p className="mt-1 text-xl font-bold" style={{ color: 'var(--text)' }}>{value == null ? '—' : value.toLocaleString()}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+            actions={<Button size="sm" variant="ghost" iconRight={ChevronRight} onClick={() => navigate('/control-plane')}>Open the control plane</Button>} />
+          <Card>
+            <CardBody>
+              {q.isLoading ? <Skel h={80} /> : q.isError ? (sf.refused ? <Failed inline title={sf.refused} /> : <Failed inline title="Not loaded." onRetry={() => q.refetch()} />) : e && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {[
+                    ['Pending', e.exceptions.pendingCount],
+                    ['Failed', e.exceptions.failedCount],
+                    ['Frozen in a dispute', e.exceptions.frozenDisputeCount],
+                  ].map(([label, value]) => (
+                    <Figure key={String(label)} label={label} value={value == null ? '—' : value.toLocaleString()} />
+                  ))}
+                </div>
+              )}
+            </CardBody>
           </Card>
         </section>
 
-        <section className="i-section">
-          <SectionHead title="Escrow disputes by status"
-            actions={<Button size="sm" variant="ghost" iconRight={ExternalLink} onClick={() => navigate('/escrow-disputes')}>Escrow Disputes</Button>} />
-          <Card className="p-4">
-            {q.isLoading ? <Skel h={80} /> : q.isError ? (sf.refused ? <Failed inline title={sf.refused} /> : <Failed inline title="Not loaded." onRetry={() => q.refetch()} />) : e && (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {statuses.map((st) => (
-                  <div key={st} className="rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
-                    <p className="text-xs" style={{ color: 'var(--text-3)' }}>{words(st)}</p>
-                    <p className="mt-1 text-xl font-bold" style={{ color: 'var(--text)' }}>{(e.disputes.byStatus[st] ?? 0).toLocaleString()}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+        <section className="i-section" style={PAIRED}>
+          <SectionHead title="Escrow disputes by status" lede="Every escrow dispute in the snapshot, by where it stands."
+            actions={<Button size="sm" variant="ghost" iconRight={ChevronRight} onClick={() => navigate('/escrow-disputes')}>Open escrow disputes</Button>} />
+          <Card>
+            <CardBody>
+              {q.isLoading ? <Skel h={80} /> : q.isError ? (sf.refused ? <Failed inline title={sf.refused} /> : <Failed inline title="Not loaded." onRetry={() => q.refetch()} />) : e && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {statuses.map((st) => (
+                    <Figure key={st} label={words(st)} value={(e.disputes.byStatus[st] ?? 0).toLocaleString()} />
+                  ))}
+                </div>
+              )}
+            </CardBody>
           </Card>
         </section>
       </div>
 
-      <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-3)' }}>
-        <Lock className="h-3.5 w-3.5" />
+      <p className="i-small flex items-center gap-2">
+        <Lock size={14} strokeWidth={1.75} aria-hidden style={{ flex: 'none' }} />
         Read-only: nothing on this page changes money or operations.{e?.generatedAt ? ` Snapshot taken ${fmtDateTime(e.generatedAt)}.` : ''}
-      </div>
+      </p>
     </div>
   );
 }

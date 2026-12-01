@@ -23,6 +23,12 @@ import {
 } from '@/lib/readers/compliance';
 import { safeUrl } from '@/lib/safeUrl';
 
+/** Server words as a sentence: `storefront_view` or `HERO_IMAGE` become "Storefront view", "Hero image". @param {unknown} v */
+const words = (v) => {
+  const t = String(v ?? '').replace(/_/g, ' ').trim().toLowerCase();
+  return t ? (t[0].toUpperCase() + t.slice(1)).replace(/\bcta\b/gi, 'CTA') : '';
+};
+
 /** @param {{ target: any, onClose: () => void }} props */
 function MediaDialog({ target, onClose }) {
   const q = useQuery({ queryKey: ['compliance', 'storefront-media', target.businessProfileId], queryFn: () => sfApi.getMedia(target.businessProfileId) });
@@ -41,20 +47,20 @@ function MediaDialog({ target, onClose }) {
           : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {read.media.map((m, i) => {
-                const what = (m.widgetType || 'media').replace(/_/g, ' ');
+                const what = words(m.widgetType || 'media');
                 const href = safeUrl(m.url);
                 // The owner wrote this address: anything but a web address is not opened.
                 if (!href) {
                   return (
-                    <div key={`${i}-${m.url}`} role="status" className="grid h-[8.5rem] place-items-center rounded-[10px] border border-dashed border-[var(--stop-edge)] px-2 text-center text-[11.5px] text-[var(--stop)]">
+                    <div key={`${i}-${m.url}`} role="status" className="grid h-[8.5rem] place-items-center rounded-[var(--r2)] border border-dashed border-[var(--stop-edge)] bg-[var(--stop-bg)] px-3 text-center text-[13px] text-[var(--stop)]">
                       {`${what}: not shown, its link is not a web address`}
                     </div>
                   );
                 }
                 return (
-                  <a key={`${i}-${m.url}`} href={href} target="_blank" rel="noopener noreferrer" className="overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--surface-sunk)] hover:border-[var(--line-firm)]">
-                    {m.isVideo ? <video src={href} className="h-28 w-full object-cover" muted /> : <img src={href} alt="" referrerPolicy="no-referrer" className="h-28 w-full object-cover" />}
-                    <span className="block truncate px-2 py-1 text-[11.5px] text-[var(--text-2)]">{what}</span>
+                  <a key={`${i}-${m.url}`} href={href} target="_blank" rel="noopener noreferrer" className="overflow-hidden rounded-[var(--r2)] border border-[var(--line)] bg-[var(--surface)] transition-colors hover:border-[var(--line-firm)]">
+                    {m.isVideo ? <video src={href} className="h-28 w-full bg-[var(--surface-sunk)] object-cover" muted /> : <img src={href} alt="" referrerPolicy="no-referrer" className="h-28 w-full bg-[var(--surface-sunk)] object-cover" />}
+                    <span className="block truncate px-2.5 py-1.5 text-[13px] text-[var(--text-2)]">{what}</span>
                   </a>
                 );
               })}
@@ -98,14 +104,16 @@ function VersionsDialog({ target, onClose }) {
             ) : !versions ? <Failed inline title="The versions came back in a shape this page does not read." onRetry={() => history.refetch()} />
             : versions.length === 0 ? <Empty icon={History} title="No published versions" body="Versions are kept each time the owner publishes." />
             : (
-              <div className="grid gap-2">
+              <div className="i-rows">
                 {versions.map((v, i) => (
-                  <div key={v.id} className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--line)] px-3 py-2">
-                    <div>
-                      <div className="text-[13px] font-semibold text-[var(--text)]">Version {v.version}{i === 0 ? ' (latest)' : ''}</div>
-                      <div className="text-[12px] text-[var(--text-3)]">Published {moment(v.publishedAt || v.createdAt) ?? '—'}</div>
+                  <div key={v.id} className="i-row">
+                    <div className="i-row__main">
+                      <span className="i-row__title">Version <span className="i-num">{v.version}</span>{i === 0 ? ' (latest)' : ''}</span>
+                      <span className="i-row__meta">Published {moment(v.publishedAt || v.createdAt) ?? '—'}</span>
                     </div>
-                    <Button size="sm" icon={RotateCcw} onClick={() => { setError(null); setPick(v); }}>Put back</Button>
+                    <div className="i-row__end">
+                      <Button size="sm" icon={RotateCcw} onClick={() => { setError(null); setPick(v); }}>Put back</Button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -172,7 +180,7 @@ export default function Storefronts() {
           <div className="i-section__head"><div><h2 className="i-h2">Visits and taps</h2><p className="i-section__lede">Every storefront event recorded, all businesses, all time.</p></div></div>
           <div className="i-stat-row">
             {read.analytics.map((a) => (
-              <StatCard key={a.eventType} label={a.eventType.replace(/_/g, ' ').toLowerCase()} icon={Activity} value={countLabel(a.count)} />
+              <StatCard key={a.eventType} label={words(a.eventType)} icon={Activity} value={countLabel(a.count)} />
             ))}
           </div>
         </section>
@@ -184,28 +192,28 @@ export default function Storefronts() {
           <Card><Failed title={refusalOf(list.error) ? 'You cannot see the storefronts.' : 'The storefronts could not be loaded.'}
             body={failureText(list.error)} onRetry={() => list.refetch()} /></Card>
         ) : list.isLoading ? (
-          <div className="grid gap-2">{[0, 1, 2].map((i) => <Skel key={i} h={72} />)}</div>
+          <div className="grid gap-3">{[0, 1, 2].map((i) => <Skel key={i} h={78} />)}</div>
         ) : !read ? (
           <Card><Failed title="The storefronts came back in a shape this page does not read." onRetry={() => list.refetch()} /></Card>
         ) : read.rows.length === 0 ? (
           <Card><Empty icon={Store} title="No storefront is published yet" body="A storefront appears here when its owner publishes it." /></Card>
         ) : (
-          <div className="grid gap-2" data-testid="storefront-list">
+          <div className="grid gap-3" data-testid="storefront-list">
             {read.rows.map((s) => (
-              <Card key={s.id} className="flex flex-wrap items-center gap-3 p-3">
-                <div className="grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-[10px] bg-[var(--surface-sunk)]">
-                  {safeUrl(s.logoUrl) ? <img src={/** @type {string} */ (safeUrl(s.logoUrl))} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : <Store size={18} className="text-[var(--text-3)]" />}
+              <Card key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+                <div className="grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-[var(--r2)] bg-[var(--surface-sunk)]">
+                  {safeUrl(s.logoUrl) ? <img src={/** @type {string} */ (safeUrl(s.logoUrl))} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : <Store size={18} strokeWidth={1.75} className="text-[var(--text-2)]" aria-hidden />}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13.5px] font-semibold text-[var(--text)]">{s.businessName}</div>
-                  <div className="text-[12px] text-[var(--text-3)]">
-                    {[s.category ? CATEGORY_LABELS[s.category] || s.category : null, s.theme ? `theme ${s.theme}` : null, s.publishedAt ? `published ${day(s.publishedAt)}` : null].filter(Boolean).join(' · ') || '—'}
-                  </div>
+                <div className="grid min-w-0 flex-1 gap-0.5">
+                  <h3 className="i-h3 truncate">{s.businessName}</h3>
+                  <p className="i-small">
+                    {[s.category ? CATEGORY_LABELS[s.category] || words(s.category) : null, s.theme ? `${s.theme} theme` : null, s.publishedAt ? `published ${day(s.publishedAt)}` : null].filter(Boolean).join(' · ') || '—'}
+                  </p>
                 </div>
                 {s.disabled ? <Tag tone="bad">Switched off</Tag> : <Tag tone="ok">Live</Tag>}
                 <div className="flex flex-wrap gap-1.5">
-                  <Button size="sm" variant="ghost" icon={ImageIcon} onClick={() => setMedia(s)}>Media</Button>
-                  <Button size="sm" variant="ghost" icon={History} onClick={() => setVersions(s)}>Versions</Button>
+                  <Button size="sm" variant="ghost" icon={ImageIcon} onClick={() => setMedia(s)}>See media</Button>
+                  <Button size="sm" variant="ghost" icon={History} onClick={() => setVersions(s)}>See versions</Button>
                   {s.disabled
                     ? <Button size="sm" icon={Unlock} onClick={() => { setError(null); setToggle({ ...s, off: false }); }}>Switch on</Button>
                     : <Button size="sm" variant="danger" icon={Lock} onClick={() => { setError(null); setToggle({ ...s, off: true }); }}>Switch off</Button>}
@@ -215,8 +223,8 @@ export default function Storefronts() {
           </div>
         )}
         {read && read.pages > 1 && (
-          <div className="flex items-center justify-between gap-3 text-[12.5px] text-[var(--text-3)]">
-            <span>Page {page} of {read.pages}</span>
+          <div className="i-small flex items-center justify-between gap-3">
+            <span className="i-num">Page {page} of {read.pages}</span>
             <div className="flex gap-2">
               <Button size="sm" icon={ChevronLeft} aria-label="Previous page" disabled={page <= 1 || list.isFetching} onClick={() => setPage(page - 1)} />
               <Button size="sm" icon={ChevronRight} aria-label="Next page" disabled={page >= read.pages || list.isFetching} onClick={() => setPage(page + 1)} />

@@ -54,6 +54,12 @@ function localInputToIso(value) {
 const at = (iso) => (iso ? new Date(iso).toLocaleString() : null);
 
 const SOURCE_LABEL = { revision: 'Set by an admin', owner_decision: 'Owner decision', documented_default: 'Default', default: 'Default', unset: 'Not set', mock: 'Mock' };
+/** A revision's standing, in words. */
+const REVISION_STATUS = { active: 'Active', scheduled: 'Scheduled', superseded: 'Superseded' };
+/** A table cell that holds more than one line. */
+const CELL = { paddingTop: 12, paddingBottom: 12, verticalAlign: 'top' };
+/** A server code as words, for a value the server names in its own terms. @param {string} v */
+const sentence = (v) => { const s = String(v).toLowerCase().replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
 
 export default function MoneySettings() {
     const { user } = useAuth();
@@ -70,7 +76,7 @@ export default function MoneySettings() {
                 client: moneySettingsClient,
                 isProduction: Boolean(import.meta.env?.PROD),
             });
-        } catch (err) {
+        } catch {
             return resolveMoneySettingsGateway({ mode: MONEY_SETTINGS_MODE.LIVE, client: null });
         }
     }, [previewMock]);
@@ -301,7 +307,7 @@ export default function MoneySettings() {
     return (
         <div>
             <PageHead
-                title="Money Settings"
+                title="Money settings"
                 lede="Quote lifetimes, FX spreads and the step-up threshold: exact values, each change with a reason and a time it takes effect."
                 actions={!model.denied ? (
                     <>
@@ -312,11 +318,13 @@ export default function MoneySettings() {
             />
 
             {!model.denied && (
-                <div className="i-stat-row">
-                    <StatCard label="Settings" value={showing ? settings.length.toLocaleString() : null} icon={ListChecks} loading={loading && !snapshot} failed={!loading && model.unavailable} />
-                    <StatCard label="Set by an admin" value={showing ? adminSet.toLocaleString() : null} hint="The rest use their documented default" icon={UserCog} loading={loading && !snapshot} failed={!loading && model.unavailable} />
-                    <StatCard label="Your access" value={canWrite ? 'Can change' : 'Read only'} hint={canWrite ? 'money.settings.write' : writeRefused || whyNot(user, 'money.settings.write') || 'money.settings.write not granted'} icon={KeyRound} />
-                </div>
+                <section className="i-section">
+                    <div className="i-stat-row">
+                        <StatCard label="Settings" value={showing ? settings.length.toLocaleString() : null} icon={ListChecks} loading={loading && !snapshot} failed={!loading && model.unavailable} />
+                        <StatCard label="Set by an admin" value={showing ? adminSet.toLocaleString() : null} hint="The rest use their documented default" icon={UserCog} loading={loading && !snapshot} failed={!loading && model.unavailable} />
+                        <StatCard label="Your access" value={canWrite ? 'Can change' : 'Read only'} hint={canWrite ? 'money.settings.write' : writeRefused || whyNot(user, 'money.settings.write') || 'money.settings.write not granted'} icon={KeyRound} />
+                    </div>
+                </section>
             )}
 
             {model.denied && (
@@ -340,10 +348,10 @@ export default function MoneySettings() {
 
             {saved && (
                 <section className="i-section">
-                    <div className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm" role="status" style={{ background: 'var(--go-bg)', color: 'var(--text)' }}>
-                        <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: 'var(--go)' }} />
-                        <span className="flex-1">{`Saved, as the server confirmed: ${saved.label}: ${saved.text}`}</span>
-                        <button type="button" aria-label="Dismiss" onClick={() => setSaved(null)}><X className="w-4 h-4" style={{ color: 'var(--text-3)' }} /></button>
+                    <div className="i-banner i-banner--go" role="status" style={{ alignItems: 'center' }}>
+                        <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden style={{ marginTop: 0 }} />
+                        <span className="i-banner__body" style={{ color: 'var(--text)' }}>{`Saved, as the server confirmed: ${saved.label}: ${saved.text}`}</span>
+                        <Button variant="ghost" size="sm" icon={X} aria-label="Dismiss" onClick={() => setSaved(null)} />
                     </div>
                 </section>
             )}
@@ -358,8 +366,8 @@ export default function MoneySettings() {
                 <section className="i-section">
                     <Card>
                         <CardHead><CardTitle>{`Change ${editing.label}`}</CardTitle></CardHead>
-                        <CardBody className="space-y-3">
-                            <div className="grid gap-3 md:grid-cols-2">
+                        <CardBody className="grid gap-4">
+                            <div className="i-grid-2">
                                 <Field label="New value" hint={editing.boundHint} error={confirmation.error || undefined}>
                                     {({ id }) => <Input id={id} value={confirmation.rawValue} onChange={(e) => onValueChange(e.target.value)} />}
                                 </Field>
@@ -371,22 +379,22 @@ export default function MoneySettings() {
                                 {({ id }) => <Input id={id} value={confirmation.note} onChange={(e) => onNoteChange(e.target.value)} placeholder="Why this change is being made" />}
                             </Field>
                             {gateway.mode === MONEY_SETTINGS_MODE.LIVE && (
-                                <div className="flex items-end gap-3 flex-wrap">
+                                <div className="flex items-start gap-3 flex-wrap">
                                     <Field label={factorMode === 'totp' ? 'Authenticator code' : 'Your password'} hint="Every money-setting change is confirmed by you, and audited.">
                                         {({ id }) => <Input id={id} className="w-48" type={factorMode === 'totp' ? 'text' : 'password'} autoComplete="off"
                                             inputMode={factorMode === 'totp' ? 'numeric' : undefined} value={factor} onChange={(e) => setFactor(e.target.value)} />}
                                     </Field>
-                                    <button type="button" className="pb-2 text-xs underline" style={{ color: 'var(--text-2)' }}
+                                    <Button variant="ghost" size="sm" style={{ marginTop: 26 }}
                                         onClick={() => { setFactor(''); setFactorMode((m) => (m === 'totp' ? 'password' : 'totp')); }}>
                                         {factorMode === 'totp' ? 'Use my password instead' : 'Use an authenticator code'}
-                                    </button>
+                                    </Button>
                                 </div>
                             )}
-                            <div className="rounded-lg p-3 text-sm space-y-0.5" style={{ background: 'var(--surface-sunk)' }}>
-                                <div><span style={{ color: 'var(--text-3)' }}>New value: </span>{confirmation.displayValue}</div>
-                                <div><span style={{ color: 'var(--text-3)' }}>Takes effect: </span>{confirmation.effectiveFrom ? at(localInputToIso(confirmation.effectiveFrom)) : 'immediately'}</div>
-                                <div><span style={{ color: 'var(--text-3)' }}>Reason: </span>{confirmation.note || '—'}</div>
-                            </div>
+                            <dl className="i-kv" style={{ background: 'var(--surface-sunk)', borderRadius: 'var(--r4)', padding: '14px 16px' }}>
+                                <dt>New value</dt><dd className="i-num">{confirmation.displayValue || '—'}</dd>
+                                <dt>Takes effect</dt><dd>{confirmation.effectiveFrom ? at(localInputToIso(confirmation.effectiveFrom)) : 'Immediately'}</dd>
+                                <dt>Reason</dt><dd>{confirmation.note || '—'}</dd>
+                            </dl>
                             {saveError && <Failed inline title={saveError} />}
                             <div className="flex gap-2">
                                 <Button variant="primary" onClick={confirm} loading={saving} disabled={!canWrite || !confirmation.valid || (gateway.mode === MONEY_SETTINGS_MODE.LIVE && !factor.trim())}>Save change</Button>
@@ -403,44 +411,54 @@ export default function MoneySettings() {
                         <div><h2 className="i-h2">{group}</h2></div>
                     </div>
                     <Card>
-                        <CardBody className="overflow-x-auto">
-                            <table className="w-full text-sm">
+                        <div className="i-table-wrap">
+                            <table className="i-table" style={{ tableLayout: 'fixed', minWidth: 880 }}>
+                                {/* The same columns in every group, so the tables line up. */}
+                                <colgroup>
+                                    <col />
+                                    <col style={{ width: 160 }} />
+                                    <col style={{ width: 190 }} />
+                                    <col style={{ width: 140 }} />
+                                    <col style={{ width: 210 }} />
+                                </colgroup>
                                 <thead>
-                                    <tr className="text-left" style={{ color: 'var(--text-3)' }}>
-                                        <th className="py-2 pr-3 font-medium">Setting</th>
-                                        <th className="py-2 pr-3 font-medium">In force</th>
-                                        <th className="py-2 pr-3 font-medium">Since</th>
-                                        <th className="py-2 pr-3 font-medium">Source</th>
-                                        <th className="py-2" />
+                                    <tr>
+                                        <th>Setting</th>
+                                        <th data-numeric>In force</th>
+                                        <th>Since</th>
+                                        <th>Source</th>
+                                        <th aria-label="Actions" />
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {settings.filter((s) => s.group === group).map((setting) => (
-                                        <tr key={setting.key} className="border-t border-line align-top">
-                                            <td className="py-2 pr-3">
-                                                <div className="font-medium" style={{ color: 'var(--text)' }}>{setting.label}</div>
-                                                <div className="text-xs" style={{ color: 'var(--text-3)' }}>{setting.description}</div>
-                                                <div className="text-xs" style={{ color: 'var(--text-3)' }}>{setting.boundHint}</div>
+                                        <tr key={setting.key}>
+                                            <td style={CELL}>
+                                                <div style={{ color: 'var(--text)', fontWeight: 500 }}>{setting.label}</div>
+                                                <div className="i-small">{setting.description}</div>
+                                                <div className="i-small">{setting.boundHint}</div>
                                             </td>
-                                            <td className="py-2 pr-3 f-num" style={{ color: 'var(--text)' }}>
-                                                {setting.ownerDecision && !setting.editable ? `${setting.ownerDecision} (owner decision)` : setting.display}
+                                            <td data-numeric style={CELL}>
+                                                {setting.ownerDecision && !setting.editable ? `${sentence(setting.ownerDecision)} (owner decision)` : setting.display}
                                             </td>
-                                            <td className="py-2 pr-3" style={{ color: 'var(--text-2)' }}>{at(setting.effectiveFrom) || '—'}</td>
-                                            <td className="py-2 pr-3" style={{ color: 'var(--text-2)' }}>{SOURCE_LABEL[setting.source] || setting.source || '—'}</td>
-                                            <td className="py-2 text-right whitespace-nowrap">
-                                                {setting.editable && (
-                                                    <Button size="sm" onClick={() => beginEdit({ ...setting, rawValue: '' })}>Change</Button>
-                                                )}
-                                                <Button size="sm" variant="ghost" icon={History} onClick={() => openHistory(setting.key)}>History</Button>
+                                            <td style={CELL}>{at(setting.effectiveFrom) || '—'}</td>
+                                            <td style={CELL}>{SOURCE_LABEL[setting.source] || (setting.source ? sentence(setting.source) : '—')}</td>
+                                            <td style={{ ...CELL, paddingTop: 8, textAlign: 'right' }}>
+                                                <div className="inline-flex items-center gap-1">
+                                                    {setting.editable && (
+                                                        <Button size="sm" onClick={() => beginEdit({ ...setting, rawValue: '' })}>Change</Button>
+                                                    )}
+                                                    <Button size="sm" variant="ghost" icon={History} onClick={() => openHistory(setting.key)}>History</Button>
+                                                </div>
                                                 {!setting.editable && setting.reason && (
-                                                    <div className="text-xs mt-1 max-w-[16rem] ml-auto whitespace-normal" style={{ color: 'var(--text-3)' }}>{setting.reason}</div>
+                                                    <div className="i-small mt-1 max-w-[16rem] ml-auto whitespace-normal">{setting.reason}</div>
                                                 )}
                                             </td>
                                         </tr>
                                     ))}
                                 </tbody>
                             </table>
-                        </CardBody>
+                        </div>
                     </Card>
                 </section>
             ))}
@@ -455,23 +473,27 @@ export default function MoneySettings() {
                         <Button size="sm" variant="ghost" icon={X} onClick={() => setHistoryFor(null)}>Close</Button>
                     </div>
                     <Card>
-                        <CardBody>
+                        <CardBody style={!historyError && historyRows?.length ? { paddingTop: 8, paddingBottom: 8 } : undefined}>
                             {historyError ? <Failed inline title={`History could not be loaded: ${historyError}`} onRetry={() => openHistory(historyFor)} />
                                 : historyRows === null ? <div className="i-skel" style={{ height: 48 }} />
                                 : historyRows.length === 0 ? <Empty icon={History} title="No admin has changed this setting." body="It still has its documented default." />
                                 : (
-                                    <ul className="space-y-2 text-sm">
+                                    <ul className="i-rows" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
                                         {historyRows.map((row, i) => (
-                                            <li key={`${row.key}-${i}`} className="border-t border-line pt-2 first:border-0 first:pt-0">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="f-num" style={{ color: 'var(--text)' }}>{displayValue(row.key, row.value)}</span>
-                                                    <Tag tone={row.status === 'active' ? 'ok' : row.status === 'scheduled' ? 'info' : 'neutral'}>{row.status || 'superseded'}</Tag>
+                                            <li key={`${row.key}-${i}`} className="i-row">
+                                                <div className="i-row__main">
+                                                    <span className="i-row__title i-num">{displayValue(row.key, row.value)}</span>
+                                                    <span className="i-row__meta">
+                                                        {`From ${at(row.effectiveFrom) || 'a time not stated'}`}
+                                                        {row.updatedBy?.adminName ? ` · by ${row.updatedBy.adminName}` : ''}
+                                                    </span>
+                                                    {row.reason && <span className="i-row__meta">{`Reason: ${row.reason}`}</span>}
                                                 </div>
-                                                <div className="text-xs" style={{ color: 'var(--text-3)' }}>
-                                                    {`From ${at(row.effectiveFrom) || 'a time not stated'}`}
-                                                    {row.updatedBy?.adminName ? ` · by ${row.updatedBy.adminName}` : ''}
+                                                <div className="i-row__end">
+                                                    <Tag tone={row.status === 'active' ? 'ok' : row.status === 'scheduled' ? 'info' : 'neutral'}>
+                                                        {REVISION_STATUS[row.status || 'superseded'] || sentence(row.status)}
+                                                    </Tag>
                                                 </div>
-                                                {row.reason && <div className="text-xs" style={{ color: 'var(--text-3)' }}>{`Reason: ${row.reason}`}</div>}
                                             </li>
                                         ))}
                                     </ul>
@@ -490,17 +512,19 @@ export default function MoneySettings() {
                         </div>
                     </div>
                     <Card>
-                        <CardBody>
-                            <ul className="space-y-2 text-sm">
+                        <CardBody style={{ paddingTop: 8, paddingBottom: 8 }}>
+                            <ul className="i-rows" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
                                 {model.flags.map((flag) => (
-                                    <li key={flag.key} className="border-t border-line pt-2 first:border-0 first:pt-0">
-                                        <div className="flex items-center justify-between gap-3">
-                                            <span className="font-medium" style={{ color: 'var(--text)' }}>{flag.label}</span>
+                                    <li key={flag.key} className="i-row">
+                                        <div className="i-row__main">
+                                            <span className="i-row__title">{flag.label}</span>
+                                            <span className="i-row__meta">{flag.explanation}</span>
+                                        </div>
+                                        <div className="i-row__end">
                                             <Tag tone={flag.value === true ? 'warn' : 'neutral'}>
                                                 {flag.value === true ? 'On' : flag.value === false ? 'Off' : 'Not known'}
                                             </Tag>
                                         </div>
-                                        <div className="text-xs" style={{ color: 'var(--text-3)' }}>{flag.explanation}</div>
                                     </li>
                                 ))}
                             </ul>

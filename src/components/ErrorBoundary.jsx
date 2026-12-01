@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/forge';
 
 export default class ErrorBoundary extends React.Component {
@@ -23,24 +23,15 @@ export default class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 p-8">
-          <div className="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center">
-            <AlertTriangle className="w-6 h-6 text-bad" />
-          </div>
-          <div className="text-center">
-            <h2 className="text-base font-semibold text-ink-primary">Something went wrong</h2>
-            <p className="text-sm text-ink-3 mt-1 max-w-md">
-              {this.state.error?.message || 'An unexpected error occurred while rendering this page.'}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={this.handleReset}
-            className="border-line text-ink-2 hover:bg-surface"
-          >
-            <RefreshCw className="w-3.5 h-3.5 mr-2" /> Try Again
-          </Button>
+        <div className="i-failed" style={{ minHeight: '60vh' }}>
+          <span className="i-failed__icon" style={{ color: 'var(--stop)' }}>
+            <AlertTriangle size={22} strokeWidth={1.75} aria-hidden />
+          </span>
+          <h2 className="i-failed__title" style={{ margin: 0 }}>Something went wrong</h2>
+          <p className="i-failed__body" style={{ margin: 0, maxWidth: 440 }}>
+            {this.state.error?.message || 'An unexpected error occurred while rendering this page.'}
+          </p>
+          <Button icon={RotateCcw} onClick={this.handleReset} style={{ marginTop: 8 }}>Try again</Button>
         </div>
       );
     }

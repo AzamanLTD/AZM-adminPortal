@@ -156,17 +156,18 @@ export default function FeeProfiles() {
   return (
     <div>
       <PageHead
-        title="Fee Profiles"
+        title="Fee profiles"
         lede="Fee rules for some trades: a trade a profile matches pays its fee and split instead of the global ones."
-        actions={canWrite ? <Button variant="primary" icon={Plus} onClick={openNew}>New profile</Button> : null}
+        actions={canWrite ? <Button variant="primary" icon={Plus} onClick={openNew}>Add a profile</Button> : null}
       />
 
-      <div className="i-stat-row">
-        <StatCard label="Active profiles" value={list.data ? active.length.toLocaleString() : null} icon={Layers} loading={loading} failed={failed} />
-        <StatCard label="Highest priority" value={list.data ? (active[0] ? active[0].name : 'None') : null} hint={active[0] ? `Priority ${active[0].priority}` : undefined} icon={Zap} loading={loading} failed={failed} />
-      </div>
-
-      {refused && <section className="i-section"><Failed inline title={`The server refused a change: ${refused}`} /></section>}
+      <section className="i-section">
+        <div className="i-stat-row">
+          <StatCard label="Active profiles" value={list.data ? active.length.toLocaleString() : null} icon={Layers} loading={loading} failed={failed} />
+          <StatCard label="Highest priority" value={list.data ? (active[0] ? active[0].name : 'None') : null} hint={active[0] ? `Priority ${active[0].priority}` : undefined} icon={Zap} loading={loading} failed={failed} />
+        </div>
+        {refused && <Failed inline title={`The server refused a change: ${refused}`} />}
+      </section>
 
       <section className="i-section">
         <div className="i-section__head">
@@ -177,52 +178,54 @@ export default function FeeProfiles() {
           <Segmented ariaLabel="Show" options={SHOW} value={show} onChange={(/** @type {string} */ v) => setShow(v)} />
         </div>
         {loading ? (
-          <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 76 }} />)}</div>
+          <Card><CardBody className="grid gap-3">{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 76 }} />)}</CardBody></Card>
         ) : failed ? (
-          <Failed
-            title={err.status === 403 ? 'The server refused: fee profiles need the fees.manage permission.' : 'The fee profiles could not be loaded just now.'}
-            body={err.message}
-            onRetry={() => list.refetch()}
-          />
+          <Card>
+            <Failed
+              title={err.status === 403 ? 'The server refused: fee profiles need the fees.manage permission.' : 'The fee profiles could not be loaded just now.'}
+              body={err.message}
+              onRetry={() => list.refetch()}
+            />
+          </Card>
         ) : profiles.length === 0 ? (
           <Card>
             <Empty icon={Layers} title="No fee profile is set up." body="Every trade pays the global trade fee and split from the Fee Lab and the Fee Engine."
-                   action={canWrite ? <Button icon={Plus} onClick={openNew}>New profile</Button> : undefined} />
+                   action={canWrite ? <Button icon={Plus} onClick={openNew}>Add a profile</Button> : undefined} />
           </Card>
         ) : (
-          <div className="space-y-2">
-            {profiles.map((p) => {
-              const s = SCOPE[p.targetScope];
-              return (
-                <Card key={p.id}>
-                  <CardBody>
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>{p.name}</span>
-                          <Tag tone="info">{s ? s.label : p.targetScope}</Tag>
+          <Card>
+            <CardBody style={{ paddingTop: 8, paddingBottom: 8 }}>
+              <ul className="i-rows m-0 list-none p-0">
+                {profiles.map((p) => {
+                  const s = SCOPE[p.targetScope];
+                  return (
+                    <li key={p.id} className="i-row" style={{ alignItems: 'flex-start', padding: '16px 0' }}>
+                      <div className="i-row__main" style={{ gap: 6 }}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="i-h3">{p.name}</span>
+                          <Tag tone="neutral" dot={false}>{s ? s.label : p.targetScope}</Tag>
                           <Tag tone="neutral" dot={false}>{`Priority ${p.priority}`}</Tag>
                           {!p.isActive && <Tag tone="bad">Inactive</Tag>}
                         </div>
-                        <div className="flex flex-wrap gap-4 mt-2 text-xs" style={{ color: 'var(--text-2)' }}>
-                          <span>Trade fee <strong className="f-num" style={{ color: 'var(--text)' }}>{fractionPct(p.platformFeePct)}</strong></span>
-                          <span>Azaman keeps <strong className="f-num" style={{ color: 'var(--text)' }}>{fractionPct(p.adminSplitPct)}</strong></span>
-                          <span>Vendor gets <strong className="f-num" style={{ color: 'var(--text)' }}>{fractionPct(p.vendorSplitPct)}</strong></span>
-                          <span>Exit fee <strong className="f-num" style={{ color: 'var(--text)' }}>{fractionPct(p.exitFeePct)}</strong></span>
+                        <div className="i-text flex flex-wrap gap-x-5 gap-y-1">
+                          <span>Trade fee <span className="i-num i-strong">{fractionPct(p.platformFeePct)}</span></span>
+                          <span>Azaman keeps <span className="i-num i-strong">{fractionPct(p.adminSplitPct)}</span></span>
+                          <span>Vendor gets <span className="i-num i-strong">{fractionPct(p.vendorSplitPct)}</span></span>
+                          <span>Exit fee <span className="i-num i-strong">{fractionPct(p.exitFeePct)}</span></span>
                         </div>
                         {p.targetValue && (
-                          <p className="flex items-center gap-1 mt-2 text-xs" style={{ color: 'var(--text-3)' }}>
-                            <Target className="w-3 h-3" /> {s?.target || 'Target'}: {p.targetValue}
-                          </p>
+                          <span className="i-small flex items-center gap-1.5">
+                            <Target size={14} strokeWidth={1.75} aria-hidden /> {s?.target || 'Target'}: <span className="i-code" style={{ color: 'var(--text-2)', fontSize: 13 }}>{p.targetValue}</span>
+                          </span>
                         )}
                         {(p.validFrom || p.validUntil) && (
-                          <p className="flex items-center gap-1 mt-1 text-xs" style={{ color: 'var(--text-3)' }}>
-                            <Calendar className="w-3 h-3" /> {p.validFrom ? new Date(p.validFrom).toLocaleDateString() : 'Now'} → {p.validUntil ? new Date(p.validUntil).toLocaleDateString() : 'no end'}
-                          </p>
+                          <span className="i-small flex items-center gap-1.5">
+                            <Calendar size={14} strokeWidth={1.75} aria-hidden /> <span className="i-num">{p.validFrom ? new Date(p.validFrom).toLocaleDateString() : 'Now'} → {p.validUntil ? new Date(p.validUntil).toLocaleDateString() : 'no end'}</span>
+                          </span>
                         )}
                       </div>
                       {canWrite && (
-                        <div className="flex gap-1 shrink-0">
+                        <div className="i-row__end">
                           <Button size="sm" variant="ghost" icon={Edit2} aria-label={`Edit ${p.name}`} onClick={() => openEdit(p)} />
                           {p.isActive ? (
                             p.id !== 'default-fee-profile' && <Button size="sm" variant="ghost" icon={Power} aria-label={`Deactivate ${p.name}`} onClick={() => setDeactivate(p)} />
@@ -231,12 +234,12 @@ export default function FeeProfiles() {
                           )}
                         </div>
                       )}
-                    </div>
-                  </CardBody>
-                </Card>
-              );
-            })}
-          </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardBody>
+          </Card>
         )}
       </section>
 
@@ -248,7 +251,7 @@ export default function FeeProfiles() {
             <DialogTitle>{editing ? `Edit "${editing.name}"` : 'New fee profile'}</DialogTitle>
             <DialogDescription>{scope.matches}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
+          <div className="i-stack" style={{ gap: 14 }}>
             <Field label="Name">{({ id }) => <Input id={id} value={form.name} placeholder="Christmas trade discount" onChange={(e) => set('name', e.target.value)} />}</Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Who it is for">
@@ -267,7 +270,7 @@ export default function FeeProfiles() {
               <Field label="Starts" hint="Empty: now.">{({ id }) => <Input id={id} type="date" value={form.validFrom} onChange={(e) => set('validFrom', e.target.value)} />}</Field>
               <Field label="Ends" hint="Empty: no end.">{({ id }) => <Input id={id} type="date" value={form.validUntil} onChange={(e) => set('validUntil', e.target.value)} />}</Field>
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field label="Trade fee (%)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="1.5" value={form.platformFeePct} onChange={(e) => set('platformFeePct', e.target.value)} />}</Field>
               <Field label="Azaman keeps (%)" hint={Number.isFinite(admin) && form.adminSplitPct !== '' ? `Vendor gets ${Number((100 - admin).toFixed(2))}%` : 'Of the trade fee.'}>
                 {({ id }) => <Input id={id} inputMode="decimal" placeholder="60" value={form.adminSplitPct} onChange={(e) => set('adminSplitPct', e.target.value)} />}
@@ -275,7 +278,7 @@ export default function FeeProfiles() {
               <Field label="Exit fee (%)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="2" value={form.exitFeePct} onChange={(e) => set('exitFeePct', e.target.value)} />}</Field>
             </div>
             {!checked.ok && Object.entries(form).some(([k, v]) => k !== 'targetScope' && k !== 'priority' && v) && (
-              <p className="text-xs" style={{ color: 'var(--text-3)' }}>{/** @type {{ error: string }} */ (checked).error}</p>
+              <p className="i-small m-0">{/** @type {{ error: string }} */ (checked).error}</p>
             )}
             {formProblem && <Failed inline title={formProblem} />}
           </div>
@@ -334,9 +337,11 @@ function ResolveTester() {
         </div>
       </div>
       <Card>
-        <CardHead><CardTitle><Search className="mr-1 inline h-4 w-4" aria-hidden />Try a trade</CardTitle></CardHead>
-        <CardBody className="space-y-3">
-          <div className="flex flex-wrap items-end gap-3">
+        <CardHead>
+          <CardTitle><span className="inline-flex items-center gap-2"><Search size={16} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} aria-hidden />Try a trade</span></CardTitle>
+        </CardHead>
+        <CardBody className="i-stack">
+          <div className="i-toolbar">
             <Field label="Vendor user ID">{({ id }) => <Input id={id} className="w-32" inputMode="numeric" value={vendorId} onChange={(e) => setVendorId(e.target.value)} />}</Field>
             <Field label="Buyer user ID">{({ id }) => <Input id={id} className="w-32" inputMode="numeric" value={buyerId} onChange={(e) => setBuyerId(e.target.value)} />}</Field>
             <Button loading={busy} disabled={!/^\d*$/.test(vendorId.trim()) || !/^\d*$/.test(buyerId.trim())} onClick={ask}>Ask</Button>
@@ -344,11 +349,11 @@ function ResolveTester() {
           {problem && <Failed inline title={`The server could not answer: ${problem}`} />}
           {result === 'unread' && <Failed inline title="The answer was not in the shape this page reads." />}
           {r && (r.matched ? (
-            <p className="text-sm" style={{ color: 'var(--text)' }}>
-              <strong>{r.name}</strong>: trade fee {fractionPct(r.platformFeePct)}, Azaman keeps {fractionPct(r.adminSplitPct)}, exit fee {fractionPct(r.exitFeePct)}.
+            <p className="i-text m-0" style={{ color: 'var(--text)' }}>
+              <span className="i-strong">{r.name}</span>: trade fee <span className="i-num">{fractionPct(r.platformFeePct)}</span>, Azaman keeps <span className="i-num">{fractionPct(r.adminSplitPct)}</span>, exit fee <span className="i-num">{fractionPct(r.exitFeePct)}</span>.
             </p>
           ) : (
-            <p className="text-sm" style={{ color: 'var(--text-2)' }}>No profile matches: this trade pays the global trade fee and split.</p>
+            <p className="i-text m-0">No profile matches: this trade pays the global trade fee and split.</p>
           ))}
         </CardBody>
       </Card>

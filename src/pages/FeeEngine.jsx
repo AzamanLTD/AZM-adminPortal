@@ -16,7 +16,7 @@ import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowDown, ArrowUp, BarChart3, Calculator, Clock, History, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BarChart3, Calculator, History, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { Button, Card, CardBody, CardHead, CardTitle, ConfirmDestructive, Field, Input, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import api from '@/lib/api';
@@ -41,6 +41,8 @@ const FIELDS = /** @type {const} */ ([
   ['fiatWithdrawalFeePct', 'pct'], ['cryptoWithdrawalFeePct', 'pct'], ['baseExitFeePct', 'pct'],
 ]);
 const SETTINGS_KEY = ['admin', 'settings', 'finance'];
+// A card body that holds a list of rows: the rows bring their own padding.
+const ROWS_BODY = { paddingTop: 8, paddingBottom: 8 };
 const FEE_LAB_METHODS = new Set(FEE_LAB_OWNED.feeByPaymentMethod);
 const RISK_TIERS = FEE_LAB_OWNED.withdrawalFeeByRiskTier;
 
@@ -146,7 +148,7 @@ export default function FeeEngine() {
   const err = refusalOf(settings.error);
   const head = (
     <PageHead
-      title="Fee Engine"
+      title="Fee engine"
       lede="The trade and withdrawal settings the Fee Lab does not publish: vendor shares, rail margins, fallback fees and payment methods."
       actions={form && saved ? (
         <>
@@ -170,7 +172,7 @@ export default function FeeEngine() {
             onRetry={() => settings.refetch()}
           />
         ) : (
-          <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 120 }} />)}</div>
+          <div className="i-grid-2">{[0, 1, 2, 3].map((i) => <div key={i} className="i-skel" style={{ height: 240, borderRadius: 'var(--r5)' }} />)}</div>
         )}
       </div>
     );
@@ -186,21 +188,25 @@ export default function FeeEngine() {
     <div>
       {head}
 
-      {writeOff && <section className="i-section"><Failed inline title={`Changes cannot be saved from this account: ${writeOff}`} /></section>}
-      {problem && <section className="i-section"><Failed inline title={problem} /></section>}
-      {checked && !checked.ok && <section className="i-section"><Failed inline title={/** @type {{ error: string }} */ (checked).error} /></section>}
+      {(writeOff || problem || (checked && !checked.ok)) && (
+        <section className="i-section">
+          {writeOff && <Failed inline title={`Changes cannot be saved from this account: ${writeOff}`} />}
+          {problem && <Failed inline title={problem} />}
+          {checked && !checked.ok && <Failed inline title={/** @type {{ error: string }} */ (checked).error} />}
+        </section>
+      )}
 
       <section className="i-section">
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">P2P trades</h2>
-            <p className="i-section__lede">The trade fee rates are published from the Fee Lab; this page sets how the fee is split and when the higher tier applies. A Fee Profile that matches a trade keeps its own split.</p>
+            <p className="i-section__lede">The trade fee rates are published from the Fee Lab; this page sets how the fee is split and when the higher tier applies. A fee profile that matches a trade keeps its own split.</p>
           </div>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="i-grid-2">
           <Card>
             <CardHead><CardTitle>Trade fee and its split</CardTitle></CardHead>
-            <CardBody className="space-y-1">
+            <CardBody className="i-rows" style={ROWS_BODY}>
               <ReadOnlyRow label="Trade fee, other methods" value={fractionPct(saved.p2pFeePct)} note="Per-method rates and this default are published from the Fee Lab." />
               <SettingRow label={LABELS.vendorShareUnder1k} unit="%" value={form.vendorShareUnder1k} onChange={(v) => set('vendorShareUnder1k', v)}
                 note={`Trades under ${usdc(Number(form.tierThreshold) || 0)}: Azaman keeps ${Number((100 - under).toFixed(2))}% of the fee.`} />
@@ -212,8 +218,8 @@ export default function FeeEngine() {
           </Card>
           <Card>
             <CardHead><CardTitle>Payment rail margins</CardTitle></CardHead>
-            <CardBody className="space-y-1">
-              <p className="text-xs pb-2" style={{ color: 'var(--text-3)' }}>The spread added to the rate on a vendor&apos;s ad by payment method. The vendor keeps it: it is not Azaman revenue.</p>
+            <CardBody className="i-rows" style={ROWS_BODY}>
+              <p className="i-small m-0 pt-3 pb-3">The spread added to the rate on a vendor&apos;s ad by payment method. The vendor keeps it: it is not Azaman revenue.</p>
               <SettingRow label={LABELS.bankMargin} unit="%" value={form.bankMargin} onChange={(v) => set('bankMargin', v)} note="Bank transfers." />
               <SettingRow label={LABELS.thirdPartyMargin} unit="%" value={form.thirdPartyMargin} onChange={(v) => set('thirdPartyMargin', v)} note="Cash App, PayPal and the like." />
             </CardBody>
@@ -229,10 +235,10 @@ export default function FeeEngine() {
             <p className="i-section__lede">The cash-out fee is set per risk tier in the Fee Lab; the fallback here applies only to a tier without its own rate.</p>
           </div>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="i-grid-2">
           <Card>
             <CardHead><CardTitle>Cash-out to MoMo, by risk tier</CardTitle></CardHead>
-            <CardBody className="space-y-1">
+            <CardBody className="i-rows" style={ROWS_BODY}>
               {RISK_TIERS.map((t) => {
                 const own = saved.withdrawalFeeByRiskTier?.[t];
                 return (
@@ -246,7 +252,7 @@ export default function FeeEngine() {
           </Card>
           <Card>
             <CardHead><CardTitle>Fallbacks set here</CardTitle></CardHead>
-            <CardBody className="space-y-1">
+            <CardBody className="i-rows" style={ROWS_BODY}>
               <SettingRow label={LABELS.fiatWithdrawalFeePct} unit="%" value={form.fiatWithdrawalFeePct} onChange={(v) => set('fiatWithdrawalFeePct', v)} note="For a risk tier with no cash-out rate of its own." />
               <SettingRow label={LABELS.baseExitFeePct} unit="%" value={form.baseExitFeePct} onChange={(v) => set('baseExitFeePct', v)} note="Used only when the fallback cash-out fee is empty." />
               <SettingRow label={LABELS.cryptoWithdrawalFeePct} unit="%" value={form.cryptoWithdrawalFeePct} onChange={(v) => set('cryptoWithdrawalFeePct', v)} note="Stored, but the app does not read it: the network charge comes from the network price (see the Fee Lab)." />
@@ -267,14 +273,14 @@ export default function FeeEngine() {
 /** @param {{ label: string, value: string, onChange: (v: string) => void, unit: string, note?: string }} props */
 function SettingRow({ label, value, onChange, unit, note }) {
   return (
-    <div className="flex items-start gap-4 py-2 border-b border-line last:border-0">
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>{label}</p>
-        {note && <p className="text-xs mt-0.5" style={{ color: 'var(--text-3)' }}>{note}</p>}
+    <div className="i-row">
+      <div className="i-row__main">
+        <span className="i-row__title">{label}</span>
+        {note && <span className="i-row__meta">{note}</span>}
       </div>
-      <div className="flex items-center gap-2 w-32 flex-shrink-0">
+      <div className="i-row__end" style={{ width: 148, justifyContent: 'flex-end' }}>
         <Input inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className="text-right" />
-        <span className="text-sm" style={{ color: 'var(--text-2)' }}>{unit}</span>
+        <span className="i-muted" style={{ minWidth: 30 }}>{unit}</span>
       </div>
     </div>
   );
@@ -283,12 +289,12 @@ function SettingRow({ label, value, onChange, unit, note }) {
 /** @param {{ label: string, value: string, note?: string }} props */
 function ReadOnlyRow({ label, value, note }) {
   return (
-    <div className="flex items-start gap-4 py-2 border-b border-line last:border-0">
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>{label}</p>
-        {note && <p className="text-xs mt-0.5" style={{ color: 'var(--text-3)' }}>{note} <Link to="/fee-lab" className="underline">Fee Lab</Link></p>}
+    <div className="i-row">
+      <div className="i-row__main">
+        <span className="i-row__title">{label}</span>
+        {note && <span className="i-row__meta">{note} <Link to="/fee-lab" className="i-link">Fee Lab</Link></span>}
       </div>
-      <span className="text-sm font-semibold f-num shrink-0" style={{ color: 'var(--text)' }}>{value}</span>
+      <span className="i-row__end i-num i-strong">{value}</span>
     </div>
   );
 }
@@ -314,10 +320,12 @@ function TradeSimulator({ settings, draft }) {
 
   return (
     <Card>
-      <CardHead><CardTitle><Calculator className="mr-1 inline h-4 w-4" aria-hidden />One trade, with these values</CardTitle></CardHead>
-      <CardBody className="space-y-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="Trade amount (USD)">{({ id }) => <Input id={id} className="w-32" inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} />}</Field>
+      <CardHead>
+        <CardTitle><span className="inline-flex items-center gap-2"><Calculator size={16} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} aria-hidden />One trade, with these values</span></CardTitle>
+      </CardHead>
+      <CardBody className="i-stack">
+        <div className="i-toolbar">
+          <Field label="Trade amount (USD)">{({ id }) => <Input id={id} className="w-32 text-right" inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} />}</Field>
           <Field label="Payment method">
             {({ id }) => (
               <select id={id} className="f-input" value={method} onChange={(e) => setMethod(e.target.value)}>
@@ -328,13 +336,13 @@ function TradeSimulator({ settings, draft }) {
           </Field>
         </div>
         {ready ? (
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="i-stat-row">
             <StatCard label={`Trade fee (${fractionPct(feeRate)})`} value={usdc(fee)} />
             <StatCard label={`Azaman keeps (${fractionPct(1 - /** @type {number} */ (vendorShare))})`} value={usdc(azaman)} />
             <StatCard label={`Vendor gets (${fractionPct(vendorShare)})`} value={usdc(vendor)} />
           </div>
-        ) : <p className="text-sm" style={{ color: 'var(--text-3)' }}>Enter an amount above zero.</p>}
-        <p className="text-xs" style={{ color: 'var(--text-3)' }}>A Fee Profile that matches the trade replaces this fee and split. The rail margin is in the vendor&apos;s price and is not counted here.</p>
+        ) : <p className="i-muted m-0">Enter an amount above zero.</p>}
+        <p className="i-small m-0">A fee profile that matches the trade replaces this fee and split. The rail margin is in the vendor&apos;s price and is not counted here.</p>
       </CardBody>
     </Card>
   );
@@ -411,45 +419,51 @@ function PaymentMethods({ saved, writeOff = null, onSaved }) {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Payment methods</h2>
-          <p className="i-section__lede">The methods vendors can offer and what each asks for. The main methods&apos; rates come from the <Link to="/fee-lab" className="underline">Fee Lab</Link>; a method it does not list is priced here.</p>
+          <p className="i-section__lede">The methods vendors can offer and what each asks for. The main methods&apos; rates come from the <Link to="/fee-lab" className="i-link">Fee Lab</Link>; a method it does not list is priced here.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" icon={Plus} disabled={unreadable} onClick={() => setAdding({ key: '', label: '', riskLevel: 'MEDIUM', rate: '', fields: '' })}>Add a method</Button>
-          <Button size="sm" disabled={!dirty || busy} onClick={reset}>Undo</Button>
-          <Button size="sm" variant="primary" icon={Save} loading={busy} disabled={!!writeOff || !dirty || unreadable} onClick={submit}>Save methods</Button>
+          <Button size="sm" variant="ghost" disabled={!dirty || busy} onClick={reset}>Undo</Button>
+          <Button size="sm" icon={Save} loading={busy} disabled={!!writeOff || !dirty || unreadable} onClick={submit}>Save methods</Button>
         </div>
       </div>
       <Card>
-        <CardBody className="space-y-2">
+        <CardBody className="i-stack">
           {unreadable ? (
             <Failed inline title="The payment methods or their rates came back in a shape this page cannot read, so they cannot be edited here." />
           ) : methods.length === 0 ? (
             <Empty title="No payment methods are set up." body="Add one so vendors can offer it." />
-          ) : methods.map((m) => {
-            const fromLab = FEE_LAB_METHODS.has(m.key);
-            return (
-              <div key={m.key} className="flex items-center gap-3 rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium" style={{ color: 'var(--text)' }}>{m.label}</span>
-                    <Tag status={m.riskLevel} />
+          ) : (
+            <div className="i-rows" style={{ marginTop: -12, marginBottom: -12 }}>
+              {methods.map((m) => {
+                const fromLab = FEE_LAB_METHODS.has(m.key);
+                return (
+                  <div key={m.key} className="i-row">
+                    <div className="i-row__main">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="i-row__title">{m.label}</span>
+                        <Tag status={m.riskLevel} />
+                      </div>
+                      <span className="i-row__meta">Asks for: {m.requiredFields.map((f) => f.label).filter(Boolean).join(', ') || 'nothing'}</span>
+                    </div>
+                    <div className="i-row__end">
+                      <div className="flex items-center gap-2 w-28">
+                        <Input inputMode="decimal" className="text-right" aria-label={`${m.label} fee rate`}
+                               value={fromLab ? pctText(saved.feeByPaymentMethod?.[m.key] ?? saved.p2pFeePct) : (rates[m.key] ?? '')}
+                               disabled={fromLab} title={fromLab ? 'Published from the Fee Lab' : undefined}
+                               onChange={(e) => setRates((r) => ({ ...r, [m.key]: e.target.value }))} />
+                        <span className="i-muted">%</span>
+                      </div>
+                      <Button size="sm" variant="ghost" icon={Trash2} aria-label={`Remove ${m.label}`} onClick={() => setRemoveKey(m.key)} />
+                    </div>
                   </div>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-3)' }}>Asks for: {m.requiredFields.map((f) => f.label).filter(Boolean).join(', ') || 'nothing'}</p>
-                </div>
-                <div className="flex items-center gap-2 w-28">
-                  <Input inputMode="decimal" className="text-right" aria-label={`${m.label} fee rate`}
-                         value={fromLab ? pctText(saved.feeByPaymentMethod?.[m.key] ?? saved.p2pFeePct) : (rates[m.key] ?? '')}
-                         disabled={fromLab} title={fromLab ? 'Published from the Fee Lab' : undefined}
-                         onChange={(e) => setRates((r) => ({ ...r, [m.key]: e.target.value }))} />
-                  <span className="text-xs" style={{ color: 'var(--text-2)' }}>%</span>
-                </div>
-                <Button size="sm" variant="ghost" icon={Trash2} aria-label={`Remove ${m.label}`} onClick={() => setRemoveKey(m.key)} />
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
 
           {adding && (
-            <div className="rounded-xl border border-line p-4 space-y-3">
+            <div className="i-stack p-4" style={{ border: '1px solid var(--line)', borderRadius: 'var(--r4)' }}>
               <div className="grid gap-3 sm:grid-cols-4">
                 <Field label="Key">{({ id }) => <Input id={id} placeholder="CHIPPER" value={adding.key} onChange={(e) => setAdding({ ...adding, key: e.target.value })} />}</Field>
                 <Field label="Label">{({ id }) => <Input id={id} placeholder="Chipper Cash" value={adding.label} onChange={(e) => setAdding({ ...adding, label: e.target.value })} />}</Field>
@@ -466,13 +480,13 @@ function PaymentMethods({ saved, writeOff = null, onSaved }) {
                 {({ id }) => <Input id={id} placeholder="Chipper tag, Phone number" value={adding.fields} onChange={(e) => setAdding({ ...adding, fields: e.target.value })} />}
               </Field>
               <div className="flex gap-2">
-                <Button size="sm" variant="primary" onClick={addMethod}>Add to the list</Button>
+                <Button size="sm" onClick={addMethod}>Add to the list</Button>
                 <Button size="sm" variant="ghost" onClick={() => setAdding(null)}>Cancel</Button>
               </div>
             </div>
           )}
           {problem && <Failed inline title={problem} />}
-          {dirty && <p className="text-xs" style={{ color: 'var(--hold)' }}>Not saved yet: vendors still see the list as it was.</p>}
+          {dirty && <p className="i-small m-0" style={{ color: 'var(--hold)' }}>Not saved yet: vendors still see the list as it was.</p>}
         </CardBody>
       </Card>
       <ConfirmDestructive
@@ -508,7 +522,7 @@ function ProjectedRevenue({ saved, draft }) {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">What these values would do to revenue</h2>
-          <p className="i-section__lede">Booked revenue from the last 30 days, and the same volume under the values typed above. <Link to="/profits" className="underline">Revenue details</Link></p>
+          <p className="i-section__lede">Booked revenue from the last 30 days, and the same volume under the values typed above. <Link to="/profits" className="i-link">Revenue details</Link></p>
         </div>
       </div>
       <div className="i-stat-row">
@@ -527,18 +541,22 @@ function ProjectedRevenue({ saved, draft }) {
       )}
       {p && (p.levers.length > 0 || p.unaffected.length > 0) && (
         <Card>
-          <CardBody className="space-y-2">
-            {p.levers.map((l) => (
-              <div key={l.source} className="rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium" style={{ color: 'var(--text)' }}>{l.label}</span>
-                  <span className="text-sm f-num" style={{ color: 'var(--text-2)' }}>{usdc(l.bookedMonthlyUsdc)} → {range(l.lowUsdc, l.highUsdc)} a month</span>
-                </div>
-                <p className="text-xs mt-1" style={{ color: 'var(--text-3)' }}>{l.note}</p>
+          <CardBody className="i-stack" style={{ gap: 12 }}>
+            {p.levers.length > 0 && (
+              <div className="i-rows" style={{ marginTop: -12 }}>
+                {p.levers.map((l) => (
+                  <div key={l.source} className="i-row" style={{ alignItems: 'flex-start' }}>
+                    <div className="i-row__main">
+                      <span className="i-row__title">{l.label}</span>
+                      <span className="i-row__meta">{l.note}</span>
+                    </div>
+                    <span className="i-row__end i-num i-text" style={{ whiteSpace: 'nowrap' }}>{usdc(l.bookedMonthlyUsdc)} → {range(l.lowUsdc, l.highUsdc)} a month</span>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
             {p.unaffected.map((u) => (
-              <p key={u.key} className="text-xs" style={{ color: 'var(--text-3)' }}><span style={{ color: 'var(--text-2)' }}>{LABELS[u.key] || u.key}:</span> {u.why}</p>
+              <p key={u.key} className="i-small m-0"><span style={{ color: 'var(--text-2)' }}>{LABELS[u.key] || u.key}:</span> {u.why}</p>
             ))}
           </CardBody>
         </Card>
@@ -593,35 +611,34 @@ function ChangeHistory() {
         </div>
       </div>
       <Card>
-        <CardBody>
-          {q.isLoading ? <div className="i-skel" style={{ height: 60 }} />
-            : q.isError ? <Failed inline title={`The change log could not be loaded: ${refusalOf(q.error).message}`} onRetry={() => q.refetch()} />
+        <CardBody style={ROWS_BODY}>
+          {q.isLoading ? <div className="i-skel my-3" style={{ height: 60 }} />
+            : q.isError ? <div className="py-3"><Failed inline title={`The change log could not be loaded: ${refusalOf(q.error).message}`} onRetry={() => q.refetch()} /></div>
             : entries.length === 0 ? <Empty icon={History} title="No settings change has been logged yet." />
             : (
-              <div className="space-y-2">
+              <div className="i-rows">
                 {entries.slice(0, 10).map((entry) => (
-                  <div key={entry.id} className="rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Clock className="w-3 h-3 shrink-0" style={{ color: 'var(--text-3)' }} />
-                        <span className="text-xs" style={{ color: 'var(--text-2)' }}>{entry.who}</span>
-                        <span className="text-xs" style={{ color: 'var(--text-3)' }}>{timeAgo(entry.at)}</span>
+                  <div key={entry.id} className="i-row" style={{ alignItems: 'flex-start' }}>
+                    <div className="i-row__main" style={{ gap: 6 }}>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="i-row__title">{entry.who}</span>
+                        <span className="i-small">{timeAgo(entry.at)}</span>
                         <Tag tone="neutral" dot={false}>{entry.origin}</Tag>
                       </div>
-                      <span className="text-xs shrink-0" style={{ color: 'var(--text-3)' }}>{entry.items.length} field{entry.items.length !== 1 ? 's' : ''}</span>
+                      {entry.reason && <span className="i-text">“{entry.reason}”</span>}
+                      <div className="flex flex-wrap gap-1.5">
+                        {entry.items.slice(0, 5).map((item) => (
+                          <span key={item.key} title={`${fmtValue(item.key, item.old)} → ${fmtValue(item.key, item.new)}`}
+                                className="f-tag f-tag--neutral f-tag--plain">
+                            <span className="i-code" style={{ fontSize: 13 }}>{item.key}</span>
+                            {item.direction === 'up' && <ArrowUp size={14} strokeWidth={1.75} style={{ color: 'var(--go)' }} aria-label="Up" />}
+                            {item.direction === 'down' && <ArrowDown size={14} strokeWidth={1.75} style={{ color: 'var(--stop)' }} aria-label="Down" />}
+                          </span>
+                        ))}
+                        {entry.items.length > 5 && <span className="i-small self-center">+{entry.items.length - 5} more</span>}
+                      </div>
                     </div>
-                    {entry.reason && <p className="text-xs mt-0.5" style={{ color: 'var(--text-3)' }}>“{entry.reason}”</p>}
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {entry.items.slice(0, 5).map((item) => (
-                        <span key={item.key} title={`${fmtValue(item.key, item.old)} → ${fmtValue(item.key, item.new)}`}
-                              className="text-xs px-2 py-0.5 rounded-full inline-flex items-center gap-1" style={{ background: 'var(--surface)', color: 'var(--text-2)' }}>
-                          {item.key}
-                          {item.direction === 'up' && <ArrowUp className="w-2.5 h-2.5" style={{ color: 'var(--go)' }} />}
-                          {item.direction === 'down' && <ArrowDown className="w-2.5 h-2.5" style={{ color: 'var(--stop)' }} />}
-                        </span>
-                      ))}
-                      {entry.items.length > 5 && <span className="text-xs px-2 py-0.5" style={{ color: 'var(--text-3)' }}>+{entry.items.length - 5} more</span>}
-                    </div>
+                    <span className="i-row__end i-small">{entry.items.length} field{entry.items.length !== 1 ? 's' : ''}</span>
                   </div>
                 ))}
               </div>

@@ -1,6 +1,6 @@
-// Small pieces the system pages share (Susu Groups, Susu Incidents, AI
-// Operations, QR Forge, System Config, Staff & Access, Control Plane and its
-// Executive view). Nothing else imports this folder.
+// Small pieces the system pages share (Susu groups, Susu incidents, AI
+// operations, QR codes, System config, Audit log, Staff and access, Control
+// plane and its Executive view). Nothing else imports this folder.
 import { useCallback, useState } from 'react';
 import { ShieldOff } from 'lucide-react';
 import api from '@/lib/api';
@@ -41,10 +41,27 @@ export function capped(n, cap) {
   return n >= cap ? `${cap}+` : n.toLocaleString();
 }
 
-/** A word from an enum, for people: FROZEN_DISPUTE → Frozen dispute. @param {string|null|undefined} v */
+/** Enums whose words are not their parts said one by one. */
+const SAID = {
+  FROZEN_DISPUTE: 'Frozen in a dispute',
+  MTN_MOMO: 'MTN MoMo',
+  WITHDRAWAL_FIAT: 'Cash withdrawal',
+  SMARTESCROW: 'Smart escrow',
+  SAVINGSGOAL: 'Savings goal',
+};
+/** Parts of an enum that stay in capitals when said: KYC_PENDING → KYC pending. */
+const CAPITALS = new Set(['ai', 'api', 'azm', 'ghs', 'id', 'ip', 'kyb', 'kyc', 'mtn', 'otp', 'p2p', 'qr', 'sms', 'usd', 'usdc']);
+
+/**
+ * A word from an enum, for people: SUPER_ADMIN → Super admin, KYC_PENDING →
+ * KYC pending, FROZEN_DISPUTE → Frozen in a dispute.
+ * @param {string|null|undefined} v
+ */
 export function words(v) {
   if (!v) return '—';
-  const s = String(v).replace(/_/g, ' ').toLowerCase();
+  const raw = String(v);
+  if (SAID[raw]) return SAID[raw];
+  const s = raw.replace(/_/g, ' ').toLowerCase().split(' ').map((w) => (CAPITALS.has(w) ? w.toUpperCase() : w)).join(' ');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 

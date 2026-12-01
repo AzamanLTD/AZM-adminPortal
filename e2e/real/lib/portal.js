@@ -5,6 +5,7 @@
 // the portal. Test infrastructure only.
 
 import { inject } from 'vitest';
+import { DOMAINS } from '../../../src/lib/nav.js';
 import { REAL_API_URL } from './env.js';
 import { launchBrowser, openTab } from './chrome.js';
 import { startRelay } from './relay.js';
@@ -111,8 +112,10 @@ export async function adminTab(stack) {
       }, email, password);
       await tab.run(() => { document.querySelector('form button[type="submit"]').click(); return true; });
       const outcome = await tab.until(() => {
-        if (document.querySelector('.az-desk')) return { signedIn: true, message: '' };
-        const alert = [...document.querySelectorAll('[role="alert"], [style*="--f-bad"]')]
+        // The desk's frame (src/components/desk/Desk.jsx) is drawn once signed in.
+        if (document.querySelector('.az-app')) return { signedIn: true, message: '' };
+        // The login page says why in a stop banner (src/pages/Login.jsx).
+        const alert = [...document.querySelectorAll('[role="alert"], .i-banner--stop')]
           .map((n) => n.textContent.trim()).filter((x, i, all) => x && all.indexOf(x) === i).join(' ');
         const busy = [...document.querySelectorAll('form button[type="submit"]')].some((b) => b.disabled);
         return alert && !busy ? { signedIn: false, message: alert } : null;
@@ -128,7 +131,7 @@ export async function adminTab(stack) {
       await tab.goto('about:blank');
       await tab.setCookie({ name: 'azm_admin_refresh', value: refreshToken, url: `${stack.relay.url}/api/auth`, path: '/api/auth' });
       await tab.goto(`${stack.portal}/`);
-      await tab.until(() => !!document.querySelector('.az-desk'), [], { what: 'the desk after a session restore' });
+      await tab.until(() => !!document.querySelector('.az-app'), [], { what: 'the desk after a session restore' });
     },
     /**
      * Open one page of the portal on its own (a fresh load, the desk's memory
@@ -176,16 +179,59 @@ export async function adminTab(stack) {
       }, paneSel(to));
     },
     /**
-     * The menu badges the desk shows for an area's pages: { label: badge }.
-     * @param {string} area the area's name on the rail (Operations, Finance, ...)
+     * The badges the bars show for a category's pages: { page label: badge },
+     * null where none is shown. The frame (src/components/desk/Bars.jsx): a
+     * section of one page carries that page's badge in the top bar; a section
+     * of several lists its pages down the side once it is open, each with its
+     * own. A section or category this admin may open no page of is switched
+     * off and shows no badge, so each of its pages is null.
+     * @param {string} area the category's name in the bottom bar (Operations, Compliance, Money, ...)
      */
     async badges(area) {
-      await tab.run((a) => { /** @type {HTMLElement} */ (document.querySelector(`.az-rail__areas [aria-label="${a}"]`))?.click(); return true; }, area);
+      const category = DOMAINS.find((d) => d.label === area);
+      if (!category) throw new Error(`no category "${area}" on the map (src/lib/nav.js)`);
+      /** @type {Record<string, string|null>} */
+      const got = {};
+      const none = (/** @type {{ items: Array<{ label: string }> }} */ section) => section.items.forEach((i) => { got[i.label] = null; });
+
+      // Open the category from the bottom bar.
+      const opened = await tab.run((a) => {
+        const link = [...document.querySelectorAll('.az-bar__link')].find((n) => n.querySelector('.az-bar__label')?.textContent?.trim() === a);
+        if (!link) return 'missing';
+        if (link.getAttribute('aria-disabled') === 'true') return 'refused';
+        /** @type {HTMLElement} */ (link).click();
+        return 'ok';
+      }, area);
+      if (opened === 'missing') throw new Error(`no "${area}" in the bottom bar`);
+      if (opened === 'refused') { category.groups.forEach(none); return got; }
+      await tab.until((a) => !!document.querySelector(`.az-topnav[aria-label="${a} sections"]`), [area], { what: `the ${area} sections` });
       await new Promise((r) => setTimeout(r, 500));
-      return tab.run(() => Object.fromEntries([...document.querySelectorAll('.az-menu-item')].map((n) => [
-        n.querySelector('.az-menu-item__label')?.textContent?.trim() || '',
-        n.querySelector('.az-menu-item__badge')?.textContent?.trim() ?? null,
-      ])));
+
+      for (const section of category.groups) {
+        if (section.items.length === 1) {
+          got[section.items[0].label] = await tab.run((label) => {
+            const link = [...document.querySelectorAll('.az-topnav__link')].find((n) => n.querySelector('.az-topnav__label')?.textContent?.trim() === label);
+            return link?.querySelector('.az-topnav__count')?.textContent?.trim() ?? null;
+          }, section.label);
+          continue;
+        }
+        // Open the section, so its pages show down the side.
+        const shown = await tab.run((label) => {
+          const link = [...document.querySelectorAll('.az-topnav__link')].find((n) => n.querySelector('.az-topnav__label')?.textContent?.trim() === label);
+          if (!link || link.getAttribute('aria-disabled') === 'true') return false;
+          /** @type {HTMLElement} */ (link).click();
+          return true;
+        }, section.label);
+        if (!shown) { none(section); continue; }
+        await tab.until((label) => document.querySelector('[data-testid="side-nav"] .az-sidenav__title')?.textContent?.trim() === label,
+          [section.label], { what: `the pages of ${section.label}` });
+        await new Promise((r) => setTimeout(r, 300));
+        Object.assign(got, await tab.run(() => Object.fromEntries([...document.querySelectorAll('[data-testid="side-nav"] .az-sidenav__link')].map((n) => [
+          n.querySelector('.az-sidenav__label')?.textContent?.trim() || '',
+          n.querySelector('.az-sidenav__count')?.textContent?.trim() ?? null,
+        ]))));
+      }
+      return got;
     },
     /** @param {string} scope @param {string} label @param {string} value */
     async fill(scope, label, value) {

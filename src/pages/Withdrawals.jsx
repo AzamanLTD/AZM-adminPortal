@@ -18,12 +18,12 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, CheckCircle2, CheckSquare, ChevronRight, Coins, Inbox, RefreshCw, ShieldAlert, ShieldCheck,
+  AlertTriangle, CheckCircle2, CheckSquare, ChevronRight, Clock3, Coins, Inbox, RefreshCw, ShieldAlert, ShieldCheck,
   Snowflake, Square, Wallet, XCircle,
 } from 'lucide-react';
 import {
   Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-  Field, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Tag, Textarea,
+  Field, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, STATUS, Tag, Textarea,
 } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
@@ -51,6 +51,33 @@ const FILTERS = [
   { value: 'some', label: 'Some checks' }, { value: 'clear', label: 'Clear' },
 ];
 const TONE_COLOR = { stop: 'var(--stop)', hold: 'var(--hold)', cool: 'var(--cool)' };
+const TONE_ICON = { stop: AlertTriangle, hold: AlertTriangle, cool: Clock3 };
+
+/** The server's codes for methods, networks and kinds of payout, in words. */
+const WORDS = /** @type {Record<string, string>} */ ({
+  MTN_MOMO: 'MTN MoMo', MOMO: 'Mobile money', MOBILE_MONEY: 'Mobile money', TELECEL_CASH: 'Telecel Cash',
+  VODAFONE_CASH: 'Vodafone Cash', AIRTELTIGO: 'AirtelTigo Money', BANK: 'Bank', BANK_TRANSFER: 'Bank transfer',
+  BINANCE_ID: 'Binance ID', BINANCE_PAY: 'Binance Pay', CRYPTO: 'Crypto', FIAT: 'Cash',
+  TELECEL: 'Telecel', VODAFONE: 'Vodafone', TRC20: 'Tron (TRC-20)', ERC20: 'Ethereum (ERC-20)', BEP20: 'BNB Smart Chain (BEP-20)',
+  WITHDRAWAL_FIAT: 'Cash withdrawal', WITHDRAWAL_CRYPTO: 'Crypto withdrawal', EWA_WITHDRAWAL: 'Earned-wage withdrawal',
+});
+/**
+ * A server code as words a person reads: MTN_MOMO → MTN MoMo, BANNED → Banned.
+ * A short code without a separator (MTN, GCB) is a name, and stays.
+ * @param {string | null | undefined} code
+ */
+function words(code) {
+  if (!code) return '';
+  const k = String(code);
+  if (WORDS[k]) return WORDS[k];
+  if (!/^[A-Z0-9_]+$/.test(k) || (!k.includes('_') && k.length <= 4)) return k;
+  const s = k.toLowerCase().replace(/_/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+/** A check's words, with any server code in them as words. @param {string} label */
+const checkWords = (label) => label.replace(/\(([A-Z][A-Z_]+)\)/g, (_, c) => `(${words(c).toLowerCase()})`);
+/** @param {{ method: string | null, network: string | null }} r */
+const howPaid = (r) => `${words(r.method) || 'Method not stated'}${r.network ? ` · ${words(r.network)}` : ''}`;
 
 /** @param {import('@/lib/readers/finance').Money | null} m */
 const money = (m) => (m ? formatMoney(m.value, m.currency) : 'Amount not readable');
@@ -60,6 +87,16 @@ const whenText = (at) => (at ? new Date(at).toLocaleString() : '—');
 const who = (row) => row.user?.username || row.user?.email || (row.user?.id != null ? `User #${row.user.id}` : 'Unknown account');
 /** An optimistic status this page set while the server answers. @param {string | null} s */
 const sending = (s) => s === 'approved' || s === 'rejected';
+
+/** A status the server sent, as a tag with words. @param {{ code: string }} props */
+function StatusTag({ code }) {
+  return STATUS[/** @type {keyof typeof STATUS} */ (code)] ? <Tag status={code} /> : <Tag tone="neutral">{words(code)}</Tag>;
+}
+
+/** A quiet well inside the record's sheet. */
+const WELL = { background: 'var(--surface-sunk)', borderRadius: 'var(--r4)', padding: 16 };
+/** Rows of a list inside a card, with room for a selected row's tint. */
+const ROW = { margin: '0 -12px', padding: '12px', borderRadius: 'var(--r2)', flexWrap: /** @type {const} */ ('wrap') };
 
 /** @param {Awaited<ReturnType<typeof approveEach>>} results @param {number} asked */
 function toastBatch(results, asked) {
@@ -194,7 +231,11 @@ export default function Withdrawals() {
   // ones still waiting on the list. One that has left it is named, not sent.
   const toSend = batchToSend(selectedIds, rows);
   const batchPlan = batchApprovalPlan(toSend.rows);
-  const approvePlan = approveTarget ? withdrawalApprovalPlan(approveTarget) : null;
+  // The method and network are named in words; the amount, the person and
+  // the destination are the request's own.
+  const approvePlan = approveTarget
+    ? withdrawalApprovalPlan({ ...approveTarget, method: words(approveTarget.method) || null, network: words(approveTarget.network) || null })
+    : null;
   /** @param {any} r */
   const askApprove = (r) => setApproveTarget(r);
 
@@ -206,22 +247,24 @@ export default function Withdrawals() {
         actions={<Button icon={RefreshCw} onClick={() => query.refetch()} loading={query.isFetching && !loading}>Refresh</Button>}
       />
 
-      <div className="i-stat-row">
-        <StatCard
-          label="Waiting"
-          value={queue ? rows.length.toLocaleString() : null}
-          hint={queue?.total != null && queue.total > rows.length ? `${queue.total.toLocaleString()} in the backlog` : undefined}
-          icon={Inbox} loading={loading} refused={refusedBy(query.error)} failed={failed}
-        />
-        <StatCard label="In USDC" value={queue ? formatMoney(totals.USDC, 'USDC') : null} icon={Wallet} loading={loading} refused={refusedBy(query.error)} failed={failed} />
-        <StatCard label="In cedis" value={queue ? formatMoney(totals.GHS, 'GHS') : null} hint="Native GHS payouts" icon={Coins} loading={loading} refused={refusedBy(query.error)} failed={failed} />
-        <StatCard
-          label="Needs care"
-          value={queue ? careCount.toLocaleString() : null}
-          tone={careCount > 0 ? 'stop' : 'neutral'}
-          icon={ShieldAlert} loading={loading} refused={refusedBy(query.error)} failed={failed}
-        />
-      </div>
+      <section className="i-section">
+        <div className="i-stat-row">
+          <StatCard
+            label="Waiting"
+            value={queue ? rows.length.toLocaleString() : null}
+            hint={queue?.total != null && queue.total > rows.length ? `${queue.total.toLocaleString()} in the backlog` : undefined}
+            icon={Inbox} loading={loading} refused={refusedBy(query.error)} failed={failed}
+          />
+          <StatCard label="In USDC" value={queue ? formatMoney(totals.USDC, 'USDC') : null} icon={Wallet} loading={loading} refused={refusedBy(query.error)} failed={failed} />
+          <StatCard label="In cedis" value={queue ? formatMoney(totals.GHS, 'GHS') : null} hint="Native GHS payouts" icon={Coins} loading={loading} refused={refusedBy(query.error)} failed={failed} />
+          <StatCard
+            label="Needs care"
+            value={queue ? careCount.toLocaleString() : null}
+            tone={careCount > 0 ? 'stop' : 'neutral'}
+            icon={ShieldAlert} loading={loading} refused={refusedBy(query.error)} failed={failed}
+          />
+        </div>
+      </section>
 
       {failed ? (
         <section className="i-section">
@@ -246,7 +289,10 @@ export default function Withdrawals() {
 
           {queue && queue.truncated && (
             <section className="i-section">
-              <Failed inline title={`Showing the newest ${rows.length} requests: the backlog is longer than this page loads. Do not read this as the whole queue.`} />
+              <div className="i-banner i-banner--hold" role="status">
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+                <div className="i-banner__body">{`Showing the newest ${rows.length} requests: the backlog is longer than this page loads. Do not read this as the whole queue.`}</div>
+              </div>
             </section>
           )}
 
@@ -254,26 +300,31 @@ export default function Withdrawals() {
             <section className="i-section">
               <div className="i-section__head">
                 <div>
-                  <h2 className="i-h2">Frozen payouts ({queue.frozen.length})</h2>
+                  <h2 className="i-h2 flex items-center gap-2">Frozen payouts <span className="i-count">{queue.frozen.length}</span></h2>
                   <p className="i-section__lede">
-                    Payouts frozen mid-flight at the provider (FROZEN_DISPUTE). They are settled through reconciliation in the Control Plane; approving or refusing here does not apply to them.
+                    Payouts frozen in a dispute mid-flight at the provider. They are settled through reconciliation in the control plane; approving or refusing here does not apply to them.
                   </p>
                 </div>
               </div>
               <Card>
-                <CardBody className="space-y-2">
-                  {queue.frozen.map((f) => (
-                    <div key={String(f.id)} className="flex items-center justify-between gap-3 rounded-lg px-3 py-2" style={{ background: 'var(--surface-sunk)' }}>
-                      <span className="flex items-center gap-2 min-w-0 text-sm" style={{ color: 'var(--text)' }}>
-                        <Snowflake className="w-4 h-4 shrink-0" style={{ color: 'var(--cool)' }} />
-                        <span className="truncate">{who(f)}{f.type ? <span style={{ color: 'var(--text-3)' }}> · {f.type}</span> : null}</span>
-                      </span>
-                      <span className="flex items-center gap-3 shrink-0">
-                        <span className="text-sm font-semibold f-num" style={{ color: 'var(--text)' }}>{money(f.amount)}</span>
-                        <span className="text-xs" style={{ color: 'var(--text-3)' }}>{whenText(f.createdAt)}</span>
-                      </span>
-                    </div>
-                  ))}
+                <CardBody style={{ paddingTop: 8, paddingBottom: 8 }}>
+                  <div className="i-rows">
+                    {queue.frozen.map((f) => (
+                      <div key={String(f.id)} className="i-row" style={ROW}>
+                        <span className="grid place-items-center shrink-0" style={{ width: 32, height: 32, borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>
+                          <Snowflake size={16} strokeWidth={1.75} aria-hidden />
+                        </span>
+                        <div className="i-row__main" style={{ flex: '1 1 180px' }}>
+                          <span className="i-row__title">{who(f)}</span>
+                          {f.type && <span className="i-row__meta">{words(f.type)}</span>}
+                        </div>
+                        <div className="i-row__end" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2, marginLeft: 'auto' }}>
+                          <span className="i-num i-strong">{money(f.amount)}</span>
+                          <span className="i-small">{whenText(f.createdAt)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </CardBody>
               </Card>
             </section>
@@ -301,58 +352,64 @@ export default function Withdrawals() {
             </div>
 
             {loading ? (
-              <div className="space-y-2">{[0, 1, 2, 3].map((i) => <div key={i} className="i-skel" style={{ height: 64 }} />)}</div>
+              <Card>
+                <CardBody className="grid gap-3">{[0, 1, 2, 3].map((i) => <div key={i} className="i-skel" style={{ height: 56 }} />)}</CardBody>
+              </Card>
             ) : rows.length === 0 ? (
               <Card><Empty icon={Inbox} title="No payout is waiting for a decision." body="New withdrawal requests appear here as they come in." /></Card>
             ) : shown.length === 0 ? (
               <Card><Empty title="None in this view." body="Choose All to see every waiting request." /></Card>
             ) : (
-              <div className="space-y-2">
-                {shown.map((r) => {
-                  const lvl = LEVELS[r.review.level];
-                  const isOn = selected.has(r.id);
-                  const busy = sending(r.status);
-                  return (
-                    <div
-                      key={String(r.id)}
-                      className="flex items-center gap-3 rounded-xl border p-3"
-                      style={{ background: 'var(--surface)', borderColor: isOn ? 'var(--line-firm)' : 'var(--line)' }}
-                    >
-                      {canDecide && (
-                        <button type="button" className="shrink-0 p-1" onClick={() => toggle(r.id)} disabled={busy}
-                                aria-label={isOn ? 'Leave out of the batch' : 'Add to the batch'} aria-pressed={isOn}>
-                          {isOn ? <CheckSquare className="w-4 h-4" style={{ color: 'var(--accent-ink)' }} /> : <Square className="w-4 h-4" style={{ color: 'var(--text-3)' }} />}
-                        </button>
-                      )}
-                      <button type="button" className="flex-1 min-w-0 text-left" onClick={() => setDetail(r)}>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>{who(r)}</span>
-                          <span className="text-sm font-bold f-num" style={{ color: 'var(--text)' }}>{money(r.amount)}</span>
-                          <Tag tone={lvl.tone}>{lvl.label}</Tag>
-                          {r.tier && r.tier.approvals > 1 && <Tag tone="info">{`Needs ${r.tier.approvals} approvals`}</Tag>}
-                          {busy && <Tag tone="neutral">Sending…</Tag>}
+              <Card>
+                <CardBody style={{ paddingTop: 8, paddingBottom: 8 }}>
+                  <div className="i-rows">
+                    {shown.map((r) => {
+                      const lvl = LEVELS[r.review.level];
+                      const isOn = selected.has(r.id);
+                      const busy = sending(r.status);
+                      return (
+                        <div
+                          key={String(r.id)}
+                          className="i-row"
+                          data-selected={isOn || undefined}
+                          style={{ ...ROW, background: isOn ? 'var(--accent-soft)' : undefined }}
+                        >
+                          {canDecide && (
+                            <Button variant="ghost" size="sm" icon={isOn ? CheckSquare : Square} onClick={() => toggle(r.id)} disabled={busy}
+                                    style={{ color: isOn ? 'var(--accent-ink)' : 'var(--text-3)' }}
+                                    aria-label={isOn ? 'Leave out of the batch' : 'Add to the batch'} aria-pressed={isOn} />
+                          )}
+                          <button type="button" className="i-row__main text-left" style={{ flex: '1 1 200px' }} onClick={() => setDetail(r)}>
+                            <span className="i-row__title flex flex-wrap items-center gap-2">
+                              <span>{who(r)}</span>
+                              <span className="i-num i-strong">{money(r.amount)}</span>
+                              <Tag tone={lvl.tone}>{lvl.label}</Tag>
+                              {r.tier && r.tier.approvals > 1 && <Tag tone="info">{`Needs ${r.tier.approvals} approvals`}</Tag>}
+                              {busy && <Tag tone="neutral">Sending…</Tag>}
+                            </span>
+                            <span className="i-row__meta flex flex-wrap" style={{ gap: '2px 12px' }}>
+                              <span>{howPaid(r)}</span>
+                              <span>{whenText(r.createdAt)}</span>
+                              {r.review.checks.filter((c) => c.weight > 0).slice(0, 2).map((c) => (
+                                <span key={c.label} style={{ color: TONE_COLOR[c.tone] }}>{checkWords(c.label)}</span>
+                              ))}
+                            </span>
+                          </button>
+                          <div className="i-row__end" style={{ marginLeft: 'auto' }}>
+                            {canDecide && (
+                              <>
+                                <Button size="sm" icon={CheckCircle2} disabled={busy || approve.isPending} onClick={() => askApprove(r)}>Approve</Button>
+                                <Button size="sm" variant="danger" icon={XCircle} disabled={busy || refuse.isPending} onClick={() => { setReason(''); setRefuseTarget(r); }}>Refuse</Button>
+                              </>
+                            )}
+                            <Button size="sm" variant="ghost" icon={ChevronRight} aria-label="Details" onClick={() => setDetail(r)} />
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-3 mt-1 text-xs" style={{ color: 'var(--text-3)' }}>
-                          <span>{r.method || 'Method not stated'}{r.network ? ` · ${r.network}` : ''}</span>
-                          <span>{whenText(r.createdAt)}</span>
-                          {r.review.checks.filter((c) => c.weight > 0).slice(0, 2).map((c) => (
-                            <span key={c.label} style={{ color: TONE_COLOR[c.tone] }}>{c.label}</span>
-                          ))}
-                        </div>
-                      </button>
-                      <div className="flex gap-2 shrink-0">
-                        {canDecide && (
-                          <>
-                            <Button size="sm" variant="primary" icon={CheckCircle2} disabled={busy || approve.isPending} onClick={() => askApprove(r)}>Approve</Button>
-                            <Button size="sm" variant="danger" icon={XCircle} disabled={busy || refuse.isPending} onClick={() => { setReason(''); setRefuseTarget(r); }}>Refuse</Button>
-                          </>
-                        )}
-                        <Button size="sm" variant="ghost" icon={ChevronRight} aria-label="Details" onClick={() => setDetail(r)} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                      );
+                    })}
+                  </div>
+                </CardBody>
+              </Card>
             )}
           </section>
         </>
@@ -395,10 +452,10 @@ export default function Withdrawals() {
         onConfirm={() => approveTarget && sendOnce(gate, approve, approveTarget.id)}
       >
         {approveTarget && !approveTarget.tier && (
-          <p style={{ margin: 0, color: 'var(--text-2)' }}>{CEDI_TIER_WORDS}</p>
+          <p className="i-text" style={{ margin: 0 }}>{CEDI_TIER_WORDS}</p>
         )}
         {approveTarget?.tier && approveTarget.tier.approvals > 1 && (
-          <p style={{ margin: 0, color: 'var(--text-2)' }}>{`The server asks for ${approveTarget.tier.approvals} recorded approvals first; without them it refuses.`}</p>
+          <p className="i-text" style={{ margin: 0 }}>{`The server asks for ${approveTarget.tier.approvals} recorded approvals first; without them it refuses.`}</p>
         )}
       </MoneyConfirmDialog>
 
@@ -408,26 +465,33 @@ export default function Withdrawals() {
             <DialogTitle>{`Approve ${toSend.ids.length} payout${toSend.ids.length === 1 ? '' : 's'}?`}</DialogTitle>
             <DialogDescription>Each is sent on its own, one after another; the payout worker then pays them out. Any the server refuses stay in the queue.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-2 text-sm" data-testid="batch-plan">
+          <div className="grid gap-3 text-base" style={{ color: 'var(--text)' }} data-testid="batch-plan">
             {toSend.dropped.length > 0 && (
-              <p role="status" style={{ margin: 0, color: 'var(--hold)' }}>
-                {`${toSend.dropped.length === 1 ? 'One selected payout is' : `${toSend.dropped.length} selected payouts are`} no longer waiting on the list (${toSend.dropped.map((id) => `#${id}`).join(', ')}), so ${toSend.dropped.length === 1 ? 'it is' : 'they are'} left out and not sent.`}
-              </p>
+              <div role="status" className="i-banner i-banner--hold">
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+                <div className="i-banner__body">
+                  {`${toSend.dropped.length === 1 ? 'One selected payout is' : `${toSend.dropped.length} selected payouts are`} no longer waiting on the list (${toSend.dropped.map((id) => `#${id}`).join(', ')}), so ${toSend.dropped.length === 1 ? 'it is' : 'they are'} left out and not sent.`}
+                </div>
+              </div>
             )}
-            <ul className="grid gap-1" style={{ maxHeight: 240, overflowY: 'auto', margin: 0, padding: 0, listStyle: 'none' }}>
-              {batchPlan.items.map((it) => (
-                <li key={String(it.id)} className="flex items-center justify-between gap-3 rounded-lg px-3 py-1.5" style={{ background: 'var(--surface-sunk)' }}>
-                  <span className="truncate" style={{ color: 'var(--text)' }}>{`#${it.id} · ${it.who}`}</span>
-                  <span className="f-num shrink-0" style={{ color: 'var(--text)' }}>{it.amount || 'Amount not readable'}</span>
-                </li>
-              ))}
-            </ul>
+            <div style={{ background: 'var(--surface-sunk)', borderRadius: 'var(--r4)', padding: '4px 14px' }}>
+              <ul className="i-rows" style={{ maxHeight: 240, overflowY: 'auto', margin: 0, padding: 0, listStyle: 'none' }}>
+                {batchPlan.items.map((it) => (
+                  <li key={String(it.id)} className="i-row" style={{ minHeight: 0, padding: '9px 0' }}>
+                    <span className="truncate"><span className="i-code" style={{ color: 'var(--text-2)' }}>{`#${it.id}`}</span>{` · ${it.who}`}</span>
+                    <span className="i-num shrink-0">{it.amount || 'Amount not readable'}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
             {batchPlan.totals.map((t) => (
-              <p key={t.currency} className="flex justify-between" style={{ margin: 0, color: 'var(--text)', fontWeight: 600 }}>
-                <span>{`Total in ${t.currency === 'GHS' ? 'cedis' : t.currency}`}</span><span className="f-num">{t.amount}</span>
+              <p key={t.currency} className="flex justify-between gap-3" style={{ margin: 0, fontWeight: 600 }}>
+                <span>{`Total in ${t.currency === 'GHS' ? 'cedis' : t.currency}`}</span><span className="i-num">{t.amount}</span>
               </p>
             ))}
-            <p style={{ margin: 0, color: 'var(--stop)', fontWeight: 600 }}>{batchPlan.undo}</p>
+            <p className="flex items-center gap-2" style={{ margin: 0, color: 'var(--stop)', fontWeight: 600 }}>
+              <ShieldAlert size={16} strokeWidth={1.75} className="flex-none" aria-hidden /> {batchPlan.undo}
+            </p>
           </div>
           <DialogFooter>
             <Button variant="ghost" disabled={batch.isPending} onClick={() => setBatchOpen(false)}>Cancel</Button>
@@ -444,73 +508,77 @@ export default function Withdrawals() {
 function Detail({ row, canDecide, busy, onApprove, onRefuse }) {
   const lvl = LEVELS[row.review.level];
   const u = row.user;
-  /** @param {{ label: string, children: any }} p */
-  const Line = ({ label, children }) => (
-    <div className="flex items-center justify-between gap-3 text-sm">
-      <span style={{ color: 'var(--text-3)' }}>{label}</span>
-      <span className="text-right truncate" style={{ color: 'var(--text)' }}>{children}</span>
-    </div>
-  );
   return (
     <>
       <SheetHeader>
         <SheetTitle>{who(row)}</SheetTitle>
-        <SheetDescription>{`Withdrawal #${row.id} · ${lvl.label}`}</SheetDescription>
+        <SheetDescription>Withdrawal <span className="i-code" style={{ color: 'var(--text-2)' }}>{`#${row.id}`}</span>{` · ${lvl.label}`}</SheetDescription>
       </SheetHeader>
-      <div className="p-4 space-y-5">
-        <div className="rounded-xl p-4" style={{ background: 'var(--surface-sunk)' }}>
-          <p className="text-xs uppercase tracking-wide" style={{ color: 'var(--text-3)' }}>Amount</p>
-          <p className="text-2xl font-bold f-num" style={{ color: 'var(--text)' }}>{money(row.amount)}</p>
-          {row.native && <p className="text-xs mt-1" style={{ color: 'var(--text-3)' }}>Paid from the native GHS balance.</p>}
+      <div className="p-4 i-stack i-stack--lg">
+        <div style={WELL}>
+          <p className="i-caption">Amount</p>
+          <p className="i-num" style={{ margin: '6px 0 0', fontSize: 30, lineHeight: 1.1, fontWeight: 600, letterSpacing: '-0.025em', color: 'var(--text)' }}>{money(row.amount)}</p>
+          {row.native && <p className="i-small" style={{ margin: '6px 0 0' }}>Paid from the native GHS balance.</p>}
         </div>
 
-        <div className="space-y-2">
-          <h3 className="i-h2" style={{ fontSize: 13 }}>Approvals the server asks for</h3>
+        <section className="grid gap-2">
+          <h3 className="i-h3">Approvals the server asks for</h3>
           {row.tier ? (
-            <p className="text-sm" style={{ color: 'var(--text-2)' }}>
+            <p className="i-text" style={{ margin: 0 }}>
               {row.tier.approvals <= 1
                 ? 'One admin with withdrawals.approve can approve this.'
                 : `${row.tier.approvals} recorded approvals from eligible admins${row.tier.financeOrCompliance ? ', one of them Finance or Compliance,' : ''} are needed first (Admin roles, Approvals). Without them the server refuses.`}
             </p>
           ) : (
-            <p className="text-sm" style={{ color: 'var(--text-2)' }}>{CEDI_TIER_WORDS}</p>
+            <p className="i-text" style={{ margin: 0 }}>{CEDI_TIER_WORDS}</p>
           )}
-        </div>
+        </section>
 
-        <div className="space-y-2">
-          <h3 className="i-h2" style={{ fontSize: 13 }}>Account</h3>
+        <section className="grid gap-2">
+          <h3 className="i-h3">Account</h3>
           {u ? (
-            <div className="space-y-2 rounded-xl p-4" style={{ background: 'var(--surface-sunk)' }}>
-              <Line label="Username">{u.username || '—'}</Line>
-              <Line label="Email">{u.email || '—'}</Line>
-              <Line label="Identity (KYC)"><Tag status={u.kycStatus || 'UNVERIFIED'} /></Line>
-              <Line label="Account">{u.banStatus || '—'}</Line>
-              <Line label="Strikes">{u.strikeCount == null ? '—' : u.strikeCount}</Line>
-              <Line label="Completed trades">{u.tradesCompleted == null ? '—' : u.tradesCompleted}</Line>
-            </div>
+            <dl className="i-kv" style={WELL}>
+              <dt>Username</dt><dd>{u.username || '—'}</dd>
+              <dt>Email</dt><dd>{u.email || '—'}</dd>
+              <dt>Identity (KYC)</dt><dd><StatusTag code={u.kycStatus || 'UNVERIFIED'} /></dd>
+              <dt>Account</dt><dd>{u.banStatus ? <StatusTag code={u.banStatus} /> : '—'}</dd>
+              <dt>Strikes</dt><dd className="i-num">{u.strikeCount == null ? '—' : u.strikeCount}</dd>
+              <dt>Completed trades</dt><dd className="i-num">{u.tradesCompleted == null ? '—' : u.tradesCompleted}</dd>
+            </dl>
           ) : <Failed inline title="No account details came with this request." />}
-        </div>
+        </section>
 
-        <div className="space-y-2">
-          <h3 className="i-h2" style={{ fontSize: 13 }}>Checks</h3>
+        <section className="grid gap-2">
+          <h3 className="i-h3">Checks</h3>
           {row.review.checks.length === 0 ? (
-            <p className="text-sm flex items-center gap-2" style={{ color: 'var(--go)' }}><ShieldCheck className="w-4 h-4" /> Nothing in the record calls for care.</p>
-          ) : row.review.checks.map((/** @type {any} */ c) => (
-            <div key={c.label} className="flex items-center justify-between rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--surface-sunk)' }}>
-              <span style={{ color: TONE_COLOR[/** @type {'stop'|'hold'|'cool'} */ (c.tone)] }}>{c.label}</span>
-            </div>
-          ))}
-        </div>
+            <p className="i-text flex items-center gap-2" style={{ margin: 0 }}>
+              <ShieldCheck size={16} strokeWidth={1.75} className="flex-none" style={{ color: 'var(--go)' }} aria-hidden /> Nothing in the record calls for care.
+            </p>
+          ) : (
+            <ul className="i-rows" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+              {row.review.checks.map((/** @type {any} */ c) => {
+                const tone = /** @type {'stop'|'hold'|'cool'} */ (c.tone);
+                const Icon = TONE_ICON[tone];
+                return (
+                  <li key={c.label} className="i-row" style={{ minHeight: 0, padding: '9px 0', justifyContent: 'flex-start', gap: 10 }}>
+                    <Icon size={16} strokeWidth={1.75} className="flex-none" style={{ color: TONE_COLOR[tone] }} aria-hidden />
+                    <span className="i-text" style={{ color: 'var(--text)' }}>{checkWords(c.label)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
 
-        <div className="space-y-2">
-          <h3 className="i-h2" style={{ fontSize: 13 }}>Payment</h3>
-          <div className="space-y-2 rounded-xl p-4" style={{ background: 'var(--surface-sunk)' }}>
-            <Line label="Method">{row.method || '—'}</Line>
-            {row.network && <Line label="Network">{row.network}</Line>}
-            <Line label="Destination">{row.destination || '—'}</Line>
-            <Line label="Requested">{whenText(row.createdAt)}</Line>
-          </div>
-        </div>
+        <section className="grid gap-2">
+          <h3 className="i-h3">Payment</h3>
+          <dl className="i-kv" style={WELL}>
+            <dt>Method</dt><dd>{words(row.method) || '—'}</dd>
+            {row.network && <><dt>Network</dt><dd>{words(row.network)}</dd></>}
+            <dt>Destination</dt><dd>{row.destination ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{row.destination}</span> : '—'}</dd>
+            <dt>Requested</dt><dd>{whenText(row.createdAt)}</dd>
+          </dl>
+        </section>
 
         {canDecide && (
           <div className="flex gap-3 pt-1">
