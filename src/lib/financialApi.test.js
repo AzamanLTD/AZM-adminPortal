@@ -7,10 +7,11 @@ const mocks = vi.hoisted(() => ({
   rejectWithdrawal: vi.fn(),
   resolveEscrow: vi.fn(),
   updateSettings: vi.fn(),
+  profitBreakdown: vi.fn(),
 }));
 
 vi.mock('./api', () => ({
-  admin: { stats: vi.fn(), profitBreakdown: vi.fn() },
+  admin: { stats: vi.fn(), profitBreakdown: mocks.profitBreakdown },
   escrow: {
     disputes: vi.fn(), resolve: mocks.resolveEscrow, assign: vi.fn(),
   },
@@ -28,6 +29,13 @@ vi.mock('./api', () => ({
 import { financialApi } from './financialApi';
 
 describe('financialApi mutation facade', () => {
+  it('passes the profit period through instead of always asking for 30 days', () => {
+    financialApi.profitBreakdown('7d');
+    expect(mocks.profitBreakdown).toHaveBeenLastCalledWith('7d');
+    financialApi.profitBreakdown();
+    expect(mocks.profitBreakdown).toHaveBeenLastCalledWith('30d');
+  });
+
   it('validates and forwards force-release with the explicit trade id/reason boundary', () => {
     mocks.forceRelease.mockResolvedValue({ success: true });
     financialApi.disputes.forceRelease('trade-7', 'manual review');

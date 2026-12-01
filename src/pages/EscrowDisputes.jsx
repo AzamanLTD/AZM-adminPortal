@@ -1,325 +1,288 @@
+/**
+ * Escrow Disputes (/escrow-disputes): smart-escrow disputes raised by
+ * customers, and the rulings that move their funds (USDC). Answers are read
+ * in src/lib/readers/ops.js.
+ *
+ *   GET  /api/admin/escrow-disputes?status=&page=&limit=   disputes.view
+ *        → { disputes, pagination: { page, limit, total, totalPages } }
+ *   POST /api/admin/escrow-disputes/:id/resolve            disputes.resolve
+ *        { ruling: FULL_RELEASE|FULL_REFUND|SPLIT, rulingNotes, payerPct, payeePct }
+ *        409 when already resolved or the escrow is no longer resolvable
+ *   POST /api/admin/escrow-disputes/:id/assign             disputes.resolve
+ *        { assignedToId } (must be an ADMIN user)
+ *
+ * Every ruling moves money and cannot be undone, so each one (a release, a
+ * refund, any split) is confirmed first with who gets what, in USDC, to the
+ * cent and beyond (lib/moneyConfirm), and goes out once.
+ *
+ * Two admins can rule on the same dispute at once. The server then answers
+ * the second with the first one's result, so the page reads the answer
+ * (moneyConfirm.readEscrowRulingOutcome) and tells the second admin the
+ * dispute was already ruled, never that their own ruling went through.
+ */
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { financialApi } from '@/lib/financialApi';
-import StatCard from '@/components/admin/StatCard';
-import { Button } from '@/components/forge';
-import { Tag } from '@/components/forge';
-import { Input } from '@/components/forge';
-import { Textarea } from '@/components/forge';
-import { Lock, ArrowRight, ShieldAlert, AlertTriangle, Scale, CheckCircle, DollarSign } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
+import { useGate, sendOnce } from '@/lib/inFlight';
+import { escrowRulingPlan, readEscrowRulingOutcome } from '@/lib/moneyConfirm';
+import { whyNot } from '@/lib/rights';
 import { toast } from 'sonner';
+import {
+  Lock, Hourglass, UserCheck, Search, CheckCircle2, RefreshCw, ChevronDown, ChevronUp, ArrowRight,
+  Scale, ShieldAlert, AlertTriangle, ChevronLeft, ChevronRight,
+} from 'lucide-react';
+import { PageHead, StatCard, Empty, refusedBy } from '@/components/kit';
+import { Button, Card, Tag, Segmented, Input, Textarea } from '@/components/forge';
+import { financialApi } from '@/lib/financialApi';
+import { useAuth } from '@/lib/AuthContext';
+import { useEscrowDisputeList, useEscrowStatusCounts } from '@/lib/readers/ops.hooks';
+import { money, count, adminMay, escrowRulingBody, isExtremeSplit, toNumber } from '@/lib/readers/ops';
+import { ReadFailed, Ago, Fact, Notice, Who, RulingChoice, sayEnum } from '@/components/ops/OpsBits';
 
-const RULINGS = [
-  { value: 'FULL_RELEASE', label: 'Full Release', desc: '100% to Payee (Seller)', color: 'text-[var(--f-ok)]', active: 'border-emerald-500/50 bg-[var(--f-ok-bg)]' },
-  { value: 'FULL_REFUND',  label: 'Full Refund',  desc: '100% to Payer (Buyer)',  color: 'text-[var(--f-info)]',    active: 'border-blue-500/50 bg-[var(--f-info-bg)]' },
-  { value: 'SPLIT',        label: 'Custom Split',  desc: 'Set custom percentages', color: 'text-[var(--f-warn)]',   active: 'border-amber-500/50 bg-[var(--f-warn-bg)]' },
+const PAGE_SIZE = 25;
+
+const FILTERS = [
+  { value: 'all', label: 'All' }, { value: 'PENDING', label: 'Waiting' }, { value: 'ASSIGNED', label: 'Assigned' },
+  { value: 'UNDER_REVIEW', label: 'Under review' }, { value: 'RESOLVED', label: 'Resolved' },
 ];
-
-const DISPUTE_STATUS_STYLE = {
-  PENDING:      'bg-[var(--f-bad)22] text-[var(--f-bad)] border-[var(--f-bad)40]',
-  ASSIGNED:     'bg-[var(--f-warn)22] text-[var(--f-warn)] border-[var(--f-warn)40]',
-  UNDER_REVIEW: 'bg-[var(--f-warn)22] text-[var(--f-warn)] border-[var(--f-warn)40]',
-  RESOLVED:     'bg-[var(--f-ok)22] text-[var(--f-ok)] border-[var(--f-ok)40]',
+const STATUS = {
+  PENDING: ['warn', 'Waiting'], ASSIGNED: ['info', 'Assigned'], UNDER_REVIEW: ['info', 'Under review'], RESOLVED: ['ok', 'Resolved'],
 };
+const RULINGS = [
+  { value: 'FULL_RELEASE', label: 'Release to the payee', desc: 'All of it goes to the seller.' },
+  { value: 'FULL_REFUND', label: 'Refund the payer', desc: 'All of it goes back to the buyer.' },
+  { value: 'SPLIT', label: 'Split', desc: 'Share it by percent.' },
+];
+const RULING_WORDS = { FULL_RELEASE: 'Released to the payee', FULL_REFUND: 'Refunded to the payer', SPLIT: 'Split' };
 
-function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
-function usdc(v) { return `${num(v).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC`; }
-
-// Client-side extreme-ruling confirmation (no server override exists for escrow).
-function ExtremeRulingModal({ pending, onConfirm, onCancel }) {
-  if (!pending) return null;
-  const { payerPct, payeePct } = pending;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 f-scrim" onClick={onCancel} />
-      <div className="relative az-card az-glow-amber w-full max-w-md mx-4 p-6 space-y-5 ">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[var(--f-warn)22] flex items-center justify-center flex-shrink-0">
-            <AlertTriangle className="w-5 h-5 text-[var(--f-warn)]" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-[var(--f-warn)]">⚠ Extreme Ruling</h2>
-            <p className="text-xs text-[var(--f-text-2)] mt-0.5">This split is outside the normal 5–95% range</p>
-          </div>
-        </div>
-        <div className="bg-[var(--f-surface)] border border-[var(--f-line-strong)] rounded-xl p-4 space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-[var(--f-text-2)]">Payer (Buyer) receives</span>
-            <span className="font-bold text-[var(--f-text)] f-mono">{payerPct}%</span>
-          </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-[var(--f-text-2)]">Payee (Seller) receives</span>
-            <span className="font-bold text-[var(--f-text)] f-mono">{payeePct}%</span>
-          </div>
-        </div>
-        <p className="text-sm text-[var(--f-text-2)] leading-relaxed">This is an unusual split. Are you absolutely certain?</p>
-        <div className="flex gap-3 pt-1">
-          <Button variant="ghost" className="flex-1 border border-[var(--f-line-strong)] text-[var(--f-text-2)] hover:text-[var(--f-text)] hover:bg-[var(--f-line)]" onClick={onCancel}>Cancel</Button>
-          <Button className="flex-1 border border-[var(--f-bad)] bg-transparent text-[var(--f-bad)] hover:bg-[var(--f-bad)15] font-semibold" onClick={onConfirm}>
-            <ShieldAlert className="w-4 h-4 mr-2" /> Confirm Extreme Ruling
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function EscrowDisputeCard({ dispute }) {
-  const [expanded, setExpanded] = useState(false);
+function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
   const [ruling, setRuling] = useState('');
   const [notes, setNotes] = useState('');
   const [payerPct, setPayerPct] = useState(50);
-  const [extremeModalPending, setExtremeModalPending] = useState(null);
-  const qc = useQueryClient();
+  const [confirm, setConfirm] = useState(false);
+  const e = d.escrow;
+  const amount = e?.amountUsdc ?? null;
+  const refresh = () => qc.invalidateQueries({ queryKey: ['escrow-disputes'] });
 
-  const e = dispute.escrow || {};
-  const amount = num(e.amountUsdc);
-  const payeePct = 100 - (Number(payerPct) || 0);
-
-  const resolveMutation = useMutation({
-    mutationFn: /** @param {{ ruling: string, notes: string, payerPct: number, payeePct: number }} data */ ({ ruling, notes, payerPct, payeePct }) =>
-      financialApi.escrow.resolve(String(dispute.id), ruling, notes, payerPct, payeePct),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['escrow-disputes'] }); toast.success('Ruling issued — funds moved'); setExtremeModalPending(null); },
-    onError: (err) => toast.error(err.message || 'Resolution failed'),
+  const gate = useGate();
+  const planned = escrowRulingBody({ ruling, notes, payerPct });
+  const plan = escrowRulingPlan({ ruling, payerPct, amountUsdc: amount, feeUsdc: e?.feeUsdc ?? null, payer: e?.payer, payee: e?.payee });
+  const resolve = useMutation({
+    /** @param {{ ruling: string, rulingNotes: string, payerPct: number, payeePct: number }} b */
+    mutationFn: (b) => financialApi.escrow.resolve(d.id, b.ruling, b.rulingNotes, b.payerPct, b.payeePct),
+    onSuccess: (res, sent) => {
+      setConfirm(false);
+      const outcome = readEscrowRulingOutcome(res, sent);
+      if (outcome.kind === 'ours') toast.success(outcome.message);
+      else if (outcome.kind === 'already') toast.error(outcome.message, { duration: 15_000 });
+      else toast.warning(outcome.message, { duration: 15_000 });
+      refresh();
+    },
+    onError: (err) => {
+      setConfirm(false);
+      const status = /** @type {any} */ (err)?.statusCode;
+      if (status === 409) {
+        toast.error(`This dispute was already ruled, or its escrow can no longer be ruled on: ${err.message} Your ruling was not applied. The queue was refreshed.`, { duration: 15_000 });
+        refresh();
+        return;
+      }
+      if (typeof status === 'number' && status < 500) {
+        toast.error(status === 403 ? `Refused: ${err.message}` : err.message || 'The ruling was not issued.');
+        return;
+      }
+      // No answer, or a server failure: the funds may or may not have moved.
+      toast.warning(`No answer came back (${err.message || 'the request failed'}). The ruling may or may not have been made: the queue was refreshed, read where it stands before ruling again.`, { duration: 15_000 });
+      refresh();
+    },
+  });
+  const assign = useMutation({
+    mutationFn: () => financialApi.escrow.assign(d.id, me),
+    onSuccess: () => { toast.success('Assigned to you.'); refresh(); },
+    onError: (err) => toast.error(/** @type {any} */ (err)?.statusCode === 403 ? `Refused: ${err.message}` : err.message || 'Not assigned.'),
   });
 
-  const submit = (override = false) => {
-    const p = Number(payerPct) || 0;
-    if (ruling === 'SPLIT') {
-      if (!override && (p < 5 || p > 95)) { setExtremeModalPending({ payerPct: p, payeePct: 100 - p }); return; }
-      resolveMutation.mutate({ ruling, notes, payerPct: p, payeePct: 100 - p });
-      return;
-    }
-    resolveMutation.mutate({
-      ruling, notes,
-      payerPct: ruling === 'FULL_REFUND' ? 100 : 0,
-      payeePct: ruling === 'FULL_RELEASE' ? 100 : 0,
-    });
+  // Every ruling is confirmed first: who gets what, in USDC.
+  const issue = () => {
+    if (planned.error || !plan.ok) return;
+    setConfirm(true);
   };
-
-  const isResolved = dispute.status === 'RESOLVED';
+  const send = () => { if (planned.body) sendOnce(gate, resolve, planned.body); };
+  const [tone, label] = STATUS[d.status] || ['neutral', d.status || 'Unknown'];
 
   return (
-    <>
-      <ExtremeRulingModal pending={extremeModalPending} onConfirm={() => submit(true)} onCancel={() => setExtremeModalPending(null)} />
+    <Card data-testid={`escrow-dispute-${d.id}`}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+        className="w-full text-left flex items-start gap-3" style={{ padding: '14px 16px', cursor: 'pointer' }}>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Tag tone={tone}>{label}</Tag>
+            <span className="i-num" style={{ font: '600 15px/1.3 var(--font)', color: 'var(--text)' }}>{money(amount, 'USDC')}</span>
+            {e?.ticketName && <span style={{ font: '500 14px/1.3 var(--font)', color: 'var(--text-2)' }}>{e.ticketName}</span>}
+            <span className="i-small">raised <Ago iso={d.createdAt} /></span>
+          </div>
+          <div className="i-small flex items-center gap-2 flex-wrap" style={{ marginTop: 6, color: 'var(--text-2)' }}>
+            <Who party={e?.payer} fallback="Payer not named" /> <ArrowRight size={14} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} /> <Who party={e?.payee} fallback="Payee not named" />
+            {d.assignedTo && <span style={{ color: 'var(--text-3)' }}>· with <Who party={d.assignedTo} /></span>}
+          </div>
+        </div>
+        {open
+          ? <ChevronUp size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none' }} aria-hidden />
+          : <ChevronDown size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none' }} aria-hidden />}
+      </button>
 
-      <div className="az-card overflow-hidden transition-all duration-200">
-        {/* Collapsed header */}
-        <div className="p-4 flex items-start justify-between gap-4 cursor-pointer hover:bg-[var(--f-surface)] transition-colors" onClick={() => setExpanded(!expanded)}>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs f-mono text-[var(--f-text-2)] truncate">#{String(dispute.escrowId).slice(0, 8)}</span>
-              <Tag className={`text-xs border font-medium ${DISPUTE_STATUS_STYLE[dispute.status] || 'bg-[var(--f-line)] text-[var(--f-text-2)] border-[var(--f-line-strong)]'}`}>{dispute.status}</Tag>
-              <span className="text-sm font-bold text-[var(--f-text)]">{usdc(amount)}</span>
-            </div>
-            <div className="flex items-center gap-2 mt-2 text-xs text-[var(--f-text-3)]">
-              <span className="text-[var(--f-text-2)]">{e.payer?.username || '—'}</span>
-              <ArrowRight className="w-3 h-3" />
-              <span className="text-[var(--f-text-2)]">{e.payee?.username || '—'}</span>
+      {open && (
+        <div style={{ borderTop: '1px solid var(--line)', padding: 16 }} className="grid gap-5 lg:grid-cols-2">
+          <div className="grid gap-4 content-start">
+            <dl className="i-kv">
+              <Fact label="Held in escrow"><span className="i-num">{money(amount, 'USDC')}</span></Fact>
+              <Fact label="Escrow fee"><span className="i-num">{money(e?.feeUsdc, 'USDC')}</span></Fact>
+              <Fact label="Payer (buyer)"><Who party={e?.payer} /></Fact>
+              <Fact label="Payee (seller)"><Who party={e?.payee} /></Fact>
+              <Fact label="Funded">{e?.fundedAt ? new Date(e.fundedAt).toLocaleString() : '—'}</Fact>
+              <Fact label="Raised by"><Who party={d.raisedBy} /> {d.createdAt ? `on ${new Date(d.createdAt).toLocaleString()}` : ''}</Fact>
+              <Fact label="Escrow state">{e?.status ? sayEnum(e.status) : '—'}</Fact>
+              <Fact label="Assigned to">{d.assignedTo ? <Who party={d.assignedTo} /> : 'Nobody yet'}</Fact>
+            </dl>
+            <div className="i-well" style={{ padding: '12px 14px' }}>
+              <p className="i-caption">Why it was disputed</p>
+              <p style={{ margin: '4px 0 0', font: '400 14px/1.5 var(--font)', color: 'var(--text)' }}>{d.reason || 'No reason was given.'}</p>
             </div>
           </div>
-          <span className="text-xs text-[var(--f-text-3)] flex-shrink-0 mt-1">{expanded ? '▲ Collapse' : '▼ Review'}</span>
-        </div>
 
-        {expanded && (
-          <div className="border-t border-[var(--f-line)] p-4 space-y-4">
-            {/* Escrow details */}
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="bg-[var(--f-surface)] border border-[var(--f-line)] rounded-xl p-3">
-                <p className="text-[var(--f-text-3)]">Amount</p>
-                <p className="text-[var(--f-text)] font-bold f-mono mt-0.5">{usdc(amount)}</p>
-              </div>
-              <div className="bg-[var(--f-surface)] border border-[var(--f-line)] rounded-xl p-3">
-                <p className="text-[var(--f-text-3)]">Fee</p>
-                <p className="text-[var(--f-text)] font-bold f-mono mt-0.5">{usdc(e.feeUsdc)}</p>
-              </div>
-              <div className="bg-[var(--f-surface)] border border-[var(--f-line)] rounded-xl p-3">
-                <p className="text-[var(--f-text-3)]">Payer (Buyer)</p>
-                <p className="text-[var(--f-text)] mt-0.5">{e.payer?.username || '—'}</p>
-              </div>
-              <div className="bg-[var(--f-surface)] border border-[var(--f-line)] rounded-xl p-3">
-                <p className="text-[var(--f-text-3)]">Payee (Seller)</p>
-                <p className="text-[var(--f-text)] mt-0.5">{e.payee?.username || '—'}</p>
-              </div>
-            </div>
-
-            <div className="text-xs text-[var(--f-text-3)] space-y-1">
-              <p>Funded: <span className="text-[var(--f-text-2)]">{e.fundedAt ? new Date(e.fundedAt).toLocaleString() : '—'}</span></p>
-              <p>Raised: <span className="text-[var(--f-text-2)]">{dispute.createdAt ? new Date(dispute.createdAt).toLocaleString() : '—'}</span> by <span className="text-[var(--f-text-2)]">{dispute.raisedBy?.username || '—'}</span></p>
-              {e.ticket?.id && <p>Ticket: <span className="text-[var(--f-info)] f-mono">{e.ticket.name || e.ticket.id}</span></p>}
-            </div>
-
-            {/* Dispute reason */}
-            <div className="bg-[var(--f-surface)] border border-[var(--f-line)] rounded-xl p-3">
-              <p className="text-xs text-[var(--f-text-3)] mb-1">Dispute reason</p>
-              <p className="text-sm text-[var(--f-text)]">{dispute.reason || '—'}</p>
-            </div>
-
-            {isResolved ? (
-              <div className="bg-[var(--f-ok)10] border border-[var(--f-ok)30] rounded-xl p-3 space-y-1">
-                <p className="text-xs text-[var(--f-ok)] font-semibold flex items-center gap-1.5"><CheckCircle className="w-3.5 h-3.5" /> Resolved — {dispute.ruling}</p>
-                {dispute.ruling === 'SPLIT' && <p className="text-xs text-[var(--f-text-2)]">Payer {num(dispute.payerPct)}% · Payee {num(dispute.payeePct)}%</p>}
-                {dispute.rulingNotes && <p className="text-xs text-[var(--f-text-2)]">{dispute.rulingNotes}</p>}
-              </div>
-            ) : (<>
-              {/* Ruling selector */}
-              <div>
-                <p className="text-xs font-semibold text-[var(--f-text-3)] uppercase tracking-wider mb-2 flex items-center gap-1.5"><Scale className="w-3.5 h-3.5" /> Ruling</p>
-                <div className="grid grid-cols-3 gap-2">
+          <div className="grid gap-3 content-start">
+            {d.status === 'RESOLVED' ? (
+              <Notice tone="go" icon={CheckCircle2}>
+                <div className="i-banner__title">{RULING_WORDS[d.ruling] || (d.ruling ? sayEnum(d.ruling) : 'Ruled')}{d.resolvedAt ? ` · ${new Date(d.resolvedAt).toLocaleString()}` : ''}</div>
+                {d.ruling === 'SPLIT' && <div>Payer {d.payerPct ?? '—'}% · payee {d.payeePct ?? '—'}%</div>}
+                {d.rulingNotes && <div style={{ color: 'var(--text-2)' }}>{d.rulingNotes}</div>}
+              </Notice>
+            ) : !mayResolve ? (
+              <Notice tone="cool" icon={ShieldAlert}>{resolveOff || 'Your role can see this dispute but cannot rule on it (disputes.resolve).'}</Notice>
+            ) : (
+              <>
+                {me != null && d.assignedTo?.id !== me && (
+                  <div><Button size="sm" icon={UserCheck} loading={assign.isPending} onClick={() => assign.mutate()}>Assign to me</Button></div>
+                )}
+                <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Ruling">
                   {RULINGS.map((r) => (
-                    <button key={r.value} onClick={() => setRuling(r.value)}
-                            className={`text-left p-3 rounded-xl border transition-all ${ruling === r.value ? `${r.active} ${r.color}` : 'border-[var(--f-line)] text-[var(--f-text-3)] hover:border-[var(--f-line-strong)] hover:text-[var(--f-text-2)]'}`}>
-                      <p className="text-xs font-semibold">{r.label}</p>
-                      <p className="text-[10px] mt-0.5 opacity-80">{r.desc}</p>
-                    </button>
+                    <RulingChoice key={r.value} on={ruling === r.value} label={r.label} desc={r.desc} onPick={() => setRuling(r.value)} />
                   ))}
                 </div>
-              </div>
-
-              {/* Split inputs + preview */}
-              {ruling === 'SPLIT' && (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs text-[var(--f-text-2)] block mb-1">Payer %</label>
-                      <Input type="number" min={0} max={100} value={payerPct}
-                             onChange={(ev) => setPayerPct(Math.min(100, Math.max(0, parseInt(ev.target.value, 10) || 0)))}
-                             className="bg-[var(--f-bg)] border-[var(--f-line-strong)] text-[var(--f-text)] f-mono" />
+                {ruling === 'SPLIT' && (
+                  <div className="grid gap-2">
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="i-field">
+                        <span className="i-label">Payer %</span>
+                        <Input type="number" min={0} max={100} value={payerPct}
+                          onChange={(ev) => setPayerPct(Math.min(100, Math.max(0, parseInt(ev.target.value, 10) || 0)))} />
+                      </label>
+                      <label className="i-field">
+                        <span className="i-label">Payee %</span>
+                        <Input type="number" value={100 - payerPct} readOnly />
+                      </label>
                     </div>
-                    <div>
-                      <label className="text-xs text-[var(--f-text-2)] block mb-1">Payee %</label>
-                      <Input type="number" value={payeePct} readOnly
-                             className="bg-[var(--f-bg)] border-[var(--f-line-strong)] text-[var(--f-text-2)] f-mono" />
-                    </div>
+                    {plan.ok && (
+                      <p className="i-text" style={{ margin: 0 }}>
+                        {plan.lines.slice(0, 2).join(' ')}
+                      </p>
+                    )}
+                    {isExtremeSplit(payerPct) && <Notice tone="hold" icon={AlertTriangle}>Outside 5–95%: an extreme split. Read the confirmation with care.</Notice>}
                   </div>
-                  <div className="flex rounded-lg overflow-hidden h-2">
-                    <div className="bg-[var(--f-info)] transition-all" style={{ width: `${Math.min(100, Math.max(0, Number(payerPct) || 0))}%` }} />
-                    <div className="flex-1 bg-[var(--f-ok)]" />
-                  </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-[var(--f-info)]">Payer gets {usdc(amount * ((Number(payerPct) || 0) / 100))}</span>
-                    <span className="text-[var(--f-ok)]">Payee gets {usdc(amount * (payeePct / 100))}</span>
-                  </div>
-                  {(Number(payerPct) < 5 || Number(payerPct) > 95) && (
-                    <div className="flex items-center gap-2 bg-[var(--f-warn)15] border border-[var(--f-warn)40] rounded-xl px-3 py-2">
-                      <AlertTriangle className="w-3.5 h-3.5 text-[var(--f-warn)] flex-shrink-0" />
-                      <span className="text-xs text-[var(--f-warn)]">Extreme ruling — will require confirmation</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <Textarea value={notes} onChange={(ev) => setNotes(ev.target.value)}
-                        placeholder="Ruling notes (recorded in audit log)..."
-                        className="bg-[var(--f-bg)] border-[var(--f-line-strong)] text-[var(--f-text)] text-xs resize-none placeholder:text-[var(--f-text-3)]" rows={2} />
-
-              <Button onClick={() => submit(false)} disabled={!ruling || !notes.trim() || resolveMutation.isPending}
-                      className="w-full bg-[var(--f-ok)] hover:bg-[#00bf6f] text-[var(--f-bg)] font-semibold text-sm disabled:opacity-40">
-                <DollarSign className="w-3.5 h-3.5 mr-2" />
-                {resolveMutation.isPending ? 'Issuing…' : 'Issue Ruling'}
-              </Button>
-            </>)}
+                )}
+                <Textarea value={notes} onChange={(ev) => setNotes(ev.target.value)} rows={3} maxLength={2000} aria-label="Ruling notes"
+                  placeholder="Ruling notes (kept with the ruling and in the ticket)" />
+                <Button variant="primary" icon={Scale} loading={resolve.isPending} disabled={!!planned.error || !plan.ok} onClick={issue}>Issue ruling</Button>
+                {!plan.ok && ruling && <p style={{ margin: 0, font: '500 13px/1.45 var(--font)', color: 'var(--stop)' }}>{plan.lines[0] || plan.title}</p>}
+              </>
+            )}
           </div>
+        </div>
+      )}
+
+      <MoneyConfirmDialog
+        open={confirm}
+        plan={plan}
+        tone="danger"
+        confirmLabel={ruling === 'SPLIT' ? 'Confirm the split' : ruling === 'FULL_REFUND' ? 'Refund the payer' : 'Release to the payee'}
+        pending={resolve.isPending}
+        onClose={() => setConfirm(false)}
+        onConfirm={send}
+      >
+        {ruling === 'SPLIT' && isExtremeSplit(payerPct) && (
+          <p style={{ margin: 0, color: 'var(--hold)' }}>This split is outside 5–95%.</p>
         )}
-      </div>
-    </>
+      </MoneyConfirmDialog>
+    </Card>
   );
 }
 
 export default function EscrowDisputes() {
-  // The backend serves this queue in offset pages (default limit 20) and
-  // returns { page, limit, total, totalPages }. Without explicit paging the
-  // queue silently clamps to the first page.
+  const { user } = useAuth();
+  const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
-  const PAGE_SIZE = 100;
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['escrow-disputes', page],
-    queryFn: () => financialApi.escrow.disputes(undefined, page, PAGE_SIZE),
-    refetchInterval: 30_000,
-  });
-  const disputes = data?.disputes || [];
-  const pageMeta = data?.pagination || null;
-  const totalPages = Math.max(pageMeta?.totalPages || 1, 1);
-
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const disputedCount = disputes.filter((d) => d.escrow?.status === 'DISPUTED').length;
-  const adminReviewCount = disputes.filter((d) => d.escrow?.status === 'ADMIN_REVIEW').length;
-  const resolvedToday = disputes.filter((d) => d.status === 'RESOLVED' && d.resolvedAt && new Date(d.resolvedAt) >= today).length;
-  const totalValue = disputes.reduce((sum, d) => sum + num(d.escrow?.amountUsdc), 0);
-  const openDisputes = disputes.filter((d) => d.status !== 'RESOLVED');
+  const counts = useEscrowStatusCounts();
+  const list = useEscrowDisputeList(filter === 'all' ? undefined : filter, page, PAGE_SIZE);
+  const mayResolve = adminMay(user, 'disputes.resolve');
+  const resolveOff = whyNot(user, 'disputes.resolve');
+  const me = toNumber(/** @type {any} */ (user)?.id);
+  const c = counts.value;
+  const v = list.value;
 
   return (
-    <div className="space-y-6 ">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <div className="w-9 h-9 bg-[var(--f-bad)22] rounded-xl flex items-center justify-center az-glow-red">
-          <Lock className="w-4 h-4 text-[var(--f-bad)]" />
-        </div>
-        <div>
-          <h1 className="text-xl font-bold text-[var(--f-text)]">Escrow Dispute Queue</h1>
-          <p className="text-xs text-[var(--f-text-3)]">
-            <span className="text-[var(--f-bad)] font-semibold">{openDisputes.length}</span> open disputes
-            {totalPages > 1 && ' on this page'}
-          </p>
-        </div>
+    <div>
+      <PageHead
+        title="Escrow disputes"
+        lede="Smart-escrow disputes raised by customers, and the rulings that move their funds."
+        actions={<Button icon={RefreshCw} onClick={() => { counts.refetch(); list.refetch(); }}>Refresh</Button>}
+      />
+
+      <div className="i-stat-row">
+        <StatCard testId="escrow-pending" label="Waiting" icon={Hourglass} loading={counts.loading} refused={refusedBy(counts.error)} failed={counts.failed}
+          value={c ? count(c.PENDING) : null} tone={c && c.PENDING > 0 ? 'hold' : 'neutral'} hint="Raised, nobody on it yet" />
+        <StatCard testId="escrow-assigned" label="Assigned" icon={UserCheck} loading={counts.loading} refused={refusedBy(counts.error)} failed={counts.failed}
+          value={c ? count(c.ASSIGNED) : null} hint="With an admin" />
+        <StatCard testId="escrow-review" label="Under review" icon={Search} loading={counts.loading} refused={refusedBy(counts.error)} failed={counts.failed}
+          value={c ? count(c.UNDER_REVIEW) : null} />
+        <StatCard testId="escrow-resolved" label="Resolved" icon={CheckCircle2} loading={counts.loading} refused={refusedBy(counts.error)} failed={counts.failed}
+          value={c ? count(c.RESOLVED) : null} hint="All time" />
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {isLoading ? Array(4).fill(0).map((_, i) => <div key={i} className="az-card h-24 az-shimmer" />) : (<>
-          <StatCard label="Disputed" value={disputedCount} icon={ShieldAlert} color="red" />
-          <StatCard label="Admin Review" value={adminReviewCount} icon={Scale} color="amber" />
-          <StatCard label="Resolved Today" value={resolvedToday} icon={CheckCircle} color="emerald" />
-          <StatCard label="Total Escrow Value" value={usdc(totalValue)} icon={DollarSign} color="blue" />
-        </>)}
-      </div>
-
-      {/* List */}
-      <div className="space-y-3">
-        <h2 className="text-xs font-semibold text-[var(--f-text-3)] uppercase tracking-widest">Disputes</h2>
-        {isLoading && <div className="space-y-3">{[1, 2].map((i) => <div key={i} className="az-card h-20 az-shimmer" />)}</div>}
-        {disputes.map((d) => <EscrowDisputeCard key={d.id} dispute={d} />)}
-        {isError && (
-          <div className="text-center py-12 az-card">
-            <div className="w-10 h-10 bg-[var(--f-bad)22] rounded-xl flex items-center justify-center mx-auto mb-3">
-              <AlertTriangle className="w-5 h-5 text-[var(--f-bad)]" />
-            </div>
-            <p className="text-sm font-medium text-[var(--f-text)]">Failed to load the dispute queue</p>
-            <p className="text-xs text-[var(--f-text-3)] mt-1">
-              The queue is unavailable — do not treat it as empty. This is not an "all clear".
+      <section className="i-section" style={{ marginTop: 32 }} data-testid="escrow-list">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Disputes</h2>
+            <p className="i-section__lede">
+              {v && v.total !== null ? `${count(v.total)} ${filter === 'all' ? 'in all' : FILTERS.find((f) => f.value === filter)?.label.toLowerCase()}, newest first.` : 'Newest first.'}
             </p>
-            <Button variant="outline" size="sm" onClick={() => refetch()} className="mt-4 border-line text-ink-2">
-              Retry
-            </Button>
           </div>
-        )}
-        {!isLoading && !isError && disputes.length === 0 && (
-          <div className="text-center py-12 az-card">
-            <div className="w-10 h-10 bg-[var(--f-ok)22] rounded-xl flex items-center justify-center mx-auto mb-3">
-              <CheckCircle className="w-5 h-5 text-[var(--f-ok)]" />
-            </div>
-            <p className="text-sm font-medium text-[var(--f-text-2)]">No escrow disputes</p>
-            <p className="text-xs text-[var(--f-text-3)] mt-1">All escrows are healthy ✓</p>
-          </div>
-        )}
+          <Segmented options={FILTERS} value={filter} onChange={(x) => { setFilter(x); setPage(1); }} ariaLabel="Which disputes" />
+        </div>
 
-        {/* Offset pagination per the backend contract */}
-        {pageMeta && totalPages > 1 && (
-          <div className="flex items-center justify-between pt-2">
-            <span className="text-xs text-[var(--f-text-3)]">
-              Page {pageMeta.page} of {totalPages} · {pageMeta.total} disputes total
-            </span>
+        {list.loading ? <div className="grid gap-3">{[0, 1].map((i) => <div key={i} className="i-skel" style={{ height: 80, borderRadius: 'var(--r5)' }} />)}</div>
+          : list.failed || !v ? <Card><ReadFailed error={list.error} what="the escrow dispute queue" onRetry={() => list.refetch()} testId="escrow-list-failed" /></Card>
+            : v.items.length === 0 ? (
+              <Card>
+                <Empty icon={Lock} title={filter === 'all' ? 'No escrow has been disputed' : `No dispute is ${FILTERS.find((f) => f.value === filter)?.label.toLowerCase()}`}
+                  body="When a payer or payee disputes a smart escrow, it appears here." />
+              </Card>
+            ) : (
+              <div className="grid gap-3">
+                {v.items.map((d) => <EscrowDisputeCard key={d.id} d={d} mayResolve={mayResolve} resolveOff={resolveOff} me={me} />)}
+              </div>
+            )}
+
+        {v && v.totalPages > 1 && (
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <span className="i-small">Page {v.page} of {v.totalPages}</span>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" disabled={page <= 1 || isLoading} onClick={() => setPage(p => p - 1)} className="border-line text-ink-2 h-8">
-                Previous
-              </Button>
-              <Button variant="outline" size="sm" disabled={page >= totalPages || isLoading} onClick={() => setPage(p => p + 1)} className="border-line text-ink-2 h-8">
-                Next
-              </Button>
+              <Button size="sm" icon={ChevronLeft} disabled={page <= 1 || list.fetching} onClick={() => setPage((x) => x - 1)}>Newer</Button>
+              <Button size="sm" iconRight={ChevronRight} disabled={page >= v.totalPages || list.fetching} onClick={() => setPage((x) => x + 1)}>Older</Button>
             </div>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

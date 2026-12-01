@@ -1,276 +1,341 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { businessKyb } from '@/lib/api';
-import StatCard from '@/components/admin/StatCard';
-import { Button } from '@/components/forge';
-import { Skel } from '@/components/forge';
-import { Textarea } from '@/components/forge';
-import { Dialog, DialogContent } from '@/components/forge';
-import { FileCheck, CheckCircle2, XCircle, Eye, Building2, Clock } from 'lucide-react';
+/**
+ * Business KYB: a business's identity documents, one decision per document,
+ * then one for the business.
+ *
+ *   GET  /api/admin/business-kyb?status=&limit=50&cursor=   users.view
+ *   POST /api/admin/business-kyb/:documentId/review        users.kyc_approve (approve AND reject a document)
+ *   POST /api/admin/business-kyb/:bizId/approve            users.kyc_approve
+ *   POST /api/admin/business-kyb/:bizId/reject             users.kyc_reject
+ *   GET  /api/admin/businesses?kybStatus=&limit=1           the counts (its `total`)
+ */
+import { useMemo, useState } from 'react';
+import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { Building2, CheckCircle2, ChevronRight, Clock, FileCheck, FileX, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { businessKyb, businesses } from '@/lib/api';
+import { Button, Card, CardBody, Segmented, Skel, Tag } from '@/components/forge';
+import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import { DocPreview } from '@/components/compliance/DocPreview';
+import { DecisionDialog } from '@/components/compliance/DecisionDialog';
+import { useRights } from '@/components/compliance/useRights';
+import { countLabel, day, failureText, kybReady, readBusinessCount, readKybQueue, refusalOf } from '@/lib/readers/compliance';
+import { refreshQueueBadges } from '@/lib/readers/queueCounts';
 
-const DOC_TYPE_LABELS = {
-  BUSINESS_REGISTRATION_CERT: 'Business Registration Certificate',
-  DIRECTOR_ID_FRONT:          'Director ID — Front',
-  DIRECTOR_ID_BACK:           'Director ID — Back',
-  TAX_IDENTIFICATION:         'Tax Identification',
-  PROOF_OF_ADDRESS:           'Proof of Address',
-  SELFIE_WITH_ID:             'Selfie with ID',
-  OTHER:                      'Other Document',
-};
+const TABS = [
+  { value: 'PENDING', label: 'Waiting' },
+  { value: 'VERIFIED', label: 'Verified' },
+  { value: 'REJECTED', label: 'Rejected' },
+];
+const COUNTS = [
+  { kyb: 'PENDING', label: 'Waiting for review', icon: Clock, tone: 'hold' },
+  { kyb: 'VERIFIED', label: 'Verified', icon: CheckCircle2, tone: 'neutral' },
+  { kyb: 'REJECTED', label: 'Rejected', icon: XCircle, tone: 'neutral' },
+  { kyb: 'UNVERIFIED', label: 'Not sent yet', icon: Building2, tone: 'neutral' },
+];
+const DOC_TONE = { PENDING: ['warn', 'Waiting'], APPROVED: ['ok', 'Approved'], REJECTED: ['bad', 'Rejected'] };
 
-const KYB_STATUS_STYLE = {
-  PENDING:    'bg-[var(--f-warn-bg)] text-[var(--f-warn)] border-amber-500/30',
-  APPROVED:   'bg-[var(--f-ok-bg)] text-[var(--f-ok)] border-[var(--f-ok)]',
-  REJECTED:   'bg-[var(--f-bad-bg)] text-[var(--f-bad)] border-[var(--f-bad)]',
-  VERIFIED:   'bg-[var(--f-ok-bg)] text-[var(--f-ok)] border-[var(--f-ok)]',
-  UNVERIFIED: 'bg-surface-sunken text-ink-2 border-line',
-};
+/** @param {{ status: string }} props */
+const DocTag = ({ status }) => { const [tone, label] = DOC_TONE[status] || ['neutral', status]; return <Tag tone={tone}>{label}</Tag>; };
 
-// Maps the page's tab labels onto the backend KybStatus the queue filters by.
-const TAB_TO_STATUS = { PENDING: 'PENDING', APPROVED: 'VERIFIED', REJECTED: 'REJECTED' };
-
-function DocumentCard({ doc }) {
-  const [showRejectInput, setShowRejectInput] = useState(false);
-  const [notes, setNotes] = useState('');
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+function useInvalidate() {
   const qc = useQueryClient();
+  return () => {
+    qc.invalidateQueries({ queryKey: ['compliance', 'kyb'] });
+    qc.invalidateQueries({ queryKey: ['compliance', 'biz-count'] });
+    qc.invalidateQueries({ queryKey: ['biz-kyb'] });
+    qc.invalidateQueries({ queryKey: ['admin', 'stats'] });
+    // A verification decision changes what the menu's KYB badge counts.
+    refreshQueueBadges(qc, 'biz_kyb');
+  };
+}
 
-  const reviewMutation = useMutation({
-    mutationFn: /** @param {{ status: string, reviewNotes?: string }} data */ ({ status, reviewNotes }) => businessKyb.reviewDoc(doc.id, status, reviewNotes),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['biz-kyb'] }); toast.success('Document reviewed'); },
-    onError: (e) => toast.error(e.message || 'Review failed'),
+/**
+ * @param {object} props
+ * @param {any} props.doc
+ * @param {boolean} props.open   the business is waiting, so its documents can be decided
+ * @param {ReturnType<typeof useRights>} props.rights
+ */
+export function DocumentCard({ doc, open, rights }) {
+  const invalidate = useInvalidate();
+  // A decision on a document is confirmed first, approving as much as
+  // rejecting, and goes out once (the dialog's own gate).
+  const [deciding, setDeciding] = useState(/** @type {null | 'APPROVED' | 'REJECTED'} */ (null));
+  const [error, setError] = useState(/** @type {string | null} */ (null));
+  const review = useMutation({
+    mutationFn: /** @param {{ status: 'APPROVED' | 'REJECTED', notes?: string }} v */ (v) => businessKyb.reviewDoc(doc.id, v.status, v.notes),
+    onSuccess: (_d, v) => {
+      invalidate();
+      setDeciding(null);
+      toast.success(v.status === 'APPROVED' ? `${doc.label} approved` : `${doc.label} rejected`);
+    },
+    onError: (e) => {
+      rights.heard('users.kyc_approve', e);
+      setError(e.message || 'The decision was not made.');
+    },
   });
+  const may = rights.can('users.kyc_approve');
+  // Its name inside a sentence: only the first letter lowered, so "ID" stays "ID".
+  const named = doc.label ? doc.label[0].toLowerCase() + doc.label.slice(1) : 'this document';
 
   return (
-    <div className="bg-[var(--f-line)] border border-[var(--f-line-strong)] rounded-xl p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-[var(--f-text-2)]">{DOC_TYPE_LABELS[doc.documentType] || doc.documentType}</p>
-        <span className={`text-xs px-2 py-0.5 rounded-full border font-medium flex-shrink-0 ${KYB_STATUS_STYLE[doc.status]}`}>{doc.status}</span>
-      </div>
-
-      <div className="relative cursor-pointer rounded-lg overflow-hidden bg-[var(--f-surface-raised)] h-32 group"
-           onClick={() => setLightboxOpen(true)}>
-        <img src={doc.documentUrl} alt={doc.documentType}
-             className="w-full h-full object-cover group-hover:opacity-90 transition-opacity" />
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/50 transition-opacity">
-          <Eye className="w-6 h-6 text-[var(--f-text)]" />
+    <Card className="grid content-start gap-3 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="grid min-w-0 gap-0.5">
+          <h4 className="i-h3">{doc.label}</h4>
+          {doc.reviewedAt && <p className="i-small">Decided {day(doc.reviewedAt)}</p>}
         </div>
+        <DocTag status={doc.status} />
       </div>
-
-      {doc.reviewNotes && doc.status === 'REJECTED' && (
-        <p className="text-xs text-[var(--f-bad)]/80 bg-[var(--f-bad-bg)] border border-[var(--f-bad)] rounded-lg px-2.5 py-1.5">{doc.reviewNotes}</p>
+      <DocPreview url={doc.documentUrl} label={doc.label} />
+      {doc.reviewNotes && (
+        <p className="rounded-[var(--r2)] bg-[var(--surface-sunk)] px-3 py-2 text-[13px] text-[var(--text-2)]">{doc.reviewNotes}</p>
       )}
-
-      {doc.status === 'PENDING' && !showRejectInput && (
+      {open && doc.status === 'PENDING' && (may ? (
         <div className="flex gap-2">
-          <Button size="sm" onClick={() => reviewMutation.mutate({ status: 'APPROVED' })}
-                  disabled={reviewMutation.isPending}
-                  className="flex-1 bg-emerald-600/20 hover:bg-emerald-600/30 text-[var(--f-ok)] border border-emerald-600/30 h-8">
-            <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" /> Approve
-          </Button>
-          <Button size="sm" onClick={() => setShowRejectInput(true)}
-                  className="flex-1 bg-[var(--f-bad-bg)] hover:bg-[var(--f-bad-bg)] text-[var(--f-bad)] border border-[var(--f-bad)] h-8">
-            <XCircle className="w-3.5 h-3.5 mr-1.5" /> Reject
-          </Button>
+          <Button size="sm" icon={CheckCircle2} className="flex-1" disabled={review.isPending}
+            onClick={() => { setError(null); setDeciding('APPROVED'); }}>Approve</Button>
+          <Button size="sm" variant="danger" icon={FileX} className="flex-1" disabled={review.isPending}
+            onClick={() => { setError(null); setDeciding('REJECTED'); }}>Reject</Button>
         </div>
+      ) : (
+        <p className="i-small">{rights.why('users.kyc_approve')}</p>
+      ))}
+      <DecisionDialog
+        open={deciding === 'APPROVED'}
+        onClose={() => setDeciding(null)}
+        title={`Approve ${named}`}
+        body="It counts toward verifying the business. Once every document is approved, the business itself can be verified."
+        confirmLabel="Approve document"
+        pending={review.isPending}
+        error={error}
+        onConfirm={() => review.mutateAsync({ status: 'APPROVED' }).catch(() => undefined)}
+      />
+      <DecisionDialog
+        open={deciding === 'REJECTED'}
+        onClose={() => setDeciding(null)}
+        title={`Reject ${named}`}
+        body="The owner sees this note and can send the document again."
+        reason="required"
+        reasonLabel="What is wrong with it"
+        confirmLabel="Reject document"
+        tone="danger"
+        pending={review.isPending}
+        error={error}
+        onConfirm={(notes) => review.mutateAsync({ status: 'REJECTED', notes }).catch(() => undefined)}
+      />
+    </Card>
+  );
+}
+
+/**
+ * @param {object} props
+ * @param {any} props.biz
+ * @param {ReturnType<typeof useRights>} props.rights
+ * @param {() => void} props.onDone
+ */
+function ReviewPanel({ biz, rights, onDone }) {
+  const invalidate = useInvalidate();
+  const [deciding, setDeciding] = useState(/** @type {null | 'verify' | 'reject'} */ (null));
+  const [error, setError] = useState(/** @type {string | null} */ (null));
+  const ready = kybReady(biz.documents);
+  const waiting = biz.kybStatus === 'PENDING';
+
+  const approve = useMutation({
+    mutationFn: () => businessKyb.approve(biz.bizId),
+    onSuccess: () => { invalidate(); setDeciding(null); toast.success(`${biz.businessName} is verified`); onDone(); },
+    onError: (e) => { rights.heard('users.kyc_approve', e); setError(e.message); },
+  });
+  const reject = useMutation({
+    mutationFn: /** @param {string} reason */ (reason) => businessKyb.reject(biz.bizId, reason),
+    onSuccess: () => { invalidate(); setDeciding(null); toast.success(`${biz.businessName} was rejected`); onDone(); },
+    onError: (e) => { rights.heard('users.kyc_reject', e); setError(e.message); },
+  });
+  const pendingDocs = biz.documents.filter((d) => d.status === 'PENDING').length;
+
+  return (
+    <Card className="grid gap-5 p-5" data-testid="kyb-review">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="grid min-w-0 gap-1">
+          <h3 className="i-h2">{biz.businessName}</h3>
+          <p className="i-small">
+            <span className="i-code text-[var(--text-2)]">{biz.bizId}</span>
+            {biz.owner?.username && <> · @{biz.owner.username}</>}
+            {biz.owner?.email && <> · {biz.owner.email}</>}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Tag status={biz.kybStatus} />
+          <Link to={`/businesses/${encodeURIComponent(biz.bizId)}`} className="i-link inline-flex items-center gap-0.5 text-[14px]">
+            Open business <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+          </Link>
+        </div>
+      </div>
+
+      {biz.documents.length ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {biz.documents.map((d) => <DocumentCard key={d.id} doc={d} open={waiting} rights={rights} />)}
+        </div>
+      ) : (
+        <Empty icon={FileCheck} title="No documents sent" body="This business has not sent any documents yet, so it cannot be verified." />
       )}
 
-      {showRejectInput && (
-        <div className="space-y-2">
-          <Textarea placeholder="Reason for rejection..." value={notes} onChange={(e) => setNotes(e.target.value)}
-                    className="bg-[var(--f-surface-raised)] border-[var(--f-line-strong)] text-[var(--f-text)] text-xs min-h-[60px]" />
-          <div className="flex gap-2">
-            <Button size="sm" variant="ghost" onClick={() => { setShowRejectInput(false); setNotes(''); }} className="text-[var(--f-text-2)] h-8">Cancel</Button>
-            <Button size="sm" onClick={() => reviewMutation.mutate({ status: 'REJECTED', reviewNotes: notes })}
-                    disabled={!notes.trim() || reviewMutation.isPending}
-                    className="flex-1 bg-[var(--f-bad-bg)] text-[var(--f-bad)] border border-[var(--f-bad)] h-8">
-              Confirm Reject
-            </Button>
+      {waiting && (
+        <div className="grid gap-3 border-t border-[var(--line)] pt-5">
+          <p className="i-text">
+            {ready ? 'Every document is approved. Verify the business to make it public and let it take orders.'
+              : biz.documents.length === 0 ? 'Nothing to verify yet.'
+              : `${pendingDocs ? `${pendingDocs} document${pendingDocs === 1 ? '' : 's'} still waiting. ` : ''}Every document must be approved before the business can be verified.`}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {rights.can('users.kyc_approve') ? (
+              <Button variant="primary" icon={ShieldCheck} disabled={!ready} onClick={() => { setError(null); setDeciding('verify'); }}>Verify business</Button>
+            ) : <span className="i-small">{rights.why('users.kyc_approve')}</span>}
+            {rights.can('users.kyc_reject') ? (
+              <Button variant="danger" icon={XCircle} onClick={() => { setError(null); setDeciding('reject'); }}>Reject business</Button>
+            ) : <span className="i-small">{rights.why('users.kyc_reject')}</span>}
           </div>
         </div>
       )}
 
-      <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
-        <DialogContent className="max-w-3xl bg-[var(--f-surface-raised)] border-[var(--f-line-strong)]">
-          <img src={doc.documentUrl} alt={doc.documentType} className="w-full rounded-lg" />
-        </DialogContent>
-      </Dialog>
-    </div>
+      <DecisionDialog
+        open={deciding === 'verify'}
+        onClose={() => setDeciding(null)}
+        title={`Verify ${biz.businessName}`}
+        body="The business becomes verified and publicly visible, and can take orders. The owner is told."
+        confirmLabel="Verify business"
+        pending={approve.isPending}
+        error={error}
+        onConfirm={() => approve.mutateAsync().catch(() => undefined)}
+      />
+      <DecisionDialog
+        open={deciding === 'reject'}
+        onClose={() => setDeciding(null)}
+        title={`Reject ${biz.businessName}`}
+        body="Every document still waiting is rejected with it. The owner is told why and can send documents again."
+        reason="required"
+        reasonLabel="Why the business is rejected"
+        confirmLabel="Reject business"
+        tone="danger"
+        pending={reject.isPending}
+        error={error}
+        onConfirm={(reason) => reject.mutateAsync(reason).catch(() => undefined)}
+      />
+    </Card>
   );
 }
 
 export default function BusinessKYB() {
-  const [activeTab, setActiveTab] = useState('PENDING');
-  const [selectedId, setSelectedId] = useState(null);
-  const [rejectReason, setRejectReason] = useState('');
-  const [showRejectBizInput, setShowRejectBizInput] = useState(false);
-  const qc = useQueryClient();
+  const rights = useRights();
+  const [tab, setTab] = useState('PENDING');
+  const [selectedId, setSelectedId] = useState(/** @type {string | null} */ (null));
 
-  // The backend filters the queue server-side by a single KybStatus, so we run
-  // one query per status: the active tab drives the list, the other two feed the
-  // stat counts without an extra round-trip when the operator switches tabs.
-  const pendingQ  = useQuery({ queryKey: ['biz-kyb', 'PENDING'],  queryFn: () => businessKyb.queue('PENDING') });
-  const verifiedQ = useQuery({ queryKey: ['biz-kyb', 'VERIFIED'], queryFn: () => businessKyb.queue('VERIFIED') });
-  const rejectedQ = useQuery({ queryKey: ['biz-kyb', 'REJECTED'], queryFn: () => businessKyb.queue('REJECTED') });
-
-  const queues = {
-    PENDING:  pendingQ.data?.businesses || [],
-    VERIFIED: verifiedQ.data?.businesses || [],
-    REJECTED: rejectedQ.data?.businesses || [],
-  };
-  const isLoading = pendingQ.isLoading || verifiedQ.isLoading || rejectedQ.isLoading;
-
-  const activeList = queues[TAB_TO_STATUS[activeTab]];
-  const selectedBiz = [...queues.PENDING, ...queues.VERIFIED, ...queues.REJECTED]
-    .find((b) => b.id === selectedId) || null;
-
-  const pendingCount  = queues.PENDING.length;
-  const verifiedCount = queues.VERIFIED.length;
-  const rejectedCount = queues.REJECTED.length;
-  const totalCount    = pendingCount + verifiedCount + rejectedCount;
-
-  const approveBiz = useMutation({
-    mutationFn: /** @param {string | number} bizId */ (bizId) => businessKyb.approve(bizId),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['biz-kyb'] }); toast.success('Business KYB approved — status: VERIFIED'); setSelectedId(null); },
-    onError: (e) => toast.error(e.message || 'Approval failed'),
+  const counts = useQueries({
+    queries: COUNTS.map((c) => ({
+      queryKey: ['compliance', 'biz-count', { kybStatus: c.kyb }],
+      queryFn: () => businesses.find({ kybStatus: c.kyb, limit: '1' }),
+    })),
   });
 
-  const rejectBiz = useMutation({
-    mutationFn: /** @param {{ bizId: string | number, reason: string }} data */ ({ bizId, reason }) => businessKyb.reject(bizId, reason),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['biz-kyb'] }); toast.success('Business KYB rejected'); setSelectedId(null); setShowRejectBizInput(false); setRejectReason(''); },
-    onError: (e) => toast.error(e.message || 'Rejection failed'),
+  const queue = useInfiniteQuery({
+    queryKey: ['compliance', 'kyb', tab],
+    queryFn: ({ pageParam }) => businessKyb.queue(tab, pageParam),
+    initialPageParam: '',
+    getNextPageParam: (last) => { const r = readKybQueue(last); return r?.hasMore && r.nextCursor ? r.nextCursor : undefined; },
   });
 
-  const allDocsApproved = selectedBiz?.verificationDocuments?.length > 0 &&
-    selectedBiz.verificationDocuments.every((d) => d.status === 'APPROVED');
+  const read = useMemo(() => {
+    if (!queue.data) return null;
+    const pages = queue.data.pages.map(readKybQueue);
+    if (pages.some((p) => p == null)) return { unreadable: true, rows: [] };
+    return { unreadable: false, rows: pages.flatMap((p) => p.rows) };
+  }, [queue.data]);
+  const rows = read?.rows ?? [];
+  const selected = rows.find((b) => b.id === selectedId) || null;
+  const queueRefusal = refusalOf(queue.error);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--f-text)]">Business KYB Review</h1>
-          <p className="text-sm text-[var(--f-text-2)] mt-1">Verify business identity documents</p>
-        </div>
-        {pendingCount > 0 && <span className="text-xs bg-[var(--f-warn-bg)] text-[var(--f-warn)] border border-amber-500/30 rounded-full px-3 py-1 font-semibold">{pendingCount} Pending</span>}
+    <>
+      <PageHead
+        title="Business verification"
+        lede="Check each business's identity documents, then decide whether the business is verified."
+        actions={<Button icon={RefreshCw} onClick={() => { queue.refetch(); counts.forEach((c) => c.refetch()); }}>Refresh</Button>}
+      />
+
+      <div className="i-stat-row">
+        {COUNTS.map((c, i) => {
+          const q = counts[i];
+          const n = readBusinessCount(q.data);
+          return (
+            <StatCard key={c.kyb} label={c.label} icon={c.icon}
+              tone={c.tone === 'hold' && n ? 'hold' : 'neutral'}
+              value={countLabel(n)}
+              loading={q.isLoading}
+              failed={q.isError || (q.isSuccess && n == null)} />
+          );
+        })}
       </div>
 
-      {/* Stats row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {isLoading ? Array(4).fill(0).map((_, i) => <Skel key={i} className="h-24 rounded-2xl bg-[var(--f-line)]" />) : (<>
-          <StatCard label="Pending Review" value={pendingCount} icon={Clock} color="amber" />
-          <StatCard label="Verified" value={verifiedCount} icon={CheckCircle2} color="emerald" />
-          <StatCard label="Rejected" value={rejectedCount} icon={XCircle} color="red" />
-          <StatCard label="Total Loaded" value={totalCount} icon={Building2} color="blue" />
-        </>)}
-      </div>
-
-      {/* Tab bar */}
-      <div className="flex gap-1 bg-[var(--f-surface-raised)] border border-[var(--f-line-strong)] rounded-xl p-1 w-fit">
-        {['PENDING', 'APPROVED', 'REJECTED'].map((tab) => (
-          <button key={tab} onClick={() => { setActiveTab(tab); setSelectedId(null); }}
-                  className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${activeTab === tab ? 'bg-[var(--f-line-strong)] text-[var(--f-text)]' : 'text-[var(--f-text-3)] hover:text-[var(--f-text-2)]'}`}>
-            {tab.charAt(0) + tab.slice(1).toLowerCase()}
-          </button>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Business Queue List */}
-        <div className="space-y-3">
-          {isLoading ? Array(3).fill(0).map((_, i) => <Skel key={i} className="h-20 rounded-2xl bg-[var(--f-line)]" />) :
-           activeList.length === 0 ? (
-             <div className="text-center py-12 text-[var(--f-text-3)]">
-               <FileCheck className="w-8 h-8 mx-auto mb-3 opacity-40" />
-               <p className="text-sm">No {activeTab.toLowerCase()} submissions</p>
-             </div>
-           ) : activeList.map((biz) => (
-             <div key={biz.id} onClick={() => setSelectedId(biz.id)}
-                  className={`bg-[var(--f-surface-raised)] border rounded-2xl p-4 cursor-pointer transition-all hover:border-[var(--f-info)]/40 ${selectedId === biz.id ? 'border-[var(--f-info)]/60 bg-[var(--f-surface-sunken)]' : 'border-[var(--f-line-strong)]'}`}>
-               <div className="flex items-start justify-between gap-3">
-                 <div className="flex-1 min-w-0">
-                   <p className="text-sm font-semibold text-[var(--f-text)] truncate">{biz.businessName}</p>
-                   <p className="text-xs text-[var(--f-text-3)] mt-0.5 truncate">{biz.user?.username} · {biz.user?.email}</p>
-                   <p className="text-xs text-[var(--f-text-3)] mt-0.5">{biz.verificationDocuments?.length || 0} document(s)</p>
-                 </div>
-                 <span className={`text-xs px-2 py-0.5 rounded-full border font-medium flex-shrink-0 ${KYB_STATUS_STYLE[biz.kybStatus]}`}>{biz.kybStatus}</span>
-               </div>
-             </div>
-           ))
-          }
+      <section className="i-section" style={{ marginTop: 26 }}>
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Businesses</h2>
+            <p className="i-section__lede">Oldest first. Pick one to see its documents.</p>
+          </div>
+          <Segmented ariaLabel="KYB status" options={TABS} value={tab} onChange={(v) => { setTab(v); setSelectedId(null); }} />
         </div>
 
-        {/* Document Review Panel */}
-        <div className="lg:col-span-2">
-          {!selectedBiz ? (
-             <div className="bg-[var(--f-surface-raised)] border border-[var(--f-line-strong)] rounded-2xl p-12 text-center text-[var(--f-text-3)]">
-               <FileCheck className="w-10 h-10 mx-auto mb-4 opacity-30" />
-               <p className="text-sm">Select a business to review documents</p>
-             </div>
-          ) : (
-             <div className="bg-[var(--f-surface-raised)] border border-[var(--f-line-strong)] rounded-2xl p-5 space-y-5">
-               {/* Business header */}
-               <div className="flex items-center justify-between gap-3">
-                 <div className="min-w-0">
-                   <p className="text-base font-bold text-[var(--f-text)] truncate">{selectedBiz.businessName}</p>
-                   <p className="text-xs text-[var(--f-text-2)] mt-0.5">{selectedBiz.user?.username} · {selectedBiz.bizId}</p>
-                 </div>
-                 <span className={`text-xs px-2.5 py-1 rounded-full border font-medium flex-shrink-0 ${KYB_STATUS_STYLE[selectedBiz.kybStatus]}`}>{selectedBiz.kybStatus}</span>
-               </div>
+        {queue.isError && !queue.data ? (
+          <Card><Failed
+            title={queueRefusal ? 'You cannot see the KYB queue.' : 'The KYB queue could not be loaded.'}
+            body={failureText(queue.error)}
+            onRetry={queueRefusal ? undefined : () => queue.refetch()} /></Card>
+        ) : read?.unreadable ? (
+          <Card><Failed title="The KYB queue came back in a shape this page does not read." onRetry={() => queue.refetch()} /></Card>
+        ) : (
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(240px,340px)_1fr]">
+            <div className="grid gap-2" data-testid="kyb-list">
+              {queue.isLoading ? [0, 1, 2].map((i) => <Skel key={i} h={96} />)
+                : rows.length === 0 ? (
+                  <Card><Empty icon={FileCheck}
+                    title={tab === 'PENDING' ? 'No business is waiting' : tab === 'VERIFIED' ? 'No verified businesses' : 'No rejected businesses'}
+                    body={tab === 'PENDING' ? 'New submissions appear here as owners send their documents.' : undefined} /></Card>
+                ) : rows.map((b) => {
+                  const on = b.id === selectedId;
+                  const waiting = b.documents.filter((d) => d.status === 'PENDING').length;
+                  return (
+                    <button key={b.id} type="button" onClick={() => setSelectedId(b.id)} aria-pressed={on}
+                      className="i-card grid gap-1 p-4 text-left"
+                      style={on ? { borderColor: 'var(--accent-ink)', background: 'var(--accent-soft)' } : undefined}>
+                      <span className="flex items-start justify-between gap-2">
+                        <span className="i-h3 min-w-0 truncate">{b.businessName}</span>
+                        <Tag status={b.kybStatus} />
+                      </span>
+                      <span className="i-small truncate">
+                        {b.owner?.username ? `@${b.owner.username}` : 'Owner not sent'} · <span className="i-code text-[var(--text-2)]">{b.bizId}</span>
+                      </span>
+                      <span className="i-small i-num">
+                        {b.documents.length} document{b.documents.length === 1 ? '' : 's'}{waiting ? ` · ${waiting} waiting` : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+              {queue.hasNextPage && (
+                <Button variant="ghost" loading={queue.isFetchingNextPage} onClick={() => queue.fetchNextPage()}>Show more</Button>
+              )}
+              {queue.isFetchNextPageError && <Failed inline title={failureText(queue.error)} onRetry={() => queue.fetchNextPage()} />}
+            </div>
 
-               {/* Documents grid */}
-               {selectedBiz.verificationDocuments?.length ? (
-                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                   {selectedBiz.verificationDocuments.map((d) => <DocumentCard key={d.id} doc={d} />)}
-                 </div>
-               ) : (
-                 <p className="text-sm text-[var(--f-text-3)] text-center py-6">No documents submitted</p>
-               )}
-
-               {/* Overall business action */}
-               {selectedBiz.kybStatus === 'PENDING' && (
-                 <div className="border-t border-[var(--f-line-strong)] pt-4 space-y-3">
-                   <p className="text-xs text-[var(--f-text-2)]">After reviewing all documents above, make a final decision on this business.</p>
-                   {!allDocsApproved && (
-                     <div className="flex items-center gap-2 bg-[var(--f-warn-bg)] border border-amber-500/30 rounded-xl px-3 py-2">
-                       <Clock className="w-3.5 h-3.5 text-[var(--f-warn)] flex-shrink-0" />
-                       <span className="text-xs text-[var(--f-warn)]">All documents must be APPROVED before the business can be verified.</span>
-                     </div>
-                   )}
-                   {!showRejectBizInput ? (
-                     <div className="flex gap-3">
-                       <Button onClick={() => approveBiz.mutate(selectedBiz.bizId)}
-                               disabled={approveBiz.isPending || !allDocsApproved}
-                               className="flex-1 bg-emerald-600/20 hover:bg-emerald-600/30 text-[var(--f-ok)] border border-emerald-600/30 disabled:opacity-40">
-                         <CheckCircle2 className="w-4 h-4 mr-2" /> Approve Business
-                       </Button>
-                       <Button onClick={() => setShowRejectBizInput(true)}
-                               className="flex-1 bg-[var(--f-bad-bg)] hover:bg-[var(--f-bad-bg)] text-[var(--f-bad)] border border-[var(--f-bad)]">
-                         <XCircle className="w-4 h-4 mr-2" /> Reject Business
-                       </Button>
-                     </div>
-                   ) : (
-                     <div className="space-y-2">
-                       <Textarea placeholder="Reason for business rejection (required)..."
-                                 value={rejectReason} onChange={(e) => setRejectReason(e.target.value)}
-                                 className="bg-bg border-[var(--f-line-strong)] text-[var(--f-text)] text-sm" />
-                       <div className="flex gap-2">
-                         <Button variant="ghost" onClick={() => { setShowRejectBizInput(false); setRejectReason(''); }} className="text-[var(--f-text-2)]">Cancel</Button>
-                         <Button onClick={() => rejectBiz.mutate({ bizId: selectedBiz.bizId, reason: rejectReason })}
-                                 disabled={!rejectReason.trim() || rejectBiz.isPending}
-                                 className="flex-1 bg-[var(--f-bad-bg)] text-[var(--f-bad)] border border-[var(--f-bad)]">
-                           Confirm Reject Business
-                         </Button>
-                       </div>
-                     </div>
-                   )}
-                 </div>
-               )}
-             </div>
-          )}
-        </div>
-      </div>
-    </div>
+            <div>
+              {selected ? (
+                <ReviewPanel key={selected.id} biz={selected} rights={rights} onDone={() => setSelectedId(null)} />
+              ) : (
+                <Card><CardBody><Empty icon={FileCheck} title="Pick a business" body="Its documents, and the decision on it, appear here." /></CardBody></Card>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+    </>
   );
 }

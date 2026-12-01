@@ -2,10 +2,13 @@ import { z } from 'zod';
 
 const idSchema = z.union([z.string().min(1), z.number().int().positive()]);
 
+// adminFeeProfileController validScopes, as the server accepts them.
+export const FEE_PROFILE_SCOPES = /** @type {const} */ (['ALL', 'VENDOR_TIER', 'USER_TIER', 'INFLUENCER_REFERRAL', 'HOLIDAY', 'CUSTOM']);
+
 export const feeProfileSchema = z.object({
   id: idSchema,
   name: z.string(),
-  targetScope: z.enum(['ALL', 'HOLIDAY', 'CUSTOM']),
+  targetScope: z.enum(FEE_PROFILE_SCOPES),
   targetValue: z.string().nullable().optional(),
   platformFeePct: z.number().finite().nonnegative(),
   adminSplitPct: z.number().finite().nonnegative(),
@@ -28,7 +31,7 @@ export const feeProfileListResponseSchema = z.object({
 
 export const feeProfileWriteSchema = z.object({
   name: z.string().trim().min(1),
-  targetScope: z.enum(['ALL', 'HOLIDAY', 'CUSTOM']),
+  targetScope: z.enum(FEE_PROFILE_SCOPES),
   targetValue: z.string().nullable().optional(),
   platformFeePct: z.number().finite().min(0).max(1),
   adminSplitPct: z.number().finite().min(0).max(1),

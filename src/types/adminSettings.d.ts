@@ -2,6 +2,15 @@
  * Authoritative compile-time settings boundary for checked Admin Portal source.
  * Runtime validation remains in src/lib/settingsContracts.js.
  */
+/** A payment method as the server keeps it (PlatformSettings.supportedPaymentMethods). */
+export interface PaymentMethodDefinition {
+  key: string;
+  label: string;
+  riskLevel?: string;
+  requiredFields?: Array<{ name: string; label: string; type?: string; placeholder?: string }>;
+  [extra: string]: unknown;
+}
+
 export interface AdminSettings {
   p2pFeePct: number;
   bankMargin: number;
@@ -16,7 +25,7 @@ export interface AdminSettings {
   cryptoPlatformFeePct: number;
   withdrawalFeeByRiskTier: Record<string, number>;
   feeByPaymentMethod: Record<string, number>;
-  supportedPaymentMethods: string[];
+  supportedPaymentMethods: PaymentMethodDefinition[];
   gasFeeTrc20: number;
   gasFeeErc20: number;
   gasFeeBep20: number;
@@ -59,7 +68,7 @@ export interface AdminSettingsUpdate {
   cryptoPlatformFeePct?: number;
   withdrawalFeeByRiskTier?: Record<string, number>;
   feeByPaymentMethod?: Record<string, number>;
-  supportedPaymentMethods?: string[];
+  supportedPaymentMethods?: PaymentMethodDefinition[];
   gasFeeTrc20?: number;
   gasFeeErc20?: number;
   gasFeeBep20?: number;

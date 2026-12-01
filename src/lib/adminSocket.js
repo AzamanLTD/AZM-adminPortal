@@ -1,6 +1,5 @@
 import { io } from 'socket.io-client';
-
-const BASE_URL = import.meta.env.VITE_API_URL || 'https://azm-backend.onrender.com';
+import { API_BASE_URL as BASE_URL } from './apiBase';
 
 let socket = null;
 

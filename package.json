@@ -10,7 +10,8 @@
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc -p ./jsconfig.json",
     "preview": "vite preview",
-    "test": "vitest run src/lib"
+    "test": "vitest run src e2e/real/lib",
+    "test:real": "vitest run --config e2e/real/vitest.config.js"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^17.0.0",

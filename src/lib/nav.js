@@ -1,36 +1,194 @@
 /**
- * FORGE NAV — Admin portal navigation
+ * The admin portal's map: the one list every bar is drawn from.
+ *
+ * Three levels, each with one bar of its own:
+ *
+ *   category   the bar at the bottom (Home, Operations, Compliance, Money,
+ *              Merchants). Settings is a category too, opened from the
+ *              account menu.
+ *   section    the bar along the top: the parts of a category.
+ *   view       the bar at the side: the pages of a section, when it has more
+ *              than one.
+ *
+ * In code a category is a "domain", its sections are its "groups" and their
+ * pages are "items": the same shape the jump palette and the page registry
+ * (components/desk/pages.js) read.
+ *
+ * `count` names the queue whose count is the page's badge (lib/readers/
+ * queueCounts.js). Which pages an admin's role may read is not decided here:
+ * every page is listed for every admin, and one the role cannot read is
+ * switched off in its bar, with the reason (lib/rights.js pageRefusal). The
+ * admin portal hides nothing.
  */
+
 import {
-  LayoutDashboard, Swords, Lock, FileCheck, Users, Home, Bell,
-  TrendingUp, Wallet, Database, Sliders, Zap, PiggyBank, Siren,
-  Building2, Store, Bot, QrCode, FileText, Settings, ShieldCheck,
+  Banknote, Bell, Bot, Building2, Database, FileCheck, FlaskConical,
+  Gauge, House, Landmark, Layers, LayoutDashboard, Lock, MapPin, Network, Palette,
+  Percent, PiggyBank, QrCode, Scale, ScrollText, Server, Settings, ShieldCheck,
+  Siren, SlidersHorizontal, Store, Swords, TrendingUp, UserCheck, UserCog, Users,
+  Wallet, Workflow,
 } from 'lucide-react';
 
 export const DOMAINS = [
-  { id:'ops', label:'Operations', icon:LayoutDashboard, verticals:null, groups:[{ label:'Operations', items:[
-    { to:'/', label:'Command Center', icon:LayoutDashboard }, { to:'/war-room', label:'War Room', icon:Swords, count:'disputes' }, { to:'/escrow-disputes', label:'Escrow Disputes', icon:Lock, count:'escrow_disputes' },
-  ]}] },
-  { id:'compliance', label:'Compliance', icon:FileCheck, verticals:null, groups:[{ label:'Compliance', items:[
-    { to:'/business-kyb', label:'Business KYB', icon:FileCheck, count:'biz_kyb' }, { to:'/users', label:'Users & KYC', icon:Users, count:'kyc' }, { to:'/residency-queue', label:'Residency Queue', icon:Home }, { to:'/notifications', label:'Notifications', icon:Bell },
-  ]}] },
-  { id:'finance', label:'Finance', icon:Wallet, verticals:null, groups:[{ label:'Finance', items:[
-    { to:'/profits', label:'Revenue', icon:TrendingUp }, { to:'/withdrawals', label:'Withdrawals', icon:Wallet, count:'withdrawals' }, { to:'/pools', label:'Pool Monitor', icon:Database }, { to:'/fee-engine', label:'Fee Engine', icon:Sliders }, { to:'/fee-profiles', label:'Fee Profiles', icon:Zap }, { to:'/smart-escrow', label:'Smart Escrow', icon:ShieldCheck },
-  ]}] },
-  { id:'susu', label:'Susu', icon:PiggyBank, verticals:null, groups:[{ label:'Susu', items:[
-    { to:'/susu', label:'Susu Groups', icon:PiggyBank }, { to:'/susu-incidents', label:'Susu Incidents', icon:Siren },
-  ]}] },
-  { id:'merchants', label:'Merchants', icon:Building2, verticals:null, groups:[{ label:'Merchants', items:[
-    { to:'/businesses', label:'Businesses', icon:Building2 }, { to:'/storefronts', label:'Storefronts', icon:Store },
-  ]}] },
-  { id:'system', label:'System', icon:Settings, verticals:null, groups:[{ label:'System', items:[
-    { to:'/ai-ops', label:'AI Operations', icon:Bot }, { to:'/qr-forge', label:'QR Forge', icon:QrCode }, { to:'/audit-log', label:'Audit Log', icon:FileText }, { to:'/config', label:'System Config', icon:Settings },
-  ]}] },
-  { id:'workforce', label:'Workforce', icon:Users, verticals:null, groups:[{ label:'Workforce', items:[
-    { to:'/control-plane/workforce', label:'Staff & Access', icon:Users },
-  ]}] },
+  {
+    id: 'home', label: 'Home', icon: House, verticals: null,
+    groups: [
+      { id: 'today', label: 'Today', icon: LayoutDashboard, items: [
+        { to: '/', label: 'Command center', icon: LayoutDashboard },
+      ] },
+      { id: 'executive', label: 'Executive view', icon: Gauge, items: [
+        { to: '/control-plane/executive', label: 'Executive view', icon: Gauge },
+      ] },
+      { id: 'notifications', label: 'Notifications', icon: Bell, items: [
+        { to: '/notifications', label: 'Notifications', icon: Bell },
+      ] },
+    ],
+  },
+  {
+    id: 'operations', label: 'Operations', icon: Workflow, verticals: null,
+    groups: [
+      { id: 'disputes', label: 'Disputes', icon: Scale, items: [
+        { to: '/war-room', label: 'War room', icon: Swords, count: 'disputes' },
+        { to: '/escrow-disputes', label: 'Escrow disputes', icon: Lock, count: 'escrow_disputes' },
+      ] },
+      { id: 'susu', label: 'Susu', icon: PiggyBank, items: [
+        { to: '/susu', label: 'Groups', icon: Users },
+        { to: '/susu-incidents', label: 'Incidents', icon: Siren },
+      ] },
+      { id: 'control-plane', label: 'Control plane', icon: Network, items: [
+        { to: '/control-plane', label: 'Control plane', icon: Network },
+      ] },
+      { id: 'ai-ops', label: 'AI operations', icon: Bot, items: [
+        { to: '/ai-ops', label: 'AI operations', icon: Bot },
+      ] },
+    ],
+  },
+  {
+    id: 'compliance', label: 'Compliance', icon: ShieldCheck, verticals: null,
+    groups: [
+      { id: 'business-kyb', label: 'Business verification', icon: FileCheck, items: [
+        { to: '/business-kyb', label: 'Business verification', icon: FileCheck, count: 'biz_kyb' },
+      ] },
+      { id: 'users', label: 'Users and KYC', icon: UserCheck, items: [
+        { to: '/users', label: 'Users and KYC', icon: UserCheck, count: 'kyc' },
+      ] },
+      { id: 'residency', label: 'Residency', icon: MapPin, items: [
+        { to: '/residency-queue', label: 'Residency', icon: MapPin },
+      ] },
+    ],
+  },
+  {
+    id: 'money', label: 'Money', icon: Wallet, verticals: null,
+    groups: [
+      { id: 'revenue', label: 'Revenue', icon: TrendingUp, items: [
+        { to: '/profits', label: 'Revenue', icon: TrendingUp },
+      ] },
+      { id: 'withdrawals', label: 'Withdrawals', icon: Banknote, items: [
+        { to: '/withdrawals', label: 'Withdrawals', icon: Banknote, count: 'withdrawals' },
+      ] },
+      { id: 'pools', label: 'Pools', icon: Database, items: [
+        { to: '/pools', label: 'Pools', icon: Database },
+      ] },
+      { id: 'fees', label: 'Fees', icon: Percent, items: [
+        { to: '/fee-lab', label: 'Fee lab', icon: FlaskConical },
+        { to: '/fee-engine', label: 'Fee engine', icon: SlidersHorizontal },
+        { to: '/fee-profiles', label: 'Fee profiles', icon: Layers },
+      ] },
+      { id: 'rules', label: 'Rules', icon: Landmark, items: [
+        { to: '/money-settings', label: 'Money settings', icon: Landmark },
+        { to: '/smart-escrow', label: 'Smart escrow', icon: ShieldCheck },
+      ] },
+    ],
+  },
+  {
+    id: 'merchants', label: 'Merchants', icon: Building2, verticals: null,
+    groups: [
+      // A business's own page (/businesses/:bizId) belongs to Businesses.
+      { id: 'businesses', label: 'Businesses', icon: Building2, items: [
+        { to: '/businesses', label: 'Businesses', icon: Building2 },
+      ] },
+      { id: 'storefronts', label: 'Storefronts', icon: Store, items: [
+        { to: '/storefronts', label: 'Storefronts', icon: Store },
+      ] },
+      { id: 'qr', label: 'QR codes', icon: QrCode, items: [
+        { to: '/qr-forge', label: 'QR codes', icon: QrCode },
+      ] },
+    ],
+  },
+  {
+    // Not in the bottom bar: opened from the account menu.
+    id: 'settings', label: 'Settings', icon: Settings, verticals: null, bar: false,
+    groups: [
+      { id: 'platform', label: 'Platform', icon: Server, items: [
+        { to: '/config', label: 'System config', icon: Settings },
+        { to: '/audit-log', label: 'Audit log', icon: ScrollText },
+      ] },
+      { id: 'team', label: 'Team', icon: UserCog, items: [
+        { to: '/control-plane/workforce', label: 'Staff and access', icon: UserCog },
+      ] },
+      { id: 'look', label: 'Look', icon: Palette, items: [
+        { to: '/appearance', label: 'Appearance', icon: Palette },
+      ] },
+    ],
+  },
 ];
 
-export function resolveNav({ counts = {}, ..._rest } = {}) {
-  return DOMAINS.map(d => ({ ...d, groups: d.groups.map(g => ({ ...g, items: g.items.map(i => ({ ...i, badge: i.count ? counts[i.count] : undefined })) })) }));
+/**
+ * The map, with each page's badge: the count of its queue, when known.
+ * Every admin sees every page; the desk switches off the ones a role cannot
+ * read (lib/rights.js), with the reason.
+ * @param {{ counts?: Record<string, number|string|undefined> }} [opts]
+ */
+export function resolveNav({ counts = {} } = {}) {
+  return DOMAINS.map((d) => ({
+    ...d,
+    groups: d.groups.map((g) => ({
+      ...g,
+      items: g.items.map((i) => ({ ...i, badge: i.count ? counts[i.count] : undefined })),
+    })),
+  }));
+}
+
+const tidy = (path) => (path.length > 1 ? path.replace(/\/+$/, '') : path) || '/';
+const within = (path, to) => path === to || (to !== '/' && path.startsWith(`${to}/`));
+
+/**
+ * Where an address is on the map: its category, its section and the page.
+ * The longest page address it starts with wins, so /control-plane/executive
+ * is the Executive view and not the Control plane, and /businesses/BIZ-1 is
+ * Businesses. Null when the address is on no bar.
+ *
+ * @param {Array<any>} nav   a resolved map (resolveNav)
+ * @param {string} pathname
+ */
+export function locate(nav, pathname) {
+  const path = tidy(String(pathname || '/').split(/[?#]/)[0]);
+  let best = null;
+  nav.forEach((category) => category.groups.forEach((section) => section.items.forEach((item) => {
+    if (within(path, item.to) && (!best || item.to.length > best.item.to.length)) best = { category, section, item };
+  })));
+  return best;
+}
+
+/** The categories the bottom bar shows (Settings opens from the account menu). */
+export const barCategories = (nav) => nav.filter((d) => d.bar !== false);
+
+/** Where a section opens: its first page this person may open. */
+export function sectionHref(section, refusal) {
+  const open = section.items.find((i) => !refusal?.(i.to));
+  return open ? open.to : null;
+}
+
+/**
+ * Where each category was left, after the address moved to `here`: the
+ * category in use remembers its page, unless that page is refused.
+ * @param {Record<string, string>} lastIn
+ * @param {{ category: { id: string }, item: { to: string } } | null} here
+ * @param {string} at   the address, with its query
+ * @param {(to: string) => (string|null)} [refusal]
+ * @returns {Record<string, string>}
+ */
+export function leftAt(lastIn, here, at, refusal) {
+  if (!here || refusal?.(here.item.to)) return lastIn;
+  return lastIn[here.category.id] === at ? lastIn : { ...lastIn, [here.category.id]: at };
 }

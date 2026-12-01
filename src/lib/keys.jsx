@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
+import { usePaneActive } from '@/lib/paneActive';
 
 const ScopeCtx = createContext(['global']);
 
@@ -13,7 +14,9 @@ const isTyping = el =>
 
 export function useKey(scope, key, handler, deps = []) {
   const scopes = useContext(ScopeCtx);
-  const active = scopes[scopes.length - 1] === scope;
+  // A page folded on the desk hears no shortcuts.
+  const inUse = usePaneActive();
+  const active = inUse && scopes[scopes.length - 1] === scope;
   useEffect(() => {
     if (!active) return;
     const on = e => {
@@ -31,7 +34,10 @@ export function useKey(scope, key, handler, deps = []) {
 export function useSequence(seq, handler, timeout = 800) {
   const buf = useRef(/** @type {string[]} */ ([]));
   const t = useRef(/** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined));
+  const inUse = usePaneActive();
   useEffect(() => {
+    // Nothing to do, or folded on the desk: do not listen at all.
+    if (!inUse || typeof handler !== 'function') return undefined;
     const on = e => {
       if (isTyping(e.target) || e.metaKey || e.ctrlKey) return;
       buf.current.push(e.key.toLowerCase());
@@ -45,5 +51,5 @@ export function useSequence(seq, handler, timeout = 800) {
       document.removeEventListener('keydown', on);
       clearTimeout(t.current);
     };
-  }, [handler, seq, timeout]);
+  }, [handler, seq, timeout, inUse]);
 }

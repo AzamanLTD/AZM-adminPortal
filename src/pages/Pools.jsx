@@ -1,226 +1,335 @@
-import { useSystemHealth, useStats } from '@/lib/useAdminData';
-import PoolBar from '@/components/admin/PoolBar';
-import { AlertTriangle, RefreshCw, ArrowUpDown, ShoppingCart } from 'lucide-react';
-import { useState } from 'react';
-import { Button } from '@/components/forge';
-import { Input } from '@/components/forge';
+/**
+ * Pool Monitor: the four system pools, the rate the app quotes, and the two
+ * treasury entries an operator makes by hand.
+ *
+ * GET /api/admin/system-health (reports.view) sends each pool as a number:
+ * master crypto, hot wallet and profit & fees in USDC, and the fiat pool in
+ * its own unit (GHS once the GHS authority is on, when it is left out of the
+ * USDC total). GET /api/admin/payouts/settings (withdrawals.review) gives the
+ * fiat pool's alert floor in the same unit.
+ *
+ * POST /api/war-room/corporate-purchase credits the master crypto pool (it
+ * needs an Idempotency-Key, one per purchase); POST /api/war-room/cold-storage
+ * only records a hardware-wallet movement made elsewhere. Both need
+ * fees.manage (routes/warRoomRoutes.js), so they are offered only to an admin
+ * known to hold it (lib/rights).
+ */
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { AlertTriangle, ArrowUpDown, Banknote, Coins, Flame, Landmark, PiggyBank, RefreshCw, ShoppingCart, Sigma } from 'lucide-react';
+import {
+  Button, Card, CardBody, CardHead, CardTitle, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader,
+  DialogTitle, Field, Input,
+} from '@/components/forge';
+import { Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import api from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
+import { useGate } from '@/lib/inFlight';
+import { whyNot } from '@/lib/rights';
+import {
+  coldStorageBody, corporatePurchaseBody, formatMoney, holdsRight, poolsTotalHint, readColdStorage, readCorporatePurchase,
+  readPayoutSettings, readSystemHealth, refusalOf,
+} from '@/lib/readers/finance';
+
+const EMPTY_BUY = { usdcAmount: '', fiatSentTotal: '', discountRate: '', actualMarketRate: '' };
+const EMPTY_COLD = { amountUsdc: '', direction: 'TO_COLD', notes: '' };
+
+/** The server's names for a rate source and the engine's state, in words. */
+const WORDS = /** @type {Record<string, string>} */ ({
+  KOTANI_PAY: 'Kotani Pay', BINANCE_P2P: 'Binance P2P', AZM_ADMIN_OVERRIDE: 'Set by an admin', AZM_ADMIN_MOCK: 'Admin test rate', MOCK: 'Test rate',
+});
+/** @param {string | null} code */
+const words = (code) => {
+  if (!code) return null;
+  if (WORDS[code]) return WORDS[code];
+  if (!/^[A-Z0-9_]+$/.test(code)) return code;
+  const s = code.toLowerCase().replace(/_/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+/** @param {string | null} at */
+const ago = (at) => (at ? new Date(at).toLocaleString() : 'not recorded');
+/** A fresh key for one purchase (reused if that same purchase is resent). */
+const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `cp-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function Pools() {
-  const { data: health = {}, isLoading, isError, error, refetch } = useSystemHealth();
-  const { data: stats = {} } = useStats();
-  const [corpForm, setCorpForm] = useState({ discountRate: '', marketRate: '', usdcAmount: '', fiatSent: '' });
-  const [coldForm, setColdForm] = useState({ direction: 'HOT_TO_COLD', amount: '', note: '' });
-  const [submitting, setSubmitting] = useState(false);
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  const treasuryOff = holdsRight(user, 'fees.manage') ? null : whyNot(user, 'fees.manage');
+  const health = useQuery({
+    // Its own key: useSystemHealth caches the raw answer under ['admin', 'health'].
+    queryKey: ['admin', 'health', 'pools'],
+    queryFn: async () => {
+      const read = readSystemHealth(await api.admin.systemHealth());
+      if (!read) throw new Error('The system health answer was not in the shape this page reads.');
+      return read;
+    },
+    refetchInterval: 15_000,
+  });
+  const payout = useQuery({
+    queryKey: ['admin', 'payout-settings', 'read'],
+    queryFn: async () => {
+      const read = readPayoutSettings(await api.payouts.getSettings());
+      if (!read) throw new Error('The payout settings answer was not in the shape this page reads.');
+      return read;
+    },
+    staleTime: 60_000,
+  });
 
-  const pools = health.pools || {};
-  const rate = stats.ghsRate || 12.5;
+  const h = health.data;
+  const loading = health.isLoading;
+  const failed = health.isError;
+  const err = refusalOf(health.error);
 
-  const totalSystemUSD =
-    (pools.masterCrypto?.balance || 0) +
-    (pools.hotWallet?.balance || 0) +
-    (pools.fiatPool?.balance || 0) / rate +
-    (pools.profitFees?.balance || 0);
-
-  async function submitCorpPurchase(e) {
-    e.preventDefault();
-    if (submitting) return;
-    const { discountRate, marketRate, usdcAmount, fiatSent } = corpForm;
-    if (!discountRate || !marketRate || !usdcAmount || !fiatSent) {
-      toast.error('All fields are required');
-      return;
-    }
-    if (parseFloat(discountRate) <= 0 || parseFloat(marketRate) <= 0) {
-      toast.error('Rates must be greater than zero');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await api.warRoom.corporatePurchase({ ...corpForm, source: 'KOTANI' });
-      toast.success('Corporate purchase logged');
-      setCorpForm({ discountRate: '', marketRate: '', usdcAmount: '', fiatSent: '' });
-    } catch (err) {
-      toast.error(err?.response?.data?.message || err.message || 'Failed to log corporate purchase');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function submitColdStorage(e) {
-    e.preventDefault();
-    if (submitting) return;
-    if (!coldForm.amount || parseFloat(coldForm.amount) <= 0) {
-      toast.error('Amount must be greater than zero');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await api.warRoom.coldStorage(coldForm);
-      toast.success('Cold storage transfer logged');
-      setColdForm({ direction: 'HOT_TO_COLD', amount: '', note: '' });
-    } catch (err) {
-      toast.error(err?.response?.data?.message || err.message || 'Failed to log cold storage transfer');
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const fiat = h?.fiatPool;
+  const floor = payout.data?.pool;
+  const fiatLow = fiat?.value != null && floor?.alertThreshold != null && floor.currency === fiat.unit && fiat.value < floor.alertThreshold;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--f-text)]">Pool Monitor</h1>
-          <p className="text-sm text-ink-2 mt-1">Total system value: <span className="text-[var(--f-ok)] font-bold">${totalSystemUSD.toLocaleString()} USD</span></p>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()} className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-          <RefreshCw className="w-3.5 h-3.5 mr-2" /> Refresh
-        </Button>
-      </div>
+    <div>
+      <PageHead
+        title="Pools"
+        lede="What each system pool holds now, each in its own currency, and the treasury entries made by hand."
+        actions={<Button icon={RefreshCw} loading={health.isFetching && !loading} onClick={() => health.refetch()}>Refresh</Button>}
+      />
 
-      {/* Loading state */}
-      {isLoading && (
-        <div className="flex items-center justify-center py-12">
-          <div className="w-6 h-6 border-2 border-line border-t-emerald-400 rounded-full animate-spin" />
+      <section className="i-section">
+        <div className="i-stat-row">
+          <StatCard label="Master crypto" value={h ? formatMoney(h.masterCryptoUsdc, 'USDC') : null} hint="USDC, cold and corporate" icon={Landmark} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.masterCryptoUsdc == null)} />
+          <StatCard label="Hot wallet" value={h ? formatMoney(h.hotWalletUsdc, 'USDC') : null} hint="USDC, on-chain payouts" icon={Flame} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.hotWalletUsdc == null)} />
+          <StatCard
+            label="Fiat pool"
+            value={fiat?.value != null ? formatMoney(fiat.value, fiat.unit === 'GHS' ? 'GHS' : 'USDC') : 'Not known'}
+            hint={fiat ? (fiat.value == null ? 'The server could not establish the pool state.' : fiat.regime === 'GHS_AUTHORITY' ? 'GHS, mobile-money payouts' : 'Legacy pool, in USDC') : undefined}
+            tone={fiatLow ? 'stop' : 'neutral'}
+            icon={Banknote} loading={loading} refused={refusedBy(health.error)} failed={failed}
+          />
+          <StatCard label="Profit and fees" value={h ? formatMoney(h.profitFeesUsdc, 'USDC') : null} hint="USDC" icon={PiggyBank} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.profitFeesUsdc == null)} />
+          <StatCard
+            label="System total"
+            value={h ? formatMoney(h.totalUsdc, 'USDC') : null}
+            hint={h ? poolsTotalHint(h) : undefined}
+            icon={Sigma} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.totalUsdc == null)}
+          />
         </div>
-      )}
+      </section>
 
-      {/* Error state */}
-      {isError && (
-        <div className="bg-[var(--f-bad-bg)] border border-[var(--f-bad)] rounded-xl p-4 flex items-start gap-3">
-          <AlertTriangle className="w-4 h-4 text-[var(--f-bad)] mt-0.5 flex-shrink-0" />
-          <div>
-            <p className="text-sm font-semibold text-[var(--f-bad)]">Failed to load pool data</p>
-            <p className="text-xs text-ink-2 mt-1">{error?.message || 'Server error — try refreshing'}</p>
-          </div>
-        </div>
-      )}
-
-      {/* Pool health */}
-      {!isLoading && !isError && (
+      {failed ? (
+        <section className="i-section">
+          <Failed
+            title={err.status === 403 ? 'The server refused: this page needs the reports.view permission.' : 'The pools could not be loaded just now.'}
+            body={err.message}
+            onRetry={() => health.refetch()}
+          />
+        </section>
+      ) : (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <PoolBar label="Master Crypto (USDC — Kotani/Cold)" balance={pools.masterCrypto?.balance || 0} currency="USDC" max={100000} status={pools.masterCrypto?.status} />
-            <PoolBar label="Hot Wallet (USDC — Tatum)" balance={pools.hotWallet?.balance || 0} currency="USDC" max={20000} status={pools.hotWallet?.status} />
-            <PoolBar label="Fiat Pool (MTN MoMo — GHS)" balance={pools.fiatPool?.balance || 0} currency="GHS" max={500000} status={pools.fiatPool?.status} />
-            <PoolBar label="Profit & Fees Pool" balance={pools.profitFees?.balance || 0} currency="USD" max={50000} status={pools.profitFees?.status} />
-          </div>
-
-          {/* Low pool warning */}
-          {pools.fiatPool?.status === 'WARNING' && (
-            <div className="bg-[var(--f-warn-bg)] border border-amber-500/30 rounded-xl p-4 flex items-start gap-3">
-              <AlertTriangle className="w-4 h-4 text-[var(--f-warn)] mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-sm font-semibold text-[var(--f-warn)]">Fiat Pool Running Low</p>
-                <p className="text-xs text-ink-2 mt-1">MTN MoMo fiat pool is below the replenishment threshold. Consider transferring funds from the bank account to the MoMo wallet.</p>
+          {fiatLow && floor && fiat && (
+            <section className="i-section">
+              <div className="i-banner i-banner--stop" role="status">
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+                <div className="i-banner__body">{`The fiat pool is below its alert floor of ${formatMoney(floor.alertThreshold, fiat.unit === 'GHS' ? 'GHS' : 'USDC')}. Top up the mobile-money float before payouts stall.`}</div>
               </div>
-            </div>
+            </section>
+          )}
+          {payout.isError && (
+            <section className="i-section">
+              <Failed inline title={`The fiat pool's alert floor could not be read: ${refusalOf(payout.error).message}`} onRetry={() => payout.refetch()} />
+            </section>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Corporate USDC Purchase (Kotani) */}
-            <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5">
-              <div className="flex items-center gap-2 mb-4">
-                <ShoppingCart className="w-4 h-4 text-[var(--f-ok)]" />
-                <h2 className="text-sm font-semibold text-ink-2">Buy USDC (Kotani Corporate Rate)</h2>
+          <section className="i-section">
+            <div className="i-section__head">
+              <div>
+                <h2 className="i-h2">Rates and engine</h2>
+                <p className="i-section__lede">The cedi rates the app quotes and when the engine last did something.</p>
               </div>
-              <form onSubmit={submitCorpPurchase} className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs text-ink-2 block mb-1">Corporate Rate (GHS/USD)</label>
-                    <Input
-                      className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-sm"
-                      placeholder="12.20"
-                      value={corpForm.discountRate}
-                      onChange={(e) => setCorpForm({ ...corpForm, discountRate: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-ink-2 block mb-1">Market Rate (GHS/USD)</label>
-                    <Input
-                      className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-sm"
-                      placeholder="12.50"
-                      value={corpForm.marketRate}
-                      onChange={(e) => setCorpForm({ ...corpForm, marketRate: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-ink-2 block mb-1">USDC Amount</label>
-                    <Input
-                      className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-sm"
-                      placeholder="5000"
-                      value={corpForm.usdcAmount}
-                      onChange={(e) => setCorpForm({ ...corpForm, usdcAmount: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-ink-2 block mb-1">GHS Sent</label>
-                    <Input
-                      className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-sm"
-                      placeholder="61000"
-                      value={corpForm.fiatSent}
-                      onChange={(e) => setCorpForm({ ...corpForm, fiatSent: e.target.value })}
-                    />
-                  </div>
-                </div>
-                {corpForm.discountRate && corpForm.marketRate && corpForm.usdcAmount && (
-                  <div className="bg-[var(--f-surface-sunken)] rounded-lg p-3 text-xs space-y-1">
-                    <p className="text-ink-2">Savings vs market:</p>
-                    <p className="text-[var(--f-ok)] font-semibold">
-                      ₵{((parseFloat(corpForm.marketRate) - parseFloat(corpForm.discountRate)) * parseFloat(corpForm.usdcAmount)).toFixed(2)} GHS saved
-                    </p>
-                  </div>
+            </div>
+            <Card>
+              <CardBody>
+                {loading || !h ? <div className="i-skel" style={{ height: 72 }} /> : (
+                  <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4" style={{ margin: 0 }}>
+                    <Fact label="Retail rate (sell USDC)" value={h.oracle.retail != null ? `1 USDC = ${formatMoney(h.oracle.retail, 'GHS')}` : 'Not set'} />
+                    <Fact label="Corporate rate (buy USDC)" value={h.oracle.corporate != null ? `1 USDC = ${formatMoney(h.oracle.corporate, 'GHS')}` : 'Not set'} />
+                    <Fact label="Rate source" value={words(h.oracle.source) || 'Unknown'} note={h.oracle.lastExternalSync ? `Last market reading ${ago(h.oracle.lastExternalSync)}` : 'No market reading recorded'} />
+                    <Fact label="Engine" value={words(h.engine.status) || 'Unknown'} note={`Last trade ${ago(h.engine.lastTrade)} · last deposit ${ago(h.engine.lastDeposit)}`} />
+                  </dl>
                 )}
-                <Button type="submit" className="w-full bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)] text-sm" disabled={submitting}>
-                  {submitting ? 'Logging…' : 'Log Purchase'}
-                </Button>
-              </form>
-            </div>
+              </CardBody>
+            </Card>
+          </section>
 
-            {/* Cold Storage Transfer */}
-            <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-5">
-              <div className="flex items-center gap-2 mb-4">
-                <ArrowUpDown className="w-4 h-4 text-[var(--f-tint-color)]" />
-                <h2 className="text-sm font-semibold text-ink-2">Cold Storage Transfer</h2>
+          <section className="i-section">
+            <div className="i-section__head">
+              <div>
+                <h2 className="i-h2">Treasury entries</h2>
+                <p className="i-section__lede">Record a corporate USDC purchase (it credits the master crypto pool) or a cold-storage movement (a record only).</p>
               </div>
-              <form onSubmit={submitColdStorage} className="space-y-3">
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">Direction</label>
-                  <select
-                    className="w-full bg-[var(--f-surface-sunken)] border border-line rounded-lg px-3 py-2 text-sm text-[var(--f-text)]"
-                    value={coldForm.direction}
-                    onChange={(e) => setColdForm({ ...coldForm, direction: e.target.value })}
-                  >
-                    <option value="HOT_TO_COLD">Hot Wallet → Cold Storage</option>
-                    <option value="COLD_TO_HOT">Cold Storage → Hot Wallet</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">USDC Amount</label>
-                  <Input
-                    className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-sm"
-                    placeholder="10000"
-                    value={coldForm.amount}
-                    onChange={(e) => setColdForm({ ...coldForm, amount: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">Note</label>
-                  <Input
-                    className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-sm"
-                    placeholder="Routine cold storage rotation"
-                    value={coldForm.note}
-                    onChange={(e) => setColdForm({ ...coldForm, note: e.target.value })}
-                  />
-                </div>
-                <Button type="submit" className="w-full bg-tint hover:bg-[var(--f-tint-color)] text-[var(--f-text)] text-sm" disabled={submitting}>
-                  {submitting ? 'Logging…' : 'Log Transfer'}
-                </Button>
-              </form>
             </div>
-          </div>
+            {treasuryOff ? (
+              <Failed inline title={`Treasury entries are not offered to this account: ${treasuryOff}`} />
+            ) : (
+              <div className="i-grid-2">
+                <CorporatePurchase onDone={() => qc.invalidateQueries({ queryKey: ['admin', 'health'] })} />
+                <ColdStorage />
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>
+  );
+}
+
+/** @param {{ label: string, value: string, note?: string }} props */
+function Fact({ label, value, note }) {
+  return (
+    <div className="min-w-0">
+      <dt className="i-caption">{label}</dt>
+      <dd className="i-num" style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{value}</dd>
+      {note && <dd className="i-small" style={{ margin: '2px 0 0' }}>{note}</dd>}
+    </div>
+  );
+}
+
+/** @param {{ onDone: () => void }} props */
+function CorporatePurchase({ onDone }) {
+  const [form, setForm] = useState(EMPTY_BUY);
+  const [problem, setProblem] = useState(/** @type {string | null} */ (null));
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const gate = useGate();
+  // One key per purchase: a resend of the same purchase replays, never credits twice.
+  const [key, setKey] = useState(newKey);
+  const checked = useMemo(() => corporatePurchaseBody(form), [form]);
+  const saved = useMemo(() => {
+    const m = Number(form.actualMarketRate); const d = Number(form.discountRate); const u = Number(form.usdcAmount);
+    return Number.isFinite(m) && Number.isFinite(d) && Number.isFinite(u) && m > 0 && d > 0 && u > 0 ? (m - d) * u : null;
+  }, [form]);
+
+  /** @param {keyof typeof EMPTY_BUY} k @param {string} v */
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setProblem(null); setKey(newKey()); };
+
+  // One request at a time: a second press while the first is out does nothing.
+  const submit = () => gate.run(send);
+  const send = async () => {
+    if (!checked.ok) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const res = await api.warRoom.corporatePurchase(/** @type {{ body: object }} */ (checked).body, key);
+      const ok = readCorporatePurchase(res);
+      if (ok) {
+        toast.success(`Purchase recorded. Master crypto now ${formatMoney(ok.masterCryptoUsdc, 'USDC')}.`);
+        setForm(EMPTY_BUY);
+        setKey(newKey());
+        onDone();
+      } else {
+        setProblem('The server answered without confirming the purchase. Check the master crypto pool before entering it again.');
+        onDone();
+      }
+      setConfirming(false);
+    } catch (e) {
+      const r = refusalOf(e);
+      setProblem(r.status && r.status < 500 ? `The server refused: ${r.message}` : `Not confirmed: ${r.message} Check the master crypto pool before entering it again (a resend with this form unchanged is safe).`);
+      setConfirming(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHead>
+        <CardTitle className="flex items-center gap-2">
+          <ShoppingCart size={16} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} aria-hidden />Corporate USDC purchase
+        </CardTitle>
+      </CardHead>
+      <CardBody className="grid gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="USDC bought">{({ id }) => <Input id={id} inputMode="decimal" placeholder="5000" value={form.usdcAmount} onChange={(e) => set('usdcAmount', e.target.value)} />}</Field>
+          <Field label="Cedis sent (GH₵)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="76500" value={form.fiatSentTotal} onChange={(e) => set('fiatSentTotal', e.target.value)} />}</Field>
+          <Field label="Rate paid (GH₵ per USDC)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="15.30" value={form.discountRate} onChange={(e) => set('discountRate', e.target.value)} />}</Field>
+          <Field label="Market rate (GH₵ per USDC)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="15.45" value={form.actualMarketRate} onChange={(e) => set('actualMarketRate', e.target.value)} />}</Field>
+        </div>
+        {saved != null && (
+          <p className="i-small" style={{ margin: 0, color: 'var(--text-2)' }}>
+            Against the market rate this saved <span className="i-num">{formatMoney(saved, 'GHS')}</span>.
+          </p>
+        )}
+        {problem && <Failed inline title={problem} />}
+        <Button variant="primary" block disabled={!checked.ok || busy} onClick={() => setConfirming(true)}>Record the purchase</Button>
+        {!checked.ok && Object.values(form).some(Boolean) && (
+          <p className="i-small" style={{ margin: 0 }}>{/** @type {{ error: string }} */ (checked).error}</p>
+        )}
+      </CardBody>
+      <Dialog open={confirming} onOpenChange={(/** @type {boolean} */ o) => { if (!o && !busy) setConfirming(false); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Credit the master crypto pool?</DialogTitle>
+            <DialogDescription>
+              {checked.ok
+                ? `${formatMoney(form.usdcAmount, 'USDC')} bought for ${formatMoney(form.fiatSentTotal, 'GHS')}. The pool is credited and the purchase logged under your name.`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button variant="primary" loading={busy} disabled={!checked.ok} onClick={submit}>Credit the pool</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
+
+function ColdStorage() {
+  const [form, setForm] = useState(EMPTY_COLD);
+  const [problem, setProblem] = useState(/** @type {string | null} */ (null));
+  const [busy, setBusy] = useState(false);
+  const gate = useGate();
+  const checked = useMemo(() => coldStorageBody(form), [form]);
+  /** @param {keyof typeof EMPTY_COLD} k @param {string} v */
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setProblem(null); };
+
+  const submit = () => gate.run(send);
+  const send = async () => {
+    if (!checked.ok) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const ok = readColdStorage(await api.warRoom.coldStorage(/** @type {{ body: object }} */ (checked).body));
+      if (ok) { toast.success(ok.message); setForm(EMPTY_COLD); } else setProblem('The server answered without confirming the record.');
+    } catch (e) {
+      setProblem(`The server refused: ${refusalOf(e).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHead>
+        <CardTitle className="flex items-center gap-2">
+          <ArrowUpDown size={16} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} aria-hidden />Cold storage movement
+        </CardTitle>
+      </CardHead>
+      <CardBody className="grid gap-4">
+        <p className="i-small" style={{ margin: 0 }}>A record of a hardware-wallet movement made outside the app. It does not move money or change a pool.</p>
+        <Field label="Direction">
+          {({ id }) => (
+            <select id={id} className="f-input" value={form.direction} onChange={(e) => set('direction', e.target.value)}>
+              <option value="TO_COLD">Hot wallet → cold storage</option>
+              <option value="TO_HOT">Cold storage → hot wallet</option>
+            </select>
+          )}
+        </Field>
+        <Field label="USDC moved">{({ id }) => <Input id={id} inputMode="decimal" placeholder="10000" value={form.amountUsdc} onChange={(e) => set('amountUsdc', e.target.value)} />}</Field>
+        <Field label="Note">{({ id }) => <Input id={id} placeholder="Routine rotation" value={form.notes} onChange={(e) => set('notes', e.target.value)} />}</Field>
+        {problem && <Failed inline title={problem} />}
+        <Button block icon={Coins} disabled={!checked.ok} loading={busy} onClick={submit}>Record the movement</Button>
+      </CardBody>
+    </Card>
   );
 }

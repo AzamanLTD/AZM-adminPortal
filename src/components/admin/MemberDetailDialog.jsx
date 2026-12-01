@@ -1,201 +1,184 @@
-import { useSusuMember } from '@/lib/useAdminData';
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, Tag,
-} from '@/components/forge';
-import {
-  Fingerprint, AlertTriangle,
-  TrendingDown, Hand, FileText, Eye,
-} from 'lucide-react';
+// A Susu member, as the operator sees them: identity (the ID number is
+// decrypted for this view), Proof of Residency, and their strike and default
+// history across every Susu. Only Susu groups opens it.
+// GET /api/admin/susu/members/:userId (read by readSusuMember).
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, TrendingDown, Hand, FileText, Eye, Link2Off } from 'lucide-react';
+import api from '@/lib/api';
+import { readSusuMember, money } from '@/lib/readers/system';
+import { safeUrl } from '@/lib/safeUrl';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Tag, Skel } from '@/components/forge';
+import { Failed } from '@/components/kit';
+import { fmtDate, words, failMessage } from '@/components/system/parts';
 
-const KYC_COLORS = {
-  VERIFIED: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]',
-  PENDING: 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]',
-  REJECTED: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]',
-  UNVERIFIED: 'bg-line-bright/30 text-ink-2',
-};
-const POR_COLORS = {
-  VERIFIED: 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]',
-  PENDING_REVIEW: 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]',
-  REJECTED: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]',
-  EXPIRED: 'bg-orange-500/20 text-orange-400',
-  NOT_SUBMITTED: 'bg-line-bright/30 text-ink-2',
-};
+const KYC_TONE = { VERIFIED: 'ok', PENDING: 'warn', REJECTED: 'bad', UNVERIFIED: 'neutral' };
+const POR_TONE = { VERIFIED: 'ok', PENDING_REVIEW: 'warn', REJECTED: 'bad', EXPIRED: 'warn', NOT_SUBMITTED: 'neutral' };
 
-function Stat({ label, value, color = 'text-[var(--f-text)]' }) {
+/** A figure about the member, in a quiet well. @param {{ label: string, value: import('react').ReactNode }} props */
+function Fact({ label, value }) {
   return (
-    <div className="bg-surface/50 rounded-lg px-3 py-2">
-      <p className="text-[11px] text-ink-3 uppercase tracking-wide">{label}</p>
-      <p className={`text-sm font-semibold ${color}`}>{value}</p>
+    <div className="i-well" style={{ padding: '10px 14px', minWidth: 0 }}>
+      <p className="i-small" style={{ margin: 0 }}>{label}</p>
+      <p className="i-num" style={{ margin: '2px 0 0', font: '600 15px/1.35 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{value}</p>
     </div>
   );
 }
 
-function Section({ icon: Icon, title, count, children }) {
+/** @param {{ icon: any, title: string, count?: number, children: import('react').ReactNode }} props */
+function Part({ icon: Icon, title, count, children }) {
   return (
-    <div className="space-y-2">
+    <div className="grid gap-1">
       <div className="flex items-center gap-2">
-        <Icon className="w-3.5 h-3.5 text-ink-2" />
-        <h4 className="text-xs font-semibold text-ink-2 uppercase tracking-wide">{title}</h4>
-        {count != null && <span className="text-xs text-ink-3">({count})</span>}
+        <Icon size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} aria-hidden />
+        <h4 className="i-h3">{title}</h4>
+        {count != null && <span className="i-count">{count}</span>}
       </div>
       {children}
     </div>
   );
 }
 
+/** One line of a history: what happened, its detail, and when. */
+const Row = ({ title, meta, end }) => (
+  <div className="i-row" style={{ minHeight: 48, padding: '10px 0' }}>
+    <div className="i-row__main">
+      <span className="i-row__title">{title}</span>
+      {meta && <span className="i-row__meta">{meta}</span>}
+    </div>
+    {end && <div className="i-row__end i-small">{end}</div>}
+  </div>
+);
+/** @param {{ children: import('react').ReactNode }} props */
+const None = ({ children }) => <p className="i-small" style={{ margin: '4px 0 0' }}>{children}</p>;
+
+/** @param {{ userId: number|null, open: boolean, onOpenChange: (open: boolean) => void }} props */
 export default function MemberDetailDialog({ userId, open, onOpenChange }) {
-  const { data, isLoading } = useSusuMember(open ? userId : null);
-  const u = data?.user;
-  const h = data?.history;
+  const q = useQuery({
+    queryKey: ['admin', 'susu', 'member-read', userId],
+    enabled: open && userId != null,
+    queryFn: async () => {
+      const m = readSusuMember(await api.susuAdmin.member(userId));
+      if (!m) throw new Error('The server sent a member this page could not read.');
+      return m;
+    },
+  });
+  const u = q.data?.user;
+  const h = q.data?.history;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[var(--f-surface-raised)] border-line text-ink-primary max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Fingerprint className="w-4 h-4 text-[var(--f-ok)]" />
-            Member Detail
-          </DialogTitle>
+          <DialogTitle>{u ? (u.displayName || u.username) : 'Member'}</DialogTitle>
+          {u && <DialogDescription>@{u.username}{u.email ? ` · ${u.email}` : ''}{u.phoneNumber ? ` · ${u.phoneNumber}` : ''}</DialogDescription>}
         </DialogHeader>
 
-        {isLoading && <p className="text-ink-3 text-sm py-6 text-center">Loading…</p>}
+        {q.isLoading && <div className="grid gap-2"><Skel h={14} w="50%" /><Skel h={90} /></div>}
+        {q.isError && <Failed inline title={failMessage(q.error, 'This member could not be loaded.')} onRetry={() => q.refetch()} />}
 
-        {u && (
-          <div className="space-y-5">
-            {/* Identity */}
-            <div className="flex items-start gap-3">
-              <div className="w-12 h-12 rounded-full bg-[var(--f-ok-bg)] flex items-center justify-center flex-shrink-0 overflow-hidden">
-                {u.avatar
-                  ? <img src={u.avatar} alt="" className="w-full h-full object-cover" />
-                  : <span className="text-[var(--f-ok)] font-bold">{(u.username || '?').slice(0, 1).toUpperCase()}</span>}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-base font-bold text-[var(--f-text)]">{u.displayName || u.username}</p>
-                <p className="text-xs text-ink-3">@{u.username} · {u.email}</p>
-                <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                  <Tag className={`${KYC_COLORS[u.kycStatus] || KYC_COLORS.UNVERIFIED} border-0 text-xs`}>
-                    KYC {u.kycStatus}
-                  </Tag>
-                  <Tag className={`${POR_COLORS[u.proofOfResidencyStatus] || POR_COLORS.NOT_SUBMITTED} border-0 text-xs`}>
-                    PoR {u.proofOfResidencyStatus?.replace('_', ' ')}
-                  </Tag>
-                  {u.banStatus && u.banStatus !== 'ACTIVE' && (
-                    <Tag className="bg-[var(--f-bad-bg)] text-[var(--f-bad)] border-0 text-xs">{u.banStatus}</Tag>
-                  )}
-                </div>
-              </div>
+        {u && h && (
+          <div className="i-stack" style={{ gap: 20 }}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Tag tone={KYC_TONE[u.kycStatus] || 'neutral'}>KYC {words(u.kycStatus).toLowerCase()}</Tag>
+              <Tag tone={POR_TONE[u.proofOfResidencyStatus] || 'neutral'}>Residency {words(u.proofOfResidencyStatus).toLowerCase()}</Tag>
+              {u.banStatus && u.banStatus !== 'ACTIVE' && <Tag tone="bad">{words(u.banStatus)}</Tag>}
             </div>
 
-            {/* Decrypted identity card */}
-            <div className="bg-bg border border-[var(--f-warn-bg)] rounded-xl p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <Eye className="w-3.5 h-3.5 text-[var(--f-warn)]" />
-                <span className="text-xs font-semibold text-[var(--f-warn)] uppercase tracking-wide">
-                  Authorized Identity View (Decrypted)
-                </span>
+            <div className="grid gap-3" style={{ padding: 16, borderRadius: 'var(--r4)', border: '1px solid var(--line)' }}>
+              <div className="i-banner i-banner--hold" style={{ padding: '10px 12px' }}>
+                <Eye size={16} strokeWidth={1.75} />
+                <div className="i-banner__body">Identity, decrypted for this view</div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Stat label="Legal Name" value={u.legalName || '—'} />
-                <Stat label="ID Type" value={u.idType || '—'} />
-                <div className="col-span-2 bg-surface/50 rounded-lg px-3 py-2">
-                  <p className="text-[11px] text-ink-3 uppercase tracking-wide">ID Number</p>
-                  <p className="text-sm font-mono font-semibold text-amber-300">
-                    {u.idNumber || (u.idNumberOnFile ? '⚠ on file (decryption unavailable)' : '—')}
-                  </p>
-                </div>
-              </div>
-              {(u.idImageFront || u.idImageBack) && (
-                <div className="flex gap-2">
-                  {u.idImageFront && (
-                    <a href={u.idImageFront} target="_blank" rel="noreferrer"
-                      className="flex-1 text-center text-xs py-1.5 rounded-lg border border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-                      ID Front
-                    </a>
-                  )}
-                  {u.idImageBack && (
-                    <a href={u.idImageBack} target="_blank" rel="noreferrer"
-                      className="flex-1 text-center text-xs py-1.5 rounded-lg border border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-                      ID Back
-                    </a>
-                  )}
-                  {u.proofOfResidencyUrl && (
-                    <a href={u.proofOfResidencyUrl} target="_blank" rel="noreferrer"
-                      className="flex-1 text-center text-xs py-1.5 rounded-lg border border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-                      Residency Doc
-                    </a>
-                  )}
+              <dl className="i-kv">
+                <dt>Legal name</dt>
+                <dd>{u.legalName || '—'}</dd>
+                <dt>ID type</dt>
+                <dd>{words(u.idType)}</dd>
+                <dt>ID number</dt>
+                <dd>{u.idNumber
+                  ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{u.idNumber}</span>
+                  : (u.idNumberOnFile ? 'On file, but it could not be decrypted' : 'Not on file')}</dd>
+              </dl>
+              {(u.idImageFront || u.idImageBack || u.proofOfResidencyUrl) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {[['ID front', u.idImageFront], ['ID back', u.idImageBack], ['Residency document', u.proofOfResidencyUrl]]
+                    .filter(([, href]) => href)
+                    .map(([label, raw]) => {
+                      const href = safeUrl(raw);
+                      return href
+                        ? <a key={label} href={href} target="_blank" rel="noopener noreferrer" className="f-btn f-btn--sm">{label}</a>
+                        : (
+                          <span key={label} role="status" className="i-small inline-flex items-center gap-1.5" style={{ color: 'var(--stop)' }}>
+                            <Link2Off size={16} strokeWidth={1.75} aria-hidden />
+                            {`${label}: not opened, its link is not a web address`}
+                          </span>
+                        );
+                    })}
                 </div>
               )}
             </div>
 
-            {/* Risk stats */}
-            <div className="grid grid-cols-4 gap-2">
-              <Stat label="Trust Rating" value={u.trustRating ?? '—'}
-                color={u.trustRating >= 80 ? 'text-[var(--f-ok)]' : u.trustRating >= 40 ? 'text-[var(--f-warn)]' : 'text-[var(--f-bad)]'} />
-              <Stat label="Strikes" value={u.strikeCount ?? 0} color={u.strikeCount > 0 ? 'text-[var(--f-bad)]' : 'text-[var(--f-text)]'} />
-              <Stat label="Defaults" value={h?.defaultCount ?? 0} color={h?.defaultCount > 0 ? 'text-[var(--f-bad)]' : 'text-[var(--f-text)]'} />
-              <Stat label="AZM" value={Number(u.azmBalance || 0).toFixed(0)} />
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Fact label="Trust rating" value={u.trustRating ?? '—'} />
+              <Fact label="Strikes" value={u.strikeCount ?? '—'} />
+              <Fact label="Defaults" value={h.defaultCount ?? '—'} />
+              <Fact label="AZM points" value={u.azmBalance == null ? '—' : u.azmBalance.toLocaleString(undefined, { maximumFractionDigits: 0 })} />
             </div>
 
-            {/* Susu memberships */}
-            <Section icon={FileText} title="Susu Memberships" count={h?.memberships?.length}>
-              <div className="space-y-1.5">
-                {(h?.memberships || []).map((m) => (
-                  <div key={m.susuMemberId} className="flex items-center justify-between bg-surface/40 rounded-lg px-3 py-2 text-xs">
-                    <span className="text-ink-2 truncate">{m.susuName}</span>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <Tag className="bg-line text-ink-2 border-0 text-[10px]">slot {m.payoutSlot ?? '—'}</Tag>
-                      <Tag className={`border-0 text-[10px] ${m.memberStatus === 'DEFAULTED' ? 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]' : m.memberStatus === 'ACTIVE' ? 'bg-[var(--f-ok-bg)] text-[var(--f-ok)]' : 'bg-line text-ink-2'}`}>
-                        {m.memberStatus}
-                      </Tag>
+            <Part icon={FileText} title="Susu memberships" count={h.memberships.length}>
+              {h.memberships.length === 0 ? <None>Not a member of any Susu.</None> : (
+                <div className="i-rows">
+                  {h.memberships.map((m) => (
+                    <div key={m.susuMemberId} className="i-row" style={{ minHeight: 48, padding: '10px 0' }}>
+                      <div className="i-row__main"><span className="i-row__title">{m.susuName}</span></div>
+                      <div className="i-row__end">
+                        <Tag tone="neutral" dot={false}>Slot {m.payoutSlot ?? '—'}</Tag>
+                        <Tag tone={m.memberStatus === 'DEFAULTED' ? 'bad' : m.memberStatus === 'ACTIVE' ? 'ok' : 'neutral'}>{words(m.memberStatus)}</Tag>
+                      </div>
                     </div>
-                  </div>
-                ))}
-                {(!h?.memberships || h.memberships.length === 0) && <p className="text-xs text-ink-3">No memberships</p>}
-              </div>
-            </Section>
+                  ))}
+                </div>
+              )}
+            </Part>
 
-            {/* Seizures */}
-            <Section icon={AlertTriangle} title="Seizures" count={h?.seizures?.length}>
-              <div className="space-y-1.5">
-                {(h?.seizures || []).map((s) => (
-                  <div key={s.id} className="flex items-center justify-between bg-surface/40 rounded-lg px-3 py-2 text-xs">
-                    <span className="text-[var(--f-bad)] font-medium">−${Number(s.seizedFromAvailable).toFixed(2)}</span>
-                    <span className="text-ink-3">shortfall ${Number(s.shortfall).toFixed(2)}</span>
-                    <span className="text-ink-3">{new Date(s.at).toLocaleDateString()}</span>
-                  </div>
-                ))}
-                {(!h?.seizures || h.seizures.length === 0) && <p className="text-xs text-ink-3">No seizures</p>}
-              </div>
-            </Section>
+            <Part icon={AlertTriangle} title="Seizures" count={h.seizures.length}>
+              {h.seizures.length === 0 ? <None>Nothing seized.</None> : (
+                <div className="i-rows">
+                  {h.seizures.map((s) => (
+                    <Row key={s.id}
+                      title={<span className="i-num">{money(s.seizedUsdc, 'USDC')} seized</span>}
+                      meta={<span className="i-num">Short {money(s.shortfallUsdc, 'USDC')}</span>}
+                      end={fmtDate(s.at)} />
+                  ))}
+                </div>
+              )}
+            </Part>
 
-            {/* Voucher slashes received (their voucher got slashed for this user's default) */}
-            <Section icon={TrendingDown} title="Voucher Slashes Triggered (by this member's defaults)" count={h?.slashesReceived?.length}>
-              <div className="space-y-1.5">
-                {(h?.slashesReceived || []).map((s) => (
-                  <div key={s.id} className="flex items-center justify-between bg-surface/40 rounded-lg px-3 py-2 text-xs">
-                    <span className="text-ink-2">voucher #{s.voucherId ?? '—'}</span>
-                    <span className="text-[var(--f-bad)] font-medium">−{Number(s.azmDeducted).toFixed(0)} AZM</span>
-                    <span className="text-ink-3">{new Date(s.at).toLocaleDateString()}</span>
-                  </div>
-                ))}
-                {(!h?.slashesReceived || h.slashesReceived.length === 0) && <p className="text-xs text-ink-3">None</p>}
-              </div>
-            </Section>
+            <Part icon={TrendingDown} title="Slashes to their voucher, for their defaults" count={h.slashesReceived.length}>
+              {h.slashesReceived.length === 0 ? <None>None.</None> : (
+                <div className="i-rows">
+                  {h.slashesReceived.map((s) => (
+                    <Row key={s.id}
+                      title={<span className="i-num">−{s.azmDeducted?.toLocaleString(undefined, { maximumFractionDigits: 0 }) ?? '—'} AZM</span>}
+                      meta={s.voucherId != null ? `Voucher #${s.voucherId}` : 'No voucher'}
+                      end={fmtDate(s.at)} />
+                  ))}
+                </div>
+              )}
+            </Part>
 
-            {/* Slashes issued (this user vouched someone who defaulted) */}
-            <Section icon={Hand} title="Penalties Taken as Voucher (their invitees defaulted)" count={h?.slashesIssued?.length}>
-              <div className="space-y-1.5">
-                {(h?.slashesIssued || []).map((s) => (
-                  <div key={s.id} className="flex items-center justify-between bg-surface/40 rounded-lg px-3 py-2 text-xs">
-                    <span className="text-ink-2">invitee #{s.vouchedUserId}</span>
-                    <span className="text-[var(--f-bad)] font-medium">−{Number(s.azmDeducted).toFixed(0)} AZM</span>
-                    <span className="text-ink-3">trust {s.trustRatingBefore}→{s.trustRatingAfter}</span>
-                  </div>
-                ))}
-                {(!h?.slashesIssued || h.slashesIssued.length === 0) && <p className="text-xs text-ink-3">None</p>}
-              </div>
-            </Section>
+            <Part icon={Hand} title="Slashes they took as a voucher" count={h.slashesIssued.length}>
+              {h.slashesIssued.length === 0 ? <None>None.</None> : (
+                <div className="i-rows">
+                  {h.slashesIssued.map((s) => (
+                    <Row key={s.id}
+                      title={<span className="i-num">−{s.azmDeducted?.toLocaleString(undefined, { maximumFractionDigits: 0 }) ?? '—'} AZM</span>}
+                      meta={`For user #${s.vouchedUserId ?? '—'}`}
+                      end={<span className="i-num">Trust {s.trustRatingBefore ?? '—'} → {s.trustRatingAfter ?? '—'}</span>} />
+                  ))}
+                </div>
+              )}
+            </Part>
           </div>
         )}
       </DialogContent>

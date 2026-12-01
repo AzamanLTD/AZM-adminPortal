@@ -1,195 +1,362 @@
-import { useState } from 'react';
-import { useFinancialFeeProfiles } from '@/lib/useFinancialFeeProfiles';
-import { useQueryClient, useMutation } from '@tanstack/react-query';
-import { financialApi } from '@/lib/financialApi';
-import { Button } from '@/components/forge';
-import { Input } from '@/components/forge';
-import { Plus, Edit2, Trash2, Zap, Calendar, User } from 'lucide-react';
+/**
+ * Fee Profiles: P2P fee rules that replace the global trade fee and split for
+ * the trades they match.
+ *
+ * /api/admin/fee-profiles (fees.manage): GET lists the active ones (and the
+ * inactive with includeInactive=true), POST creates, PUT /:id changes, DELETE
+ * /:id deactivates (the system default cannot be). GET /resolve answers which
+ * profile a trade would get.
+ *
+ * How the server picks (services/feeProfileService): among the active
+ * profiles inside their dates, the highest priority whose scope matches the
+ * trade wins (ALL and HOLIDAY match every trade); with none, the global
+ * settings apply.
+ *
+ * Creating, saving, activating and deactivating each go out once: a second
+ * press while the first is on its way does nothing (lib/inFlight). Each has
+ * its own guard, so one on its way never swallows a different one.
+ */
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import ErrorState from '@/components/ErrorState';
+import { Calendar, Edit2, Layers, Plus, Power, Search, Target, Zap } from 'lucide-react';
+import {
+  Button, Card, CardBody, CardHead, CardTitle, ConfirmDestructive, Dialog, DialogContent, DialogDescription,
+  DialogFooter, DialogHeader, DialogTitle, Field, Input, Segmented, Tag,
+} from '@/components/forge';
+import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
+import api from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
+import { usePaneActive } from '@/lib/paneActive';
+import { sendOnce, useGate } from '@/lib/inFlight';
+import {
+  FEE_PROFILE_SCOPES, feeProfileBody, fractionPct, holdsRight, readFeeProfileDeactivated, readFeeProfileSaved,
+  readFeeProfiles, readResolvedProfile, refusalOf,
+} from '@/lib/readers/finance';
 
-const SCOPES = ['ALL', 'HOLIDAY', 'CUSTOM'];
-const SCOPE_COLORS = { ALL: 'bg-[var(--f-info-bg)] text-[var(--f-info)]', HOLIDAY: 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]', CUSTOM: 'bg-[var(--f-surface-sunken)] text-[var(--f-tint-color)]' };
+/** @typedef {import('@/lib/readers/finance').FeeProfile} FeeProfile */
 
-const EMPTY = { name: '', targetScope: 'ALL', targetValue: '', platformFeePct: '2', adminSplitPct: '60', vendorSplitPct: '40', exitFeePct: '2', priority: '0', validFrom: '', validUntil: '' };
+const KEY = ['admin', 'fee-profiles', 'read'];
+
+/** What each scope matches, and what its target is (services/feeProfileService). */
+const SCOPE = /** @type {Record<string, { label: string, matches: string, target: string | null, placeholder?: string }>} */ ({
+  ALL: { label: 'Everyone', matches: 'Every trade.', target: null },
+  HOLIDAY: { label: 'Holiday', matches: 'Every trade between its dates.', target: null },
+  CUSTOM: { label: 'Named users', matches: 'Trades where the buyer or the vendor is one of these user IDs.', target: 'User IDs, separated by commas', placeholder: '42, 67, 104' },
+  VENDOR_TIER: { label: 'Vendor tier', matches: 'Trades with a vendor at this tier: GOLD (level 5 or 100 trades), SILVER (3 or 50), BRONZE (1 or 10), or a level number.', target: 'Tier', placeholder: 'GOLD' },
+  USER_TIER: { label: 'Experienced buyers', matches: 'Trades where the buyer has completed at least this many trades.', target: 'Completed trades', placeholder: '25' },
+  INFLUENCER_REFERRAL: { label: 'Referral code', matches: 'Trades where the buyer signed up with this referral code.', target: 'Referral code', placeholder: 'AMA2026' },
+});
+const EMPTY = { name: '', targetScope: 'ALL', targetValue: '', platformFeePct: '', adminSplitPct: '', exitFeePct: '', priority: '0', validFrom: '', validUntil: '' };
+const SHOW = [{ value: 'active', label: 'Active' }, { value: 'all', label: 'With inactive' }];
+
+/** @param {number | null} f */
+const pctInput = (f) => (f == null ? '' : String(Number((f * 100).toFixed(2))));
+/** @param {string | null} iso */
+const day = (iso) => (iso ? iso.slice(0, 10) : '');
 
 export default function FeeProfiles() {
-  const { data: profiles = [], isLoading, isError, refetch } = useFinancialFeeProfiles();
+  const { user } = useAuth();
+  const inUse = usePaneActive();
   const qc = useQueryClient();
-  const [editing, setEditing] = useState(null);
-  const [showForm, setShowForm] = useState(false);
+  const [show, setShow] = useState('active');
+  const list = useQuery({
+    queryKey: [...KEY, show],
+    queryFn: async () => {
+      const read = readFeeProfiles(await api.feeProfiles.list(show === 'all'));
+      if (!read) throw new Error('The fee profiles answer was not in the shape this page reads.');
+      return read;
+    },
+  });
+  const [refused, setRefused] = useState(/** @type {string | null} */ (null));
+  const canWrite = holdsRight(user, 'fees.manage') && !refused;
 
-  const createMutation = useMutation({
-    /** @param {Record<string, unknown>} d */
-    mutationFn: (d) => financialApi.fees.create(d),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin', 'fee-profiles'] }); toast.success('Fee profile created'); setShowForm(false); },
-  });
-  const updateMutation = useMutation({
-    /** @param {{ id: string | number, [key: string]: unknown }} data */
-    mutationFn: ({ id, ...d }) => financialApi.fees.update(id, d),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin', 'fee-profiles'] }); toast.success('Fee profile updated'); setEditing(null); },
-  });
-  const deleteMutation = useMutation({
-    /** @param {string | number} id */
-    mutationFn: (id) => financialApi.fees.delete(id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin', 'fee-profiles'] }); toast.success('Fee profile deactivated'); },
-  });
-
+  const [editing, setEditing] = useState(/** @type {FeeProfile | null} */ (null));
+  const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
-  function setF(k, v) { setForm((f) => ({ ...f, [k]: v })); }
+  const [formProblem, setFormProblem] = useState(/** @type {string | null} */ (null));
+  const [deactivate, setDeactivate] = useState(/** @type {FeeProfile | null} */ (null));
+  const saveGate = useGate();
+  const activateGate = useGate();
+  const deactivateGate = useGate();
 
-  function openNew() { setForm(EMPTY); setEditing(null); setShowForm(true); }
-  function openEdit(p) {
-    setForm({ ...p, platformFeePct: (p.platformFeePct * 100).toFixed(2), adminSplitPct: (p.adminSplitPct * 100).toFixed(2), vendorSplitPct: (p.vendorSplitPct * 100).toFixed(2), exitFeePct: (p.exitFeePct * 100).toFixed(2), validFrom: p.validFrom || '', validUntil: p.validUntil || '' });
-    setEditing(p.id); setShowForm(true);
-  }
-  function submit(e) {
-    e.preventDefault();
-    const payload = { name: form.name, targetScope: form.targetScope, targetValue: form.targetValue || null, platformFeePct: parseFloat(form.platformFeePct) / 100, adminSplitPct: parseFloat(form.adminSplitPct) / 100, vendorSplitPct: parseFloat(form.vendorSplitPct) / 100, exitFeePct: parseFloat(form.exitFeePct) / 100, priority: parseInt(form.priority), validFrom: form.validFrom || null, validUntil: form.validUntil || null, isActive: true };
-    if (editing) updateMutation.mutate({ id: editing, ...payload });
-    else createMutation.mutate(payload);
-  }
+  const checked = useMemo(() => feeProfileBody(form), [form]);
+  /** @param {keyof typeof EMPTY} k @param {string} v */
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setFormProblem(null); };
 
-  const adminPct = parseFloat(String(form.adminSplitPct || '0'));
-  const vendorPct = parseFloat(String(form.vendorSplitPct || '0'));
-  const splitValid = Math.abs(adminPct + vendorPct - 100) < 0.01;
+  /** @param {any} e */
+  const onRefusal = (e) => {
+    const r = refusalOf(e);
+    if (r.status === 403) setRefused(r.message);
+    return r.status && r.status < 500 ? `The server refused: ${r.message}` : `Not confirmed: ${r.message} Reload the list before trying again.`;
+  };
+
+  const saveMut = useMutation({
+    mutationFn: async () => {
+      if (!checked.ok) throw new Error(/** @type {{ error: string }} */ (checked).error);
+      const body = /** @type {{ body: Record<string, unknown> }} */ (checked).body;
+      return editing ? api.feeProfiles.update(editing.id, body) : api.feeProfiles.create(body);
+    },
+    onSuccess: (res) => {
+      const saved = readFeeProfileSaved(res);
+      if (saved) {
+        toast.success(editing ? `Saved "${saved.name}".` : `Created "${saved.name}".`);
+        setFormOpen(false);
+        setEditing(null);
+      } else {
+        setFormProblem('The server answered without confirming. Reload the list to see whether it was saved.');
+      }
+      qc.invalidateQueries({ queryKey: KEY });
+    },
+    onError: (e) => setFormProblem(onRefusal(e)),
+  });
+
+  const deactivateMut = useMutation({
+    mutationFn: /** @param {string} id */ (id) => api.feeProfiles.delete(id),
+    onSuccess: (res) => {
+      const ok = readFeeProfileDeactivated(res);
+      if (ok) toast.success(ok); else toast.warning('The server answered without confirming. Reload the list.');
+      setDeactivate(null);
+      qc.invalidateQueries({ queryKey: KEY });
+    },
+    onError: (e) => { toast.error(onRefusal(e)); setDeactivate(null); },
+  });
+
+  const reactivateMut = useMutation({
+    mutationFn: /** @param {string} id */ (id) => api.feeProfiles.update(id, { isActive: true }),
+    onSuccess: (res) => {
+      const saved = readFeeProfileSaved(res);
+      if (saved) toast.success(`"${saved.name}" is active again.`); else toast.warning('The server answered without confirming. Reload the list.');
+      qc.invalidateQueries({ queryKey: KEY });
+    },
+    onError: (e) => toast.error(onRefusal(e)),
+  });
+
+  const openNew = () => { setForm(EMPTY); setEditing(null); setFormProblem(null); setFormOpen(true); };
+  /** @param {FeeProfile} p */
+  const openEdit = (p) => {
+    setForm({
+      name: p.name, targetScope: p.targetScope, targetValue: p.targetValue || '',
+      platformFeePct: pctInput(p.platformFeePct), adminSplitPct: pctInput(p.adminSplitPct), exitFeePct: pctInput(p.exitFeePct),
+      priority: String(p.priority), validFrom: day(p.validFrom), validUntil: day(p.validUntil),
+    });
+    setEditing(p);
+    setFormProblem(null);
+    setFormOpen(true);
+  };
+
+  const profiles = list.data || [];
+  const active = profiles.filter((p) => p.isActive);
+  const loading = list.isLoading;
+  const failed = list.isError;
+  const err = refusalOf(list.error);
+  const scope = SCOPE[form.targetScope] || SCOPE.ALL;
+  const admin = Number(form.adminSplitPct);
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--f-text)]">Fee Profiles</h1>
-          <p className="text-sm text-ink-2 mt-1">Custom fee rules that override global settings. Higher priority wins.</p>
+    <div>
+      <PageHead
+        title="Fee profiles"
+        lede="Fee rules for some trades: a trade a profile matches pays its fee and split instead of the global ones."
+        actions={canWrite ? <Button variant="primary" icon={Plus} onClick={openNew}>Add a profile</Button> : null}
+      />
+
+      <section className="i-section">
+        <div className="i-stat-row">
+          <StatCard label="Active profiles" value={list.data ? active.length.toLocaleString() : null} icon={Layers} loading={loading} failed={failed} />
+          <StatCard label="Highest priority" value={list.data ? (active[0] ? active[0].name : 'None') : null} hint={active[0] ? `Priority ${active[0].priority}` : undefined} icon={Zap} loading={loading} failed={failed} />
         </div>
-        <Button onClick={openNew} className="bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)]">
-          <Plus className="w-4 h-4 mr-2" /> New Profile
-        </Button>
-      </div>
+        {refused && <Failed inline title={`The server refused a change: ${refused}`} />}
+      </section>
 
-      {/* Priority chain explanation */}
-      <div className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-4 flex items-center gap-3 text-xs text-ink-2">
-        <Zap className="w-4 h-4 text-[var(--f-ok)] flex-shrink-0" />
-        <span>Resolution order: <strong className="text-[var(--f-tint-color)]">CUSTOM (user-specific)</strong> → <strong className="text-[var(--f-warn)]">HOLIDAY (time-windowed)</strong> → <strong className="text-[var(--f-info)]">ALL (global override)</strong> → <strong className="text-ink-2">Hardcoded fallback</strong>. Highest priority number wins within same scope.</span>
-      </div>
-
-      {/* Profile list */}
-      <div className="space-y-3">
-        {isLoading && <p className="text-ink-3 text-sm">Loading…</p>}
-        {isError && <ErrorState message="Failed to load fee profiles." onRetry={refetch} />}
-        {profiles.map((p) => (
-          <div key={p.id} className="bg-[var(--f-surface-raised)] border border-line rounded-xl p-4">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-semibold text-[var(--f-text)]">{p.name}</span>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${SCOPE_COLORS[p.targetScope]}`}>{p.targetScope}</span>
-                  <span className="text-xs bg-[var(--f-surface-sunken)] text-ink-2 px-2 py-0.5 rounded-full">Priority {p.priority}</span>
-                  {!p.isActive && <span className="text-xs bg-[var(--f-bad-bg)] text-[var(--f-bad)] px-2 py-0.5 rounded-full">Inactive</span>}
-                </div>
-                <div className="flex flex-wrap gap-4 mt-3 text-xs">
-                  <span className="text-ink-2">Platform fee: <strong className="text-[var(--f-ok)]">{(p.platformFeePct * 100).toFixed(2)}%</strong></span>
-                  <span className="text-ink-2">Admin split: <strong className="text-[var(--f-info)]">{(p.adminSplitPct * 100).toFixed(0)}%</strong></span>
-                  <span className="text-ink-2">Vendor split: <strong className="text-[var(--f-warn)]">{(p.vendorSplitPct * 100).toFixed(0)}%</strong></span>
-                  <span className="text-ink-2">Exit fee: <strong className="text-[var(--f-bad)]">{(p.exitFeePct * 100).toFixed(2)}%</strong></span>
-                </div>
-                {p.validFrom && (
-                  <div className="flex items-center gap-1 mt-2 text-xs text-ink-3">
-                    <Calendar className="w-3 h-3" />
-                    <span>Active: {p.validFrom} → {p.validUntil || 'no end'}</span>
-                  </div>
-                )}
-                {p.targetScope === 'CUSTOM' && p.targetValue && (
-                  <div className="flex items-center gap-1 mt-2 text-xs text-ink-3">
-                    <User className="w-3 h-3" />
-                    <span>Targets user IDs: {p.targetValue}</span>
-                  </div>
-                )}
-              </div>
-              <div className="flex gap-2 flex-shrink-0">
-                <Button variant="ghost" size="sm" onClick={() => openEdit(p)} className="text-ink-2 hover:text-[var(--f-text)] hover:bg-[var(--f-surface-sunken)] h-8 w-8 p-0">
-                  <Edit2 className="w-3.5 h-3.5" />
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => deleteMutation.mutate(p.id)} className="text-[var(--f-bad)] hover:text-red-300 hover:bg-[var(--f-bad-bg)] h-8 w-8 p-0">
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-            </div>
+      <section className="i-section">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Profiles</h2>
+            <p className="i-section__lede">Highest priority first. Among the active profiles inside their dates, the first whose scope matches a trade is used; with none, the global settings apply.</p>
           </div>
-        ))}
-        {!isLoading && profiles.length === 0 && (
-          <div className="text-center py-12 text-ink-3 text-sm">No fee profiles yet. Create one above to override global fees.</div>
+          <Segmented ariaLabel="Show" options={SHOW} value={show} onChange={(/** @type {string} */ v) => setShow(v)} />
+        </div>
+        {loading ? (
+          <Card><CardBody className="grid gap-3">{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 76 }} />)}</CardBody></Card>
+        ) : failed ? (
+          <Card>
+            <Failed
+              title={err.status === 403 ? 'The server refused: fee profiles need the fees.manage permission.' : 'The fee profiles could not be loaded just now.'}
+              body={err.message}
+              onRetry={() => list.refetch()}
+            />
+          </Card>
+        ) : profiles.length === 0 ? (
+          <Card>
+            <Empty icon={Layers} title="No fee profile is set up." body="Every trade pays the global trade fee and split from the Fee Lab and the Fee Engine."
+                   action={canWrite ? <Button icon={Plus} onClick={openNew}>Add a profile</Button> : undefined} />
+          </Card>
+        ) : (
+          <Card>
+            <CardBody style={{ paddingTop: 8, paddingBottom: 8 }}>
+              <ul className="i-rows m-0 list-none p-0">
+                {profiles.map((p) => {
+                  const s = SCOPE[p.targetScope];
+                  return (
+                    <li key={p.id} className="i-row" style={{ alignItems: 'flex-start', padding: '16px 0' }}>
+                      <div className="i-row__main" style={{ gap: 6 }}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="i-h3">{p.name}</span>
+                          <Tag tone="neutral" dot={false}>{s ? s.label : p.targetScope}</Tag>
+                          <Tag tone="neutral" dot={false}>{`Priority ${p.priority}`}</Tag>
+                          {!p.isActive && <Tag tone="bad">Inactive</Tag>}
+                        </div>
+                        <div className="i-text flex flex-wrap gap-x-5 gap-y-1">
+                          <span>Trade fee <span className="i-num i-strong">{fractionPct(p.platformFeePct)}</span></span>
+                          <span>Azaman keeps <span className="i-num i-strong">{fractionPct(p.adminSplitPct)}</span></span>
+                          <span>Vendor gets <span className="i-num i-strong">{fractionPct(p.vendorSplitPct)}</span></span>
+                          <span>Exit fee <span className="i-num i-strong">{fractionPct(p.exitFeePct)}</span></span>
+                        </div>
+                        {p.targetValue && (
+                          <span className="i-small flex items-center gap-1.5">
+                            <Target size={14} strokeWidth={1.75} aria-hidden /> {s?.target || 'Target'}: <span className="i-code" style={{ color: 'var(--text-2)', fontSize: 13 }}>{p.targetValue}</span>
+                          </span>
+                        )}
+                        {(p.validFrom || p.validUntil) && (
+                          <span className="i-small flex items-center gap-1.5">
+                            <Calendar size={14} strokeWidth={1.75} aria-hidden /> <span className="i-num">{p.validFrom ? new Date(p.validFrom).toLocaleDateString() : 'Now'} → {p.validUntil ? new Date(p.validUntil).toLocaleDateString() : 'no end'}</span>
+                          </span>
+                        )}
+                      </div>
+                      {canWrite && (
+                        <div className="i-row__end">
+                          <Button size="sm" variant="ghost" icon={Edit2} aria-label={`Edit ${p.name}`} onClick={() => openEdit(p)} />
+                          {p.isActive ? (
+                            p.id !== 'default-fee-profile' && <Button size="sm" variant="ghost" icon={Power} aria-label={`Deactivate ${p.name}`} onClick={() => setDeactivate(p)} />
+                          ) : (
+                            <Button size="sm" loading={reactivateMut.isPending} onClick={() => sendOnce(activateGate, reactivateMut, p.id)}>Activate</Button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardBody>
+          </Card>
         )}
-      </div>
+      </section>
 
-      {/* Form modal */}
-      {showForm && (
-        <div className="fixed inset-0 z-50 f-scrim flex items-center justify-center p-4">
-          <div className="bg-[var(--f-surface-raised)] border border-line rounded-2xl p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <h2 className="text-base font-bold text-[var(--f-text)] mb-4">{editing ? 'Edit Fee Profile' : 'New Fee Profile'}</h2>
-            <form onSubmit={submit} className="space-y-4">
-              <div>
-                <label className="text-xs text-ink-2 block mb-1">Profile Name</label>
-                <Input value={form.name} onChange={(e) => setF('name', e.target.value)} required className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" placeholder="e.g. Holiday Discount" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">Scope</label>
-                  <select value={form.targetScope} onChange={(e) => setF('targetScope', e.target.value)} className="w-full bg-[var(--f-surface-sunken)] border border-line rounded-lg px-3 py-2 text-sm text-[var(--f-text)]">
-                    {SCOPES.map((s) => <option key={s}>{s}</option>)}
+      <ResolveTester />
+
+      <Dialog open={formOpen} onOpenChange={(/** @type {boolean} */ o) => { if (!o && !saveMut.isPending) { setFormOpen(false); setEditing(null); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing ? `Edit "${editing.name}"` : 'New fee profile'}</DialogTitle>
+            <DialogDescription>{scope.matches}</DialogDescription>
+          </DialogHeader>
+          <div className="i-stack" style={{ gap: 14 }}>
+            <Field label="Name">{({ id }) => <Input id={id} value={form.name} placeholder="Christmas trade discount" onChange={(e) => set('name', e.target.value)} />}</Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Who it is for">
+                {({ id }) => (
+                  <select id={id} className="f-input" value={form.targetScope} onChange={(e) => set('targetScope', e.target.value)}>
+                    {FEE_PROFILE_SCOPES.map((s) => <option key={s} value={s}>{SCOPE[s]?.label || s}</option>)}
                   </select>
-                </div>
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">Priority</label>
-                  <Input type="number" value={form.priority} onChange={(e) => setF('priority', e.target.value)} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-                </div>
-              </div>
-              {form.targetScope === 'CUSTOM' && (
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">Target User IDs (comma-separated)</label>
-                  <Input value={form.targetValue} onChange={(e) => setF('targetValue', e.target.value)} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" placeholder="42,67,104" />
-                </div>
-              )}
-              {form.targetScope === 'HOLIDAY' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs text-ink-2 block mb-1">Valid From</label>
-                    <Input type="date" value={form.validFrom} onChange={(e) => setF('validFrom', e.target.value)} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-                  </div>
-                  <div>
-                    <label className="text-xs text-ink-2 block mb-1">Valid Until</label>
-                    <Input type="date" value={form.validUntil} onChange={(e) => setF('validUntil', e.target.value)} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-                  </div>
-                </div>
-              )}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">Platform Fee %</label>
-                  <Input type="number" step="0.01" value={form.platformFeePct} onChange={(e) => setF('platformFeePct', e.target.value)} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-                </div>
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">Exit Fee %</label>
-                  <Input type="number" step="0.01" value={form.exitFeePct} onChange={(e) => setF('exitFeePct', e.target.value)} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-                </div>
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">Admin Split %</label>
-                  <Input type="number" step="0.01" value={form.adminSplitPct} onChange={(e) => { setF('adminSplitPct', e.target.value); setF('vendorSplitPct', (100 - parseFloat(String(e.target.value || '0'))).toFixed(2)); }} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-                </div>
-                <div>
-                  <label className="text-xs text-ink-2 block mb-1">Vendor Split % (auto)</label>
-                  <Input type="number" step="0.01" value={form.vendorSplitPct} onChange={(e) => { setF('vendorSplitPct', e.target.value); setF('adminSplitPct', (100 - parseFloat(String(e.target.value || '0'))).toFixed(2)); }} className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)]" />
-                </div>
-              </div>
-              {!splitValid && <p className="text-xs text-[var(--f-bad)]">Admin + Vendor must sum to 100%</p>}
-              <div className="flex gap-3 pt-2">
-                <Button type="button" variant="outline" onClick={() => { setShowForm(false); setEditing(null); }} className="flex-1 border-line text-ink-2">Cancel</Button>
-                <Button type="submit" disabled={!splitValid} className="flex-1 bg-emerald-600 hover:bg-[var(--f-ok)] text-[var(--f-text)]">
-                  {editing ? 'Update' : 'Create'}
-                </Button>
-              </div>
-            </form>
+                )}
+              </Field>
+              <Field label="Priority" hint="Higher is checked first.">{({ id }) => <Input id={id} inputMode="numeric" value={form.priority} onChange={(e) => set('priority', e.target.value)} />}</Field>
+            </div>
+            {scope.target && (
+              <Field label={scope.target}>{({ id }) => <Input id={id} value={form.targetValue} placeholder={scope.placeholder} onChange={(e) => set('targetValue', e.target.value)} />}</Field>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Starts" hint="Empty: now.">{({ id }) => <Input id={id} type="date" value={form.validFrom} onChange={(e) => set('validFrom', e.target.value)} />}</Field>
+              <Field label="Ends" hint="Empty: no end.">{({ id }) => <Input id={id} type="date" value={form.validUntil} onChange={(e) => set('validUntil', e.target.value)} />}</Field>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Field label="Trade fee (%)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="1.5" value={form.platformFeePct} onChange={(e) => set('platformFeePct', e.target.value)} />}</Field>
+              <Field label="Azaman keeps (%)" hint={Number.isFinite(admin) && form.adminSplitPct !== '' ? `Vendor gets ${Number((100 - admin).toFixed(2))}%` : 'Of the trade fee.'}>
+                {({ id }) => <Input id={id} inputMode="decimal" placeholder="60" value={form.adminSplitPct} onChange={(e) => set('adminSplitPct', e.target.value)} />}
+              </Field>
+              <Field label="Exit fee (%)">{({ id }) => <Input id={id} inputMode="decimal" placeholder="2" value={form.exitFeePct} onChange={(e) => set('exitFeePct', e.target.value)} />}</Field>
+            </div>
+            {!checked.ok && Object.entries(form).some(([k, v]) => k !== 'targetScope' && k !== 'priority' && v) && (
+              <p className="i-small m-0">{/** @type {{ error: string }} */ (checked).error}</p>
+            )}
+            {formProblem && <Failed inline title={formProblem} />}
           </div>
-        </div>
-      )}
+          <DialogFooter>
+            <Button variant="ghost" disabled={saveMut.isPending} onClick={() => { setFormOpen(false); setEditing(null); }}>Cancel</Button>
+            <Button variant="primary" loading={saveMut.isPending} disabled={!checked.ok} onClick={() => sendOnce(saveGate, saveMut)}>{editing ? 'Save' : 'Create'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDestructive
+        open={!!deactivate && inUse}
+        title="Deactivate this profile?"
+        body={deactivate ? `"${deactivate.name}" stops applying to new trades. It is kept, and can be activated again.` : ''}
+        confirmLabel="Deactivate"
+        loading={deactivateMut.isPending}
+        onConfirm={() => deactivate && sendOnce(deactivateGate, deactivateMut, deactivate.id)}
+        onClose={() => setDeactivate(null)}
+      />
     </div>
+  );
+}
+
+/** Which profile would a trade get? GET /api/admin/fee-profiles/resolve. */
+function ResolveTester() {
+  const [vendorId, setVendorId] = useState('');
+  const [buyerId, setBuyerId] = useState('');
+  const [result, setResult] = useState(/** @type {ReturnType<typeof readResolvedProfile> | 'unread' | null} */ (null));
+  const [problem, setProblem] = useState(/** @type {string | null} */ (null));
+  const [busy, setBusy] = useState(false);
+
+  const ask = async () => {
+    setBusy(true);
+    setProblem(null);
+    setResult(null);
+    try {
+      /** @type {Record<string, string>} */
+      const ctx = {};
+      if (vendorId.trim()) ctx.vendorId = vendorId.trim();
+      if (buyerId.trim()) ctx.buyerId = buyerId.trim();
+      setResult(readResolvedProfile(await api.feeProfiles.resolve(ctx)) || 'unread');
+    } catch (e) {
+      setProblem(refusalOf(e).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const r = result && result !== 'unread' ? result : null;
+
+  return (
+    <section className="i-section">
+      <div className="i-section__head">
+        <div>
+          <h2 className="i-h2">Which profile would a trade get?</h2>
+          <p className="i-section__lede">Ask the server with the vendor&apos;s and the buyer&apos;s user IDs.</p>
+        </div>
+      </div>
+      <Card>
+        <CardHead>
+          <CardTitle><span className="inline-flex items-center gap-2"><Search size={16} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} aria-hidden />Try a trade</span></CardTitle>
+        </CardHead>
+        <CardBody className="i-stack">
+          <div className="i-toolbar">
+            <Field label="Vendor user ID">{({ id }) => <Input id={id} className="w-32" inputMode="numeric" value={vendorId} onChange={(e) => setVendorId(e.target.value)} />}</Field>
+            <Field label="Buyer user ID">{({ id }) => <Input id={id} className="w-32" inputMode="numeric" value={buyerId} onChange={(e) => setBuyerId(e.target.value)} />}</Field>
+            <Button loading={busy} disabled={!/^\d*$/.test(vendorId.trim()) || !/^\d*$/.test(buyerId.trim())} onClick={ask}>Ask</Button>
+          </div>
+          {problem && <Failed inline title={`The server could not answer: ${problem}`} />}
+          {result === 'unread' && <Failed inline title="The answer was not in the shape this page reads." />}
+          {r && (r.matched ? (
+            <p className="i-text m-0" style={{ color: 'var(--text)' }}>
+              <span className="i-strong">{r.name}</span>: trade fee <span className="i-num">{fractionPct(r.platformFeePct)}</span>, Azaman keeps <span className="i-num">{fractionPct(r.adminSplitPct)}</span>, exit fee <span className="i-num">{fractionPct(r.exitFeePct)}</span>.
+            </p>
+          ) : (
+            <p className="i-text m-0">No profile matches: this trade pays the global trade fee and split.</p>
+          ))}
+        </CardBody>
+      </Card>
+    </section>
   );
 }

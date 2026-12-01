@@ -23,11 +23,15 @@ export const STATUS = {
   LOW:['ok','Low risk'], MEDIUM:['warn','Medium risk'], HIGH:['bad','High risk'],
 };
 
-/** @param {{ status?: string, tone?: string, children?: any, dot?: boolean, className?: string }} props */
+/**
+ * A pill with a still dot and a word. `dot={false}` for a plain label (a
+ * role, a right) that is not a status.
+ * @param {{ status?: string, tone?: string, children?: any, dot?: boolean, className?: string }} props
+ */
 export function Tag({ status, tone, children, dot = true, className = '' }) {
   const [t, label] = STATUS[status] ?? [tone ?? 'neutral', children ?? status ?? 'Unknown'];
   return (
-    <span className={cn('f-tag', `f-tag--${tone ?? t}`, className)}>
+    <span className={cn('f-tag', `f-tag--${tone ?? t}`, !dot && 'f-tag--plain', className)}>
       {dot && <i aria-hidden />}
       {children ?? label}
     </span>

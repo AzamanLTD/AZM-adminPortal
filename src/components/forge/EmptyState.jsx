@@ -1,3 +1,4 @@
+import { Inbox } from 'lucide-react';
 import { Button } from './Button';
 
 /**
@@ -7,7 +8,7 @@ import { Button } from './Button';
 export function EmptyState({ title, body, primary, secondary, art = true }) {
   return (
     <div className="f-empty">
-      {art && <div className="f-empty__art" aria-hidden><i/><i/><i/><i/></div>}
+      {art && <span className="f-empty__art" aria-hidden><Inbox size={22} strokeWidth={1.75} /></span>}
       <h4>{title}</h4>
       {body && <p>{body}</p>}
       {(primary || secondary) && (

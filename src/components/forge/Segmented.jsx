@@ -16,7 +16,7 @@ export function Segmented({ options, value, onChange, ariaLabel = 'Options' }) {
               <motion.span layoutId="seg-pill" className="f-seg__pill"
                            transition={spring.indicator} />
             )}
-            {o.label}
+            <span className="f-seg__words">{o.label}</span>
           </button>
         ))}
       </div>

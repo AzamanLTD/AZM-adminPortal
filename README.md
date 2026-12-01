@@ -25,6 +25,19 @@ npm run dev
 VITE_API_URL=http://localhost:3000   # Backend base URL
 ```
 
+When it is unset, `npm run dev` talks to `http://localhost:3000` and only a
+production build (`npm run build`) falls back to the live server
+(`src/lib/apiBase.js`).
+
+### Testing against a real backend
+
+`npm run test:real` drives the built portal in a headless Chrome against a
+backend on this machine (never a live one): every page as a super admin, the
+role-sensitive pages as finance, compliance, support and read-only admins,
+and the Fee Lab and Money Settings chains. It is skipped unless `REAL_API_URL`
+is set; `e2e/real/lib/env.js` lists what else it reads, and
+`e2e/real/seed-db.cjs` seeds a local database copy with what the queues show.
+
 ## Features
 
 | Section | Description |

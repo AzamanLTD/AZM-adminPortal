@@ -140,7 +140,8 @@ const withdrawalSchema = z.object({
   amount: z.union([z.number().finite(), z.string().min(1)]),
   payoutMethod: z.string(),
   network: z.string().nullable().optional(),
-  destination: z.string(),
+  // A bank destination can be masked to null (adminController getPendingWithdrawals).
+  destination: z.string().nullable(),
   totalGasFee: z.union([z.number().finite(), z.string().min(1)]).nullable().optional(),
   vendorGasShare: z.union([z.number().finite(), z.string().min(1)]).nullable().optional(),
   adminGasShare: z.union([z.number().finite(), z.string().min(1)]).nullable().optional(),
@@ -188,11 +189,17 @@ const payoutSettingsSchema = z.object({
 export const payoutSettingsResponseSchema = z.object({
   success: z.literal(true),
   settings: payoutSettingsSchema,
+  // adminController.getPayoutSettings: the fiat pool in its own unit (USDC,
+  // or a GHS projection once cedi liquidity is active), with its floor in
+  // that same unit and in USDC.
   pool: z.object({
-    balance: z.number().finite().nonnegative(),
+    balance: z.number().finite().nonnegative().nullable(),
+    currency: z.string().optional(),
     alertThreshold: z.number().finite().nonnegative(),
-  }).strict(),
-}).strict();
+    alertThresholdUsdc: z.number().finite().nonnegative().optional(),
+    alertThresholdCurrency: z.string().optional(),
+  }).passthrough(),
+}).passthrough();
 
 export const payoutSettingsUpdateSchema = z.object({
   autoPayoutEnabled: z.boolean().optional(),

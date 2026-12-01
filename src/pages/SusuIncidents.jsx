@@ -1,139 +1,84 @@
-import { useState } from 'react';
-import {
-  useSusuIncidents, useAcknowledgeIncident, useResolveSusu,
-} from '@/lib/useAdminData';
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from '@/components/forge';
-import { Button, Tag } from '@/components/forge';
-import { Textarea } from '@/components/forge';
-import {
-  Siren, RefreshCw, CheckCircle, Snowflake, Play, RotateCcw,
-  ShieldAlert, ArrowDownToLine,
-} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Siren, RefreshCw, CheckCircle, Snowflake, ShieldAlert, ArrowDownToLine, BellRing } from 'lucide-react';
 import { toast } from 'sonner';
+import api from '@/lib/api';
+import { useAcknowledgeIncident } from '@/lib/useAdminData';
+import { readWarRoomAlerts, alertState, alertFreezesSusu, money } from '@/lib/readers/system';
+import { Button, Card, Tag, Segmented } from '@/components/forge';
+import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
+import { ResolveSusuDialog } from '@/components/system/ResolveSusuDialog';
+import {
+  SectionHead, fmtDateTime, capped, words, frozenSusuQuery, FROZEN_CAP, failMessage,
+} from '@/components/system/parts';
+
+const PAGE = 50;
+const OPEN_CAP = 100;
 
 const ALERT_META = {
-  ADMIN_DEFAULT: { label: 'Admin Default', color: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]', icon: ShieldAlert },
-  MASS_DEFAULT_THRESHOLD: { label: 'Mass Default', color: 'bg-[var(--f-bad-bg)] text-[var(--f-bad)]', icon: Siren },
-  ESCROW_DIVERSION: { label: 'Escrow Diversion', color: 'bg-[var(--f-warn-bg)] text-[var(--f-warn)]', icon: ArrowDownToLine },
-  VOUCH_SLASH_TX_FAILURE: { label: 'Slash TX Failure', color: 'bg-orange-500/20 text-orange-400', icon: ShieldAlert },
+  ADMIN_DEFAULT: { label: 'Susu admin defaulted', icon: ShieldAlert },
+  MASS_DEFAULT_THRESHOLD: { label: 'Many members defaulted at once', icon: Siren },
+  ESCROW_DIVERSION: { label: 'Payout diverted to the treasury', icon: ArrowDownToLine },
+  VOUCH_SLASH_TX_FAILURE: { label: 'Voucher slash failed', icon: ShieldAlert },
 };
 
+// The server filters on acknowledgement only: "acknowledged" includes the
+// resolved incidents and the ones an admin has only acknowledged.
 const FILTERS = [
-  { key: 'open', label: 'Open', ack: false },
-  { key: 'resolved', label: 'Resolved', ack: true },
-  { key: 'all', label: 'All', ack: undefined },
+  { value: 'open', label: 'Not acknowledged', ack: false },
+  { value: 'ack', label: 'Acknowledged', ack: true },
+  { value: 'all', label: 'All', ack: undefined },
 ];
 
-function fmtDateTime(d) {
-  return d ? new Date(d).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
-}
-
-function ResolveIncidentDialog({ alert, open, onOpenChange }) {
-  const [action, setAction] = useState('REFUND_AND_CLOSE');
-  const [notes, setNotes] = useState('');
-  const resolve = useResolveSusu();
-
-  function submit() {
-    resolve.mutate({ id: alert.susuGroupId, action, notes, alertId: alert.id }, {
-      onSuccess: (r) => {
-        toast.success(action === 'RESUME'
-          ? 'Susu resumed'
-          : `Closed & refunded ${r.data?.refundedMembers ?? 0} member(s)`);
-        onOpenChange(false);
-        setNotes('');
-      },
-      onError: (e) => toast.error(e.message || 'Resolve failed'),
-    });
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[var(--f-surface-raised)] border-line text-ink-primary">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Snowflake className="w-4 h-4 text-[var(--f-bad)]" /> Resolve Incident
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4">
-          <p className="text-sm text-ink-2">
-            {ALERT_META[alert?.alertType]?.label || alert?.alertType} on Susu <span className="font-mono text-xs">{alert?.susuGroupId?.slice(0, 8)}</span>.
-            Choose a resolution. This lifts the freeze or refunds and closes the Susu.
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            <button onClick={() => setAction('REFUND_AND_CLOSE')}
-              className={`p-3 rounded-lg border text-left transition-colors ${action === 'REFUND_AND_CLOSE' ? 'border-red-500 bg-[var(--f-bad-bg)]' : 'border-line hover:border-line-bright'}`}>
-              <RotateCcw className="w-4 h-4 text-[var(--f-bad)] mb-1.5" />
-              <p className="text-sm font-medium text-[var(--f-text)]">Refund & Close</p>
-              <p className="text-[11px] text-ink-3 mt-0.5">Refund the open cycle, cancel the Susu.</p>
-            </button>
-            <button onClick={() => setAction('RESUME')}
-              className={`p-3 rounded-lg border text-left transition-colors ${action === 'RESUME' ? 'border-emerald-500 bg-[var(--f-ok-bg)]' : 'border-line hover:border-line-bright'}`}>
-              <Play className="w-4 h-4 text-[var(--f-ok)] mb-1.5" />
-              <p className="text-sm font-medium text-[var(--f-text)]">Resume</p>
-              <p className="text-[11px] text-ink-3 mt-0.5">Lift the freeze, continue cycles.</p>
-            </button>
-          </div>
-          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
-            placeholder="Resolution notes (required)…"
-            className="bg-[var(--f-surface-sunken)] border-line text-[var(--f-text)] text-sm resize-none" />
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} className="text-ink-2">Cancel</Button>
-          <Button onClick={submit} disabled={!notes.trim() || resolve.isPending}
-            className={action === 'RESUME' ? 'bg-emerald-600 hover:bg-[var(--f-ok)]' : 'bg-red-600 hover:bg-[var(--f-bad)]'}>
-            {action === 'RESUME' ? 'Resume Susu' : 'Refund & Close'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function AlertCard({ alert, onResolve }) {
-  const meta = ALERT_META[alert.alertType] || { label: alert.alertType, color: 'bg-line-bright/30 text-ink-2', icon: Siren };
+/** @param {{ alert: NonNullable<ReturnType<typeof readWarRoomAlerts>>[number], groupName: string|null, onResolve: (a: any) => void }} props */
+function IncidentCard({ alert, groupName, onResolve }) {
+  const meta = ALERT_META[alert.alertType] || { label: words(alert.alertType), icon: Siren };
   const Icon = meta.icon;
   const ack = useAcknowledgeIncident();
-  const resolved = !!alert.resolution;
-  const summary = alert.payload?.summary;
+  const state = alertState(alert);
+  const canDecide = state !== 'RESOLVED' && alertFreezesSusu(alert.alertType);
 
   return (
-    <div className={`bg-[var(--f-surface-raised)] border rounded-xl p-4 ${resolved ? 'border-line' : 'border-[var(--f-bad)]'}`}>
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${meta.color}`}>
-            <Icon className="w-4 h-4" />
-          </div>
+    <div className="f-card" style={{ padding: '16px 20px' }}>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="i-stat__icon" style={{ flex: 'none', margin: 0 }}><Icon size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Tag className={`${meta.color} border-0 text-xs`}>{meta.label}</Tag>
-              {resolved
-                ? <Tag className="bg-[var(--f-ok-bg)] text-[var(--f-ok)] border-0 text-xs">{alert.resolution}</Tag>
-                : alert.acknowledgedAt
-                  ? <Tag className="bg-[var(--f-warn-bg)] text-[var(--f-warn)] border-0 text-xs">ACKNOWLEDGED</Tag>
-                  : <Tag className="bg-[var(--f-bad-bg)] text-[var(--f-bad)] border-0 text-xs">OPEN</Tag>}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="i-h3">{meta.label}</span>
+              <Tag tone={state === 'RESOLVED' ? 'ok' : state === 'ACKNOWLEDGED' ? 'warn' : 'bad'}>
+                {state === 'RESOLVED' ? `Resolved: ${words(alert.resolution).toLowerCase()}` : state === 'ACKNOWLEDGED' ? 'Acknowledged' : 'Not acknowledged'}
+              </Tag>
             </div>
-            <p className="text-sm text-ink-2 mt-1">{summary || 'Susu incident'}</p>
-            <p className="text-[11px] text-ink-3 mt-1">
-              Susu <span className="font-mono">{alert.susuGroupId?.slice(0, 8)}</span>
-              {alert.cycleId && <> · cycle <span className="font-mono">{String(alert.cycleId).slice(0, 8)}</span></>}
-              {' · '}{fmtDateTime(alert.createdAt)}
+            {alert.summary && <p className="i-text" style={{ margin: '4px 0 0' }}>{alert.summary}</p>}
+            {alert.alertType === 'ESCROW_DIVERSION' && alert.pooledUsdc != null && (
+              <p className="i-text" style={{ margin: '4px 0 0' }}><span className="i-num">{money(alert.pooledUsdc, 'USDC')}</span> went to the treasury instead of the defaulted recipient.</p>
+            )}
+            <p className="i-small" style={{ margin: '6px 0 0' }}>
+              {groupName ? <>{groupName} · </> : <>Susu <span className="i-code" style={{ color: 'var(--text-2)' }}>{alert.susuGroupId?.slice(0, 8) || '—'}</span> · </>}
+              {alert.cycleNumber != null && <>cycle {alert.cycleNumber} · </>}
+              {fmtDateTime(alert.createdAt)}
+              {state === 'RESOLVED' && alert.resolvedAt && <> · resolved {fmtDateTime(alert.resolvedAt)}</>}
             </p>
           </div>
         </div>
-        {!resolved && (
-          <div className="flex gap-2 flex-shrink-0">
-            {!alert.acknowledgedAt && (
-              <Button size="sm" variant="outline"
-                onClick={() => ack.mutate(alert.id, { onSuccess: () => toast.success('Acknowledged') })}
-                className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)] h-8">
-                <CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Ack
+        {state !== 'RESOLVED' && (
+          <div className="flex shrink-0 gap-2">
+            {state === 'OPEN' && (
+              <Button size="sm" icon={CheckCircle} loading={ack.isPending}
+                onClick={() => ack.mutate(alert.id, {
+                  onSuccess: () => toast.success('Acknowledged.'),
+                  onError: (e) => toast.error(e.message || 'The acknowledgement was not recorded.'),
+                })}>
+                Acknowledge
               </Button>
             )}
-            <Button size="sm" onClick={() => onResolve(alert)} className="bg-red-600 hover:bg-[var(--f-bad)] h-8">
-              <Snowflake className="w-3.5 h-3.5 mr-1.5" /> Resolve
-            </Button>
+            {canDecide && (
+              <Button size="sm" variant="danger" icon={Snowflake}
+                onClick={() => onResolve({ alertId: alert.id, susu: { id: alert.susuGroupId, name: groupName || 'this Susu', frozenReason: alert.alertType } })}>
+                Decide
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -142,53 +87,88 @@ function AlertCard({ alert, onResolve }) {
 }
 
 export default function SusuIncidents() {
-  const [filter, setFilter] = useState(FILTERS[0]);
-  const { data: alerts = [], isLoading, refetch } = useSusuIncidents(filter.ack);
-  const [resolveAlert, setResolveAlert] = useState(null);
+  const [filter, setFilter] = useState('open');
+  const [resolving, setResolving] = useState(/** @type {{ alertId: string, susu: any } | null} */ (null));
+  const ack = FILTERS.find((f) => f.value === filter)?.ack;
 
-  const openCount = alerts.filter((a) => !a.acknowledgedAt && !a.resolution).length;
+  const list = useInfiniteQuery({
+    queryKey: ['admin', 'susu-incidents', 'pages', filter],
+    initialPageParam: /** @type {string|undefined} */ (undefined),
+    queryFn: async ({ pageParam }) => {
+      const rows = readWarRoomAlerts(await api.susuIncidents.page({ acknowledged: ack, take: PAGE, cursor: pageParam }));
+      if (!rows) throw new Error('The server sent incidents this page could not read.');
+      return rows;
+    },
+    getNextPageParam: (last) => (last.length === PAGE ? last[last.length - 1].id : undefined),
+    refetchInterval: 20_000,
+  });
+  const open = useQuery({
+    queryKey: ['admin', 'susu-incidents', 'open-count', OPEN_CAP],
+    queryFn: async () => {
+      const rows = readWarRoomAlerts(await api.susuIncidents.page({ acknowledged: false, take: OPEN_CAP }));
+      if (!rows) throw new Error('The server sent incidents this page could not read.');
+      return rows;
+    },
+    refetchInterval: 20_000,
+  });
+  const frozen = useQuery(frozenSusuQuery);
+  // Group names come from the frozen list when the group is in it; otherwise
+  // the card shows the group's id (the alert feed carries no name).
+  const names = useMemo(() => new Map((frozen.data || []).map((s) => [s.id, s.name])), [frozen.data]);
+
+  const rows = useMemo(() => (list.data?.pages || []).flat(), [list.data]);
+  const filterLabel = FILTERS.find((f) => f.value === filter)?.label || '';
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 bg-[var(--f-bad-bg)] rounded-lg flex items-center justify-center">
-            <Siren className="w-4 h-4 text-[var(--f-bad)]" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-[var(--f-text)]">War Room — Susu Incidents</h1>
-            <p className="text-sm text-ink-2">
-              {alerts.length} alerts{filter.key === 'open' && openCount > 0 && <span className="text-[var(--f-bad)]"> · {openCount} need action</span>}
-            </p>
-          </div>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()} className="border-line text-ink-2 hover:bg-[var(--f-surface-sunken)]">
-          <RefreshCw className="w-3.5 h-3.5 mr-2" /> Refresh
-        </Button>
+      <PageHead
+        title="Incidents"
+        lede="What the Susu circuit breaker and payout runs raised: acknowledge what you have seen, and decide on the groups it froze."
+        actions={<Button icon={RefreshCw} onClick={() => { list.refetch(); open.refetch(); frozen.refetch(); }} loading={list.isFetching && !list.isLoading}>Refresh</Button>}
+      />
+
+      <div className="i-stat-row">
+        <StatCard label="Not acknowledged" icon={BellRing}
+          value={open.data ? capped(open.data.length, OPEN_CAP) : null}
+          tone={open.data?.length ? 'stop' : 'neutral'} hint="Nobody has looked at these yet"
+          loading={open.isLoading} failed={open.isError} />
+        <StatCard label="Groups frozen" icon={Snowflake}
+          value={frozen.data ? capped(frozen.data.length, FROZEN_CAP) : null}
+          tone={frozen.data?.length ? 'stop' : 'neutral'} hint="Each waits on a resume or refund decision"
+          loading={frozen.isLoading} failed={frozen.isError} />
       </div>
 
-      <div className="flex gap-1.5">
-        {FILTERS.map((f) => (
-          <button key={f.key} onClick={() => setFilter(f)}
-            className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${filter.key === f.key ? 'border-emerald-500 bg-[var(--f-ok-bg)] text-[var(--f-ok)]' : 'border-line text-ink-2 hover:border-line-bright'}`}>
-            {f.label}
-          </button>
-        ))}
-      </div>
+      <section className="i-section">
+        <SectionHead title="Incidents" lede="Acknowledged includes the resolved incidents and the ones only acknowledged. Newest first."
+          actions={<div className="max-w-full overflow-x-auto"><Segmented ariaLabel="Incident filter" options={FILTERS} value={filter} onChange={setFilter} /></div>} />
 
-      <div className="space-y-3">
-        {isLoading && <p className="text-ink-3 text-sm">Loading…</p>}
-        {alerts.map((a) => <AlertCard key={a.id} alert={a} onResolve={setResolveAlert} />)}
-        {!isLoading && alerts.length === 0 && (
-          <div className="text-center py-12 text-ink-3 text-sm bg-[var(--f-surface-raised)] border border-line rounded-xl">
-            {filter.key === 'open' ? 'No open incidents — all clear ✓' : 'No incidents'}
-          </div>
+        {list.isLoading ? (
+          <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 96, borderRadius: 'var(--r5)' }} />)}</div>
+        ) : list.isError && !rows.length ? (
+          <Card><Failed title="The incidents could not be loaded." body={failMessage(list.error, '')} onRetry={() => list.refetch()} /></Card>
+        ) : rows.length === 0 ? (
+          <Card>
+            <Empty icon={Siren} title={filter === 'open' ? 'Nothing waiting to be acknowledged' : `No ${filterLabel.toLowerCase()} incidents`}
+              body={filter === 'open' ? 'Every incident the server has raised has been acknowledged.' : undefined} />
+          </Card>
+        ) : (
+          <>
+            <div className="space-y-3">
+              {rows.map((a) => (
+                <IncidentCard key={a.id} alert={a} groupName={(a.susuGroupId && names.get(a.susuGroupId)) || null} onResolve={setResolving} />
+              ))}
+            </div>
+            {list.isError && <Failed inline title={failMessage(list.error, 'The next page could not be loaded.')} onRetry={() => list.fetchNextPage()} />}
+            {list.hasNextPage && (
+              <div className="flex justify-center">
+                <Button onClick={() => list.fetchNextPage()} loading={list.isFetchingNextPage}>Show more incidents</Button>
+              </div>
+            )}
+          </>
         )}
-      </div>
+      </section>
 
-      {resolveAlert && (
-        <ResolveIncidentDialog alert={resolveAlert} open={!!resolveAlert} onOpenChange={(o) => !o && setResolveAlert(null)} />
-      )}
+      <ResolveSusuDialog susu={resolving?.susu || null} alertId={resolving?.alertId} onClose={() => setResolving(null)} />
     </div>
   );
 }

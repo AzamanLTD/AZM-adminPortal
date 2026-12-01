@@ -1,6 +1,6 @@
-// tailwind.config.js — Forge design system bridge (admin portal)
-// Phase 1: az-* and shadcn aliases kept temporarily for backward compat.
-// They map to Forge tokens and will be removed in Phase 8 (Purge).
+// tailwind.config.js — the admin portal's Tailwind, drawn from the tokens.
+// Colours map to Forge's names (--f-*), which are aliases of the tokens in
+// src/styles/tokens.css; the az-* and shadcn names are kept for older pages.
 export default {
   darkMode: ['class'],
   content: ['./index.html', './src/**/*.{js,jsx,ts,tsx}'],
@@ -82,29 +82,39 @@ export default {
           ring:'var(--f-line-contrast)',
         },
       },
-      fontFamily: { sans:['Inter','ui-sans-serif','system-ui','sans-serif'],
-                    mono:['JetBrains Mono','ui-monospace','monospace'] },
+      // The faces the portal loads (src/styles/tokens.css): their real names.
+      fontFamily: { sans:['Geist Variable','ui-sans-serif','system-ui','sans-serif'],
+                    mono:['Geist Mono Variable','ui-monospace','monospace'] },
+      // The same scale as tokens.css: 13 / 14 / 16 / 20 / 25 / 31. Nothing a
+      // person must read is under 13 (12 is left for the rare tiny label).
       fontSize: {
-        xs:  ['11px',{lineHeight:'16px'}],
-        sm:  ['12px',{lineHeight:'18px'}],
-        base:['13px',{lineHeight:'19px'}],
-        md:  ['13px',{lineHeight:'19px'}],
-        lg:  ['15px',{lineHeight:'22px'}],
-        xl:  ['19px',{lineHeight:'26px',letterSpacing:'-0.022em'}],
-        '2xl':['24px',{lineHeight:'30px',letterSpacing:'-0.028em'}],
-        '3xl':['30px',{lineHeight:'36px',letterSpacing:'-0.032em'}],
+        xs:  ['12px',{lineHeight:'16px'}],
+        sm:  ['13px',{lineHeight:'18px'}],
+        base:['14px',{lineHeight:'20px'}],
+        md:  ['14px',{lineHeight:'20px'}],
+        lg:  ['16px',{lineHeight:'24px'}],
+        xl:  ['20px',{lineHeight:'28px',letterSpacing:'-0.012em'}],
+        '2xl':['25px',{lineHeight:'32px',letterSpacing:'-0.018em'}],
+        '3xl':['31px',{lineHeight:'38px',letterSpacing:'-0.022em'}],
       },
-      borderRadius: { DEFAULT:'6px', sm:'4px', md:'6px', lg:'8px', xl:'12px', '2xl':'16px' },
-      spacing: { row:'32px','row-sm':'26px','row-lg':'38px',
-                 rail:'52px', panel:'212px', topbar:'48px' },
+      borderRadius: { DEFAULT:'8px', sm:'4px', md:'8px', lg:'10px', xl:'12px',
+                      '2xl':'16px',
+                      'az-lg':'20px','az-md':'14px','az-sm':'10px','az-pill':'999px' },
+      spacing: { row:'40px','row-sm':'32px','row-lg':'48px',
+                 rail:'56px', panel:'232px', topbar:'64px' },
+      // Nothing has a shadow at rest; what floats has one.
       boxShadow: {
-        flush:'var(--f-d-flush)', d1:'var(--f-d-1)',
-        d2:'var(--f-d-2)', d3:'var(--f-d-3)', bevel:'var(--f-bevel)',
-        'az-xs':'var(--f-d-flush)', 'az-sm':'var(--f-d-1)',
-        'az-md':'var(--f-d-2)', 'az-lg':'var(--f-d-3)',
+        flush:'none', d1:'none', d2:'none', d3:'var(--shadow-float)', bevel:'none',
+        'az-xs':'none', 'az-sm':'none', 'az-md':'none', 'az-lg':'var(--shadow-float)',
+        float:'var(--shadow-float)',
       },
-      backgroundImage: {
-        'az-gradient':'linear-gradient(135deg, color-mix(in oklab, var(--f-tint-color) 12%, transparent) 0%, color-mix(in oklab, var(--f-info) 12%, transparent) 100%)',
+      keyframes: {
+        'fade-in':   { from: { opacity: '0' }, to: { opacity: '1' } },
+        'scale-in':  { from: { transform: 'scale(0.98)', opacity: '0' }, to: { transform: 'scale(1)', opacity: '1' } },
+      },
+      animation: {
+        'fade-in':   'fade-in 0.15s cubic-bezier(0.2, 0.8, 0.2, 1)',
+        'scale-in':  'scale-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)',
       },
       transitionTimingFunction: { out:'var(--f-e-out)', io:'var(--f-e-io)' },
     },

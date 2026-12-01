@@ -5,9 +5,9 @@ import { Clock } from 'lucide-react';
 import { getSLA } from '@/lib/disputes';
 
 const SLA_STYLES = {
-  normal: { badge: 'bg-ok-bg text-ok border-ok', dot: 'bg-ok' },
-  warning: { badge: 'bg-warn-bg text-warn border-warn', dot: 'bg-warn' },
-  critical: { badge: 'bg-bad-bg text-bad border-bad', dot: 'bg-bad' },
+  normal: { badge: 'bg-ok-bg text-ok', dot: 'bg-ok' },
+  warning: { badge: 'bg-warn-bg text-warn', dot: 'bg-warn' },
+  critical: { badge: 'bg-bad-bg text-bad', dot: 'bg-bad' },
 };
 
 // Single shared interval — all SlaTimer instances subscribe to one tick
@@ -49,9 +49,9 @@ export function SlaTimer({ createdAt }) {
   const style = SLA_STYLES[sla.level] || SLA_STYLES.normal;
 
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-xs font-medium ${style.badge}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${style.dot} ${sla.level === 'critical' ? 'animate-pulse' : ''}`} />
-      <Clock className="w-3 h-3" />
+    <span className={`inline-flex h-6 items-center gap-1.5 px-2.5 rounded-full text-sm font-medium ${style.badge}`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
+      <Clock size={14} strokeWidth={1.75} />
       {sla.label}
     </span>
   );
