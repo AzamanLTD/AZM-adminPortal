@@ -34,7 +34,7 @@ export function ProfileMenu({ user, onLogout, onNavigateSettings }) {
     <div className="relative" ref={ref}>
       <button className="f-avatar-btn" onClick={() => setOpen(o => !o)}>
         <div className="f-avatar f-avatar--sm">{initials}</div>
-        <ChevronDown className="h-3 w-3 text-ink-3" />
+        <ChevronDown size={14} strokeWidth={1.75} className="text-ink-3" />
       </button>
       <AnimatePresence>
         {open && (
@@ -46,25 +46,24 @@ export function ProfileMenu({ user, onLogout, onNavigateSettings }) {
               <div className="px-3 py-2">
                 <div className="text-sm font-medium text-ink">{displayName}</div>
                 <div className="text-xs text-ink-3">{displayEmail}</div>
-                <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-ink-3">
-                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-tint" />
-                  {role}
+                <div className="mt-1 text-sm text-ink-3">
+                  {String(role).charAt(0).toUpperCase() + String(role).slice(1).toLowerCase().replace(/_/g, ' ')}
                 </div>
               </div>
             </div>
             <div className="f-pop__group">
               <button className="f-pop__item" onClick={() => { onNavigateSettings?.(); setOpen(false); }}>
-                <SettingsIcon className="w-3.5 h-3.5" />
+                <SettingsIcon size={17} strokeWidth={1.75} />
                 Settings
               </button>
               {confirmOut ? (
                 <button className="f-pop__item f-pop__item--danger" onClick={() => { onLogout?.(); setOpen(false); setConfirmOut(false); }}>
-                  <LogOut className="w-3.5 h-3.5" />
+                  <LogOut size={17} strokeWidth={1.75} />
                   Confirm sign out
                 </button>
               ) : (
                 <button className="f-pop__item f-pop__item--danger" onClick={() => setConfirmOut(true)}>
-                  <LogOut className="w-3.5 h-3.5" />
+                  <LogOut size={17} strokeWidth={1.75} />
                   Sign out
                 </button>
               )}

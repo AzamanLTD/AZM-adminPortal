@@ -41,10 +41,10 @@ export function StatCard({
   const notSent = !refused && !loading && !failed && missing(value);
   const state = refused ? 'refused' : loading ? 'loading' : failed ? 'failed' : notSent ? 'not-sent' : 'ready';
   return (
-    <div className="i-stat" data-glow data-testid={testId} data-state={state}>
+    <div className="i-stat" data-testid={testId} data-state={state}>
       <div className="i-stat__top">
         <span className="i-stat__label">{label}</span>
-        {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={2} /></span>}
+        {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={1.75} /></span>}
       </div>
       {refused ? (
         <div className="i-stat__failed" role="status">{typeof refused === 'string' ? refused : 'Not available to this admin.'}</div>

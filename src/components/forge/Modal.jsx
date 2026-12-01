@@ -24,7 +24,7 @@ export function Modal({ open, onClose, title, description = '', children,
                     {description && <p className="f-modal__desc">{description}</p>}
                   </div>
                   <button className="f-icon-btn" onClick={onClose} aria-label="Close">
-                    <X className="h-4 w-4" />
+                    <X size={17} strokeWidth={1.75} />
                   </button>
                 </header>
                 <div className="f-modal__body">{children}</div>

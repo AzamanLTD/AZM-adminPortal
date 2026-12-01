@@ -7,11 +7,20 @@ const at = (pathname) => ({ pathname, search: '', hash: '', state: null, key: `k
 const keys = (state) => state.panes.map((p) => p.key);
 
 describe('which page an address belongs to', () => {
-  it('every page in the menu is a page of the desk', () => {
+  it('every page on the map is a page of the desk, in its own category', () => {
     DOMAINS.forEach((domain) => domain.groups.forEach((group) => group.items.forEach((item) => {
       expect(pageFor(item.to)?.key, item.to).toBe(item.to);
       expect(pageFor(item.to).area).toBe(domain.id);
     })));
+  });
+
+  it('every page the portal routes is on the map', () => {
+    const routed = ['/', '/control-plane', '/control-plane/executive', '/control-plane/workforce', '/profits', '/pools',
+      '/fee-engine', '/money-settings', '/fee-lab', '/fee-profiles', '/smart-escrow', '/war-room', '/escrow-disputes',
+      '/susu', '/susu-incidents', '/residency-queue', '/business-kyb', '/storefronts', '/businesses', '/notifications',
+      '/users', '/withdrawals', '/audit-log', '/config', '/ai-ops', '/qr-forge', '/appearance'];
+    const listed = DOMAINS.flatMap((d) => d.groups.flatMap((g) => g.items.map((i) => i.to)));
+    expect([...listed].sort()).toEqual([...routed].sort());
   });
 
   it('a business inside Businesses is that page, not a new one', () => {

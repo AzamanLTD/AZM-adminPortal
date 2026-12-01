@@ -4,7 +4,7 @@ export function Avatar({ name = '', src, size = 32, className = '' }) {
     return <img src={src} alt={name} className={`rounded-full object-cover ${className}`} style={{ width: size, height: size }} />;
   }
   return (
-    <div className={`flex items-center justify-center rounded-full bg-surface-sunken border border-line text-xs font-semibold text-ink-2 ${className}`}
+    <div className={`flex items-center justify-center rounded-full bg-surface-sunken border border-line text-sm font-semibold text-ink-2 ${className}`}
          style={{ width: size, height: size }}>
       {initials || '?'}
     </div>

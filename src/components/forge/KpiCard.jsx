@@ -1,58 +1,48 @@
-import { useEffect, useRef } from 'react';
-import { animate, motion, useReducedMotion } from 'framer-motion';
-import { ArrowUp, ArrowDown, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-/** Roll-up capped at 600ms regardless of magnitude. */
-function useCounter(value, format) {
-  const ref = useRef(null); const prev = useRef(0); const reduce = useReducedMotion();
-  useEffect(() => {
-    if (!ref.current) return;
-    if (reduce || typeof value !== 'number') { ref.current.textContent = format(value); return; }
-    const controls = animate(prev.current, value, {
-      duration: 0.6, ease: 'easeOut',
-      onUpdate: v => { if (ref.current) ref.current.textContent = format(v); },
-    });
-    prev.current = value;
-    return () => controls.stop();
-  }, [value, reduce, format]);
-  return ref;
-}
-
-/** @param {{ label: string, value: number|string, format?: (v: any) => string, delta?: number, deltaLabel?: string, polarity?: 'normal'|'invert', spark?: number[], onClick?: () => void }} props */
+/**
+ * A figure and what it is, drawn as the page kit's stat tile (14px label,
+ * a 30px figure in the text face with even widths, a quiet delta). The
+ * figure is shown as it is: it never rolls up, since money must never move
+ * on screen by itself.
+ * @param {{ label: string, value: number|string, format?: (v: any) => string, delta?: number, deltaLabel?: string, polarity?: 'normal'|'invert', spark?: number[], onClick?: () => void }} props
+ */
 export function KpiCard({ label, value, format = v => Math.round(v).toLocaleString(),
                           delta, deltaLabel, polarity = 'normal', spark, onClick }) {
-  const ref = useCounter(value, format);
   const dir = delta == null ? 'flat' : delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
-  const Icon = dir === 'up' ? ArrowUp : dir === 'down' ? ArrowDown : Minus;
+  const Icon = dir === 'up' ? ArrowUpRight : dir === 'down' ? ArrowDownRight : Minus;
   return (
     <div className={cn('f-card f-kpi', onClick && 'cursor-pointer')}
          data-polarity={polarity === 'invert' ? 'invert' : undefined}
          onClick={onClick}>
       <div className="f-kpi__k">{label}</div>
-      <div className="f-kpi__v" ref={ref}>
+      <div className="f-kpi__v">
         {typeof value === 'number' ? format(value) : value}
       </div>
       {delta != null && (
         <div className={`f-kpi__d f-kpi__d--${dir}`}>
-          <Icon className="h-3 w-3" aria-hidden />
+          <Icon size={12} strokeWidth={2.4} aria-hidden />
           {deltaLabel ?? `${Math.abs(delta)}%`}
         </div>
       )}
-      {spark && <Sparkline data={spark} className="mt-3" />}
+      {spark && <Sparkline data={spark} className="mt-1" />}
     </div>
   );
 }
 
-/** @param {{ data?: number[], height?: number, className?: string }} props */
+/**
+ * A small line of how a figure moved, in the look's colour (data, not
+ * decoration). Drawn still.
+ * @param {{ data?: number[], height?: number, className?: string }} props
+ */
 export function Sparkline({ data, height = 28, className = '' }) {
-  const reduce = useReducedMotion();
   if (!data?.length) return null;
   const max = Math.max(...data), min = Math.min(...data), span = max - min || 1;
-  const pts = data.map((v, i) => `${(i / (data.length - 1)) * 100},${height - ((v - min) / span) * height}`).join(' ');
+  const pts = data.map((v, i) => `${(i / Math.max(1, data.length - 1)) * 100},${height - ((v - min) / span) * height}`).join(' ');
   return (
     <svg className={className} viewBox={`0 0 100 ${height}`} height={height} preserveAspectRatio="none" aria-hidden>
-      <motion.polyline points={pts} fill="none" stroke="var(--f-tint-color)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" initial={reduce ? false : { pathLength:0 }} animate={{ pathLength:1 }} transition={{ duration:0.6, ease:'easeOut' }} />
+      <polyline points={pts} fill="none" stroke="var(--accent)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }

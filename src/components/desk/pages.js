@@ -1,21 +1,17 @@
 /**
  * The pages that can lie on the desk.
  *
- * Built from the one navigation list (src/lib/nav.js), so a page added there
- * is a page here. An address belongs to the page whose own address it starts
- * with: /businesses/BIZ-1 is the Businesses page, and opening it does not
- * open a second sheet.
+ * Built from the one map (src/lib/nav.js), so a page added there is a page
+ * here. An address belongs to the page whose own address it starts with:
+ * /businesses/BIZ-1 is the Businesses page, and opening it does not open a
+ * second sheet.
  */
-import { Gauge, Network } from 'lucide-react';
 import { DOMAINS } from '@/lib/nav';
 
-/** Pages the menu does not list but the portal has. */
-const UNLISTED = [
-  { to: '/control-plane', label: 'Control Plane', icon: Network, area: 'workforce' },
-  { to: '/control-plane/executive', label: 'Executive view', icon: Gauge, area: 'workforce' },
-];
+/** Pages the bars do not list but the portal has. (Every page is on a bar now.) */
+const UNLISTED = [];
 
-/** What a sheet is called when the menu's word reads oddly on a tab. */
+/** What a sheet is called when the bar's word reads oddly on a tab. */
 const TAB_LABEL = { '/': 'Home' };
 
 function build() {

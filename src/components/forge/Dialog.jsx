@@ -24,12 +24,12 @@ export function DialogContent({ children, className = '', showClose = true }) {
     <RadixDialog.Portal>
       <RadixDialog.Overlay className="f-scrim" />
       <RadixDialog.Content
-        className={`fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-lg border border-line bg-surface-raised p-6 shadow-lg focus:outline-none ${className}`}
+        className={`fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-az-lg border border-line bg-surface-raised p-6 shadow-float focus:outline-none ${className}`}
       >
         {children}
         {showClose && (
-          <RadixDialog.Close className="absolute top-4 right-4 rounded-sm opacity-60 hover:opacity-100 transition-opacity focus:outline-none">
-            <X className="w-4 h-4" />
+          <RadixDialog.Close className="absolute top-4 right-4 grid h-8 w-8 place-items-center rounded-full text-ink-3 transition-colors hover:bg-surface-sunken hover:text-ink">
+            <X size={17} strokeWidth={1.75} />
             <span className="sr-only">Close</span>
           </RadixDialog.Close>
         )}
@@ -44,7 +44,7 @@ export function DialogHeader({ children, className = '' }) {
 
 export function DialogTitle({ children, className = '' }) {
   return (
-    <RadixDialog.Title className={`text-base font-semibold text-text ${className}`}>
+    <RadixDialog.Title className={`pr-8 text-[18px] font-semibold leading-[1.3] tracking-[-0.01em] text-ink ${className}`}>
       {children}
     </RadixDialog.Title>
   );
@@ -52,7 +52,7 @@ export function DialogTitle({ children, className = '' }) {
 
 export function DialogDescription({ children, className = '' }) {
   return (
-    <RadixDialog.Description className={`text-sm text-ink-3 ${className}`}>
+    <RadixDialog.Description className={`text-base text-ink-3 ${className}`}>
       {children}
     </RadixDialog.Description>
   );
