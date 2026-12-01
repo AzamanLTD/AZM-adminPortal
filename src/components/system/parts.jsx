@@ -1,10 +1,11 @@
-// Small pieces the system pages share (Susu Groups, Susu Incidents, AI
-// Operations, QR Forge, System Config, Staff & Access, Control Plane and its
-// Executive view). Nothing else imports this folder.
+// Small pieces the system pages share (Susu groups, Susu incidents, AI
+// operations, QR codes, System config, Audit log, Staff and access, Control
+// plane and its Executive view). Nothing else imports this folder.
 import { useCallback, useState } from 'react';
 import { ShieldOff } from 'lucide-react';
 import api from '@/lib/api';
 import { readSusuList, refusalOf } from '@/lib/readers/system';
+import { sayCode } from '@/lib/codeWords';
 
 /**
  * The head of a section of a page.
@@ -41,11 +42,14 @@ export function capped(n, cap) {
   return n >= cap ? `${cap}+` : n.toLocaleString();
 }
 
-/** A word from an enum, for people: FROZEN_DISPUTE → Frozen dispute. @param {string|null|undefined} v */
+/**
+ * A word from an enum, for people: SUPER_ADMIN → Super admin, KYC_PENDING →
+ * KYC pending, FROZEN_DISPUTE → Frozen in a dispute.
+ * @param {string|null|undefined} v
+ */
 export function words(v) {
   if (!v) return '—';
-  const s = String(v).replace(/_/g, ' ').toLowerCase();
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  return sayCode(String(v));
 }
 
 /**

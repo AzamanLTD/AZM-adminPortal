@@ -1,8 +1,9 @@
 // src/components/ops/OpsBits.jsx
-// Small pieces the operations pages (Command Center, War Room, Escrow
-// Disputes, Notifications, Audit Log) share. Colours are tokens only.
+// Small pieces the operations pages (Command center, War room, Escrow
+// disputes, Notifications, Audit log) share. Colours are tokens only.
 import { Failed } from '@/components/kit';
 import { failureOf, age } from '@/lib/readers/ops';
+import { hasOwnWords, sayCode } from '@/lib/codeWords';
 
 /**
  * A failed read, said as one: a refusal names the right, anything else is a
@@ -28,31 +29,28 @@ export function Ago({ iso, prefix = '' }) {
 }
 
 /**
- * A label and its value, in a quiet grid row.
+ * A label and its value: one pair of a `<dl className="i-kv">`.
  * @param {{ label: import('react').ReactNode, children?: import('react').ReactNode }} props
  */
 export function Fact({ label, children }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
-      <span style={{ font: '500 12.5px/1.4 var(--font)', color: 'var(--text-3)' }}>{label}</span>
-      <span style={{ font: '560 13px/1.4 var(--font)', color: 'var(--text)', textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' }}>{children}</span>
-    </div>
+    <>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </>
   );
 }
 
 /**
- * A one-line notice in a status colour (hold, stop, go, cool).
+ * A notice on a page in a status colour (hold, stop, go, cool): a still
+ * icon and the words.
  * @param {{ tone?: string, icon?: any, children?: import('react').ReactNode, testId?: string }} props
  */
 export function Notice({ tone = 'hold', icon: Icon, children, testId }) {
   return (
-    <div role="status" data-testid={testId} style={{
-      display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 12px', borderRadius: 'var(--r3)',
-      background: `var(--${tone}-bg)`, color: `var(--${tone})`, boxShadow: `inset 0 0 0 1px var(--${tone}-edge)`,
-      font: '500 12.5px/1.5 var(--font)',
-    }}>
-      {Icon && <Icon size={15} style={{ flex: 'none', marginTop: 2 }} />}
-      <div style={{ minWidth: 0, color: 'var(--text)' }}>{children}</div>
+    <div role="status" data-testid={testId} className={`i-banner i-banner--${tone}`}>
+      {Icon && <Icon size={16} strokeWidth={1.75} aria-hidden />}
+      <div className="i-banner__body">{children}</div>
     </div>
   );
 }
@@ -65,4 +63,42 @@ export function Who({ party, fallback = 'Not named' }) {
   if (party?.username) return <span>@{party.username}</span>;
   if (party?.id != null) return <span>User #{party.id}</span>;
   return <span style={{ color: 'var(--text-3)' }}>{fallback}</span>;
+}
+
+/**
+ * One choice of a ruling (War room, Escrow disputes): its name and what it
+ * does, as a radio. Chosen, it carries the look's selected mark.
+ * @param {{ on: boolean, label: string, desc: string, onPick: () => void }} props
+ */
+export function RulingChoice({ on, label, desc, onPick }) {
+  return (
+    <button type="button" role="radio" aria-checked={on} onClick={onPick}
+      style={{
+        display: 'flex', flexDirection: 'column', justifyContent: 'flex-start',
+        textAlign: 'left', padding: '10px 12px', borderRadius: 'var(--r2)', cursor: 'pointer',
+        border: `1px solid ${on ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
+        background: on ? 'var(--accent-soft)' : 'var(--surface)', color: 'var(--text)',
+        transition: 'border-color var(--t-hover) var(--ease), background-color var(--t-hover) var(--ease)',
+      }}>
+      <div style={{ font: '500 14px/1.35 var(--font)' }}>{label}</div>
+      <div className="i-small" style={{ marginTop: 2 }}>{desc}</div>
+    </button>
+  );
+}
+
+/**
+ * A server enum, as words: BANK → "Bank", FROZEN_DISPUTE → "Frozen in a
+ * dispute", BINANCE_P2P → "Binance P2P". Anything that is not an enum (a
+ * name, a sentence, a code such as TRC20 or KYC) is left as it is.
+ * @param {unknown} v
+ * @returns {string}
+ */
+export function sayEnum(v) {
+  if (v === null || v === undefined || v === '') return '';
+  const s = String(v);
+  if (hasOwnWords(s)) return sayCode(s);
+  // Digits only inside a code with parts (P2P_TRADE); a lone TRC20 or GCB is a name.
+  const isEnum = s.includes('_') ? /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(s) : /^[A-Z]+$/.test(s);
+  if (!isEnum || s.length <= 3) return s;
+  return sayCode(s);
 }

@@ -1,9 +1,9 @@
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { Bot, Brain, Gift, Wallet, Receipt, Gauge, Zap, RefreshCw, TrendingUp } from 'lucide-react';
+import { Bot, Gift, Wallet, Receipt, Gauge, Zap, RefreshCw, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { readCfoInsights, readDiscountCandidates, readCfoAnalysis, money } from '@/lib/readers/system';
-import { Button, Tag, Skel, Card } from '@/components/forge';
+import { Button, Tag, Skel, Card, CardHead, CardTitle, CardBody } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
 import { SectionHead, failMessage, words } from '@/components/system/parts';
 
@@ -50,7 +50,7 @@ export default function AiOps() {
   return (
     <div className="space-y-6">
       <PageHead
-        title="AI Operations"
+        title="AI operations"
         lede="Run the operational CFO's analysis of running costs and hot-wallet health, and read what the AI tools have found."
         actions={<Button variant="primary" icon={Zap} loading={run.isPending} onClick={() => run.mutate()}>Run CFO analysis</Button>}
       />
@@ -73,41 +73,53 @@ export default function AiOps() {
               <StatCard label="Severity" icon={Gauge} value={a.severity ? words(a.severity) : '—'}
                 tone={a.severity === 'CRITICAL' ? 'stop' : a.severity === 'WARNING' ? 'hold' : 'neutral'} />
             </div>
-            <Card className="space-y-3 p-4">
-              <div className="flex items-center gap-2">
-                <Brain className="h-4 w-4" style={{ color: 'var(--accent-ink)' }} />
-                <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>What the model wrote</span>
+            <Card>
+              <CardHead>
+                <CardTitle>What the model wrote</CardTitle>
                 {a.severity && <Tag tone={SEVERITY_TONE[a.severity] || 'neutral'}>{words(a.severity)}</Tag>}
-              </div>
-              <p className="whitespace-pre-wrap text-sm leading-relaxed" style={{ color: 'var(--text-2)' }}>{a.text || 'The model returned no text.'}</p>
-              {a.expenseByService.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {a.expenseByService.map((e) => <Tag key={e.service} tone="neutral" dot={false}>{e.service}: {money(e.usdc, 'USDC')}</Tag>)}
-                </div>
-              )}
+              </CardHead>
+              <CardBody className="space-y-4">
+                <p className="i-text whitespace-pre-wrap" style={{ margin: 0 }}>{a.text || 'The model returned no text.'}</p>
+                {a.expenseByService.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {a.expenseByService.map((e) => <Tag key={e.service} tone="neutral" dot={false}>{e.service}: <span className="i-num">{money(e.usdc, 'USDC')}</span></Tag>)}
+                  </div>
+                )}
+              </CardBody>
             </Card>
           </>
         ) : (
-          <Empty icon={Bot} title="No analysis run from this page yet"
-            body="Run it to see this week's running costs, the hot-wallet balance and the model's reading of them." />
+          <Card>
+            <Empty icon={Bot} title="No analysis run from this page yet"
+              body="Run it to see this week's running costs, the hot-wallet balance and the model's reading of them." />
+          </Card>
         )}
       </section>
 
       <section className="i-section" aria-labelledby="cfo-insights">
         <SectionHead id="cfo-insights" title="CFO insights"
           actions={<Button size="sm" variant="ghost" icon={RefreshCw} aria-label="Load the insights again" onClick={() => insights.refetch()} loading={insights.isFetching} />} />
-        {insights.isLoading ? <Skel h={72} /> : insights.isError ? (
-          <Failed title="CFO insights are not available yet."
-            body={`The server could not produce them: ${failMessage(insights.error, 'no reason given')}`}
-            onRetry={() => insights.refetch()} />
+        {insights.isLoading ? <Skel h={96} /> : insights.isError ? (
+          <Card>
+            <Failed title="CFO insights are not available yet."
+              body={`The server could not produce them: ${failMessage(insights.error, 'no reason given')}`}
+              onRetry={() => insights.refetch()} />
+          </Card>
         ) : insights.data && (
-          <Card className="space-y-3 p-4">
-            <p className="text-sm leading-relaxed" style={{ color: 'var(--text-2)' }}>{insights.data.summary}</p>
-            {insights.data.recommendations.map((r) => (
-              <div key={r} className="flex items-start gap-2 rounded-lg p-2.5 text-xs" style={{ background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>
-                <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent-ink)' }} /> {r}
-              </div>
-            ))}
+          <Card>
+            <CardBody>
+              <p className="i-text" style={{ margin: 0 }}>{insights.data.summary}</p>
+              {insights.data.recommendations.length > 0 && (
+                <div className="i-rows" style={{ marginTop: 12 }}>
+                  {insights.data.recommendations.map((r) => (
+                    <div key={r} className="i-row" style={{ minHeight: 0, alignItems: 'flex-start', justifyContent: 'flex-start' }}>
+                      <TrendingUp size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none', marginTop: 2 }} aria-hidden />
+                      <span className="i-text" style={{ minWidth: 0 }}>{r}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardBody>
           </Card>
         )}
       </section>
@@ -116,25 +128,29 @@ export default function AiOps() {
         <SectionHead id="loyalty" title="Loyalty discount candidates"
           lede="People the server marks as active traders. Approving a discount is not available yet: the server's approve route records nothing."
           actions={<Button size="sm" variant="ghost" icon={RefreshCw} aria-label="Load the candidates again" onClick={() => candidates.refetch()} loading={candidates.isFetching} />} />
-        {candidates.isLoading ? <Skel h={72} /> : candidates.isError ? (
+        {candidates.isLoading ? <Skel h={96} /> : candidates.isError ? (
           <Failed inline title={failMessage(candidates.error, 'The candidates could not be loaded.')} onRetry={() => candidates.refetch()} />
         ) : candidates.data && candidates.data.length === 0 ? (
-          <Empty icon={Gift} title="The server sent no candidates"
-            body="Its candidate search is not working yet (it reads user fields that do not exist and answers an empty list when that fails), so this does not mean nobody qualifies." />
+          <Card>
+            <Empty icon={Gift} title="The server sent no candidates"
+              body="Its candidate search is not working yet (it reads user fields that do not exist and answers an empty list when that fails), so this does not mean nobody qualifies." />
+          </Card>
         ) : (
-          <div className="space-y-2">
-            {(candidates.data || []).map((c) => (
-              <div key={c.userId} className="flex items-center gap-3 rounded-lg p-3" style={{ background: 'var(--surface-sunk)' }}>
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
-                  {(c.userName || '?').charAt(0).toUpperCase()}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium" style={{ color: 'var(--text)' }}>{c.userName}</p>
-                  <p className="text-xs" style={{ color: 'var(--text-2)' }}>{c.tradeCount ?? '—'} trades{c.reason ? ` · ${c.reason}` : ''}</p>
-                </div>
+          <Card>
+            <CardBody style={{ padding: '4px 20px' }}>
+              <div className="i-rows">
+                {(candidates.data || []).map((c) => (
+                  <div key={c.userId} className="i-row">
+                    <span className="f-avatar f-avatar--md">{(c.userName || '?').charAt(0).toUpperCase()}</span>
+                    <div className="i-row__main">
+                      <span className="i-row__title truncate">{c.userName}</span>
+                      <span className="i-row__meta">{c.tradeCount ?? '—'} trades{c.reason ? ` · ${c.reason}` : ''}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </CardBody>
+          </Card>
         )}
       </section>
     </div>

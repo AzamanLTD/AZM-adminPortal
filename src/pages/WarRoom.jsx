@@ -40,7 +40,7 @@ import {
   money, count, moneyList, sumByCurrency, hoursSince, age, adminMay, disputePatterns,
   checkTradeRuling, isExtremeSplit,
 } from '@/lib/readers/ops';
-import { ReadFailed, Ago, Notice, Who } from '@/components/ops/OpsBits';
+import { ReadFailed, Ago, Notice, Who, RulingChoice, sayEnum } from '@/components/ops/OpsBits';
 import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
 import { useGate, sendOnce } from '@/lib/inFlight';
 import { forceTradePlan, readFrozenUsdc, tradeRulingPlan, usdcUnits } from '@/lib/moneyConfirm';
@@ -61,12 +61,14 @@ const TRADE_STATUS = {
   AUTO_CANCELLED: ['neutral', 'Auto-cancelled'],
 };
 
+// Who wrote a message: the buyer on the left, the vendor on the right, an
+// admin and the system in the middle. The words above each message name them.
 const ROLE = {
-  buyer: { label: 'Buyer', bg: 'var(--surface-sunk)', align: 'flex-start' },
-  vendor: { label: 'Vendor', bg: 'var(--accent-soft)', align: 'flex-end' },
-  admin: { label: 'Admin', bg: 'var(--hold-bg)', align: 'center' },
-  system: { label: 'System', bg: 'transparent', align: 'center' },
-  other: { label: 'Someone else', bg: 'var(--surface-sunk)', align: 'flex-start' },
+  buyer: { label: 'Buyer', bg: 'var(--surface)', line: '1px solid var(--line)', align: 'flex-start' },
+  vendor: { label: 'Vendor', bg: 'var(--surface)', line: '1px solid var(--line)', align: 'flex-end' },
+  admin: { label: 'Admin', bg: 'var(--surface)', line: '1px solid var(--line-firm)', align: 'center' },
+  system: { label: 'System', bg: 'transparent', line: '1px dashed var(--line-firm)', align: 'center' },
+  other: { label: 'Someone else', bg: 'var(--surface)', line: '1px solid var(--line)', align: 'flex-start' },
 };
 
 /** Ticks every 30 s so ages stay true while the page is open. */
@@ -103,10 +105,10 @@ function ForceDialog({ open, kind, trade, busy, onCancel, onConfirm }) {
             {release ? 'Completes the trade over the dispute.' : 'Cancels the trade over the dispute.'} Read who gets what before you confirm.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-2 text-[13px]" style={{ color: 'var(--text)' }} data-testid="force-confirm">
+        <div className="grid gap-2 text-base" style={{ color: 'var(--text)', marginBottom: 16 }} data-testid="force-confirm">
           {plan.lines.map((line) => <p key={line} style={{ margin: 0 }}>{line}</p>)}
           <p className="flex items-center gap-2" style={{ margin: 0, color: 'var(--stop)', fontWeight: 600 }}>
-            <ShieldAlert size={14} className="flex-none" /> {plan.undo}
+            <ShieldAlert size={16} strokeWidth={1.75} className="flex-none" /> {plan.undo}
           </p>
         </div>
         <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} rows={3}
@@ -243,54 +245,56 @@ export function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff
   return (
     <Card data-testid={`dispute-${trade.id}`}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
-        className="w-full text-left flex items-start gap-3" style={{ padding: 14, background: 'transparent', border: 0, cursor: 'pointer' }}>
+        className="w-full text-left flex items-start gap-3" style={{ padding: '14px 16px', cursor: 'pointer' }}>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="f-num" style={{ color: 'var(--text-2)', fontSize: 12.5 }}>#{trade.id}</span>
-            <span style={{ font: '640 15px/1.2 var(--mono)', color: 'var(--text)' }}>{money(trade.amountFiat, trade.currency)}</span>
-            <span style={{ font: '500 12.5px/1.2 var(--mono)', color: 'var(--text-3)' }}>{money(trade.amountCrypto, trade.crypto)}</span>
+            <span className="i-code" style={{ color: 'var(--text-2)' }}>#{trade.id}</span>
+            <span className="i-num" style={{ font: '600 15px/1.3 var(--font)', color: 'var(--text)' }}>{money(trade.amountFiat, trade.currency)}</span>
+            <span className="i-num i-small">{money(trade.amountCrypto, trade.crypto)}</span>
             {trade.paymentMethod && <Tag tone="neutral" dot={false}>{trade.paymentMethod}</Tag>}
             <AgeTag iso={trade.createdAt} now={now} />
           </div>
-          <div className="flex gap-4 flex-wrap" style={{ marginTop: 6, font: '400 12.5px/1.4 var(--font)', color: 'var(--text-3)' }}>
+          <div className="i-small flex gap-4 flex-wrap" style={{ marginTop: 6 }}>
             <span>Buyer <span style={{ color: 'var(--text-2)' }}><Who party={trade.buyer} /></span></span>
             <span>Vendor <span style={{ color: 'var(--text-2)' }}><Who party={trade.vendor} /></span></span>
             {trade.type && <span>{trade.type === 'SELL' ? 'Sell ad' : trade.type === 'BUY' ? 'Buy ad' : trade.type}</span>}
           </div>
         </div>
-        {open ? <ChevronUp size={16} style={{ color: 'var(--text-3)' }} /> : <ChevronDown size={16} style={{ color: 'var(--text-3)' }} />}
+        {open
+          ? <ChevronUp size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none' }} aria-hidden />
+          : <ChevronDown size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none' }} aria-hidden />}
       </button>
 
       {open && (
-        <div style={{ borderTop: '1px solid var(--line)', padding: 14 }} className="grid gap-4 lg:grid-cols-2">
+        <div style={{ borderTop: '1px solid var(--line)', padding: 16 }} className="grid gap-5 lg:grid-cols-2">
           <div className="grid gap-3 content-start">
             {patterns.map((p) => <Notice key={p.label} tone={p.level} icon={AlertTriangle}>{p.label}</Notice>)}
             <div>
-              <div className="flex items-center gap-2" style={{ font: '620 12px/1 var(--font)', color: 'var(--text-2)', marginBottom: 8 }}>
-                <MessageSquare size={13} /> Trade chat
+              <div className="i-caption flex items-center gap-2" style={{ marginBottom: 8 }}>
+                <MessageSquare size={16} strokeWidth={1.75} aria-hidden /> Trade chat
                 {trade.proofUrl && (safeUrl(trade.proofUrl) ? (
-                  <a href={/** @type {string} */ (safeUrl(trade.proofUrl))} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 'auto', color: 'var(--accent-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                    <Paperclip size={12} /> Payment proof
+                  <a href={/** @type {string} */ (safeUrl(trade.proofUrl))} target="_blank" rel="noopener noreferrer" className="i-link" style={{ marginLeft: 'auto', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                    <Paperclip size={14} strokeWidth={1.75} aria-hidden /> Payment proof
                   </a>
                 ) : (
                   <span style={{ marginLeft: 'auto', color: 'var(--stop)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                    <Paperclip size={12} /> Payment proof not opened: its link is not a web address
+                    <Paperclip size={14} strokeWidth={1.75} aria-hidden /> Payment proof not opened: its link is not a web address
                   </span>
                 ))}
               </div>
-              <div className="grid gap-2" style={{ maxHeight: 280, overflowY: 'auto', padding: 10, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
+              <div className="i-well grid gap-2" style={{ maxHeight: 300, overflowY: 'auto', padding: 12 }}>
                 {trade.messages.length === 0
-                  ? <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-3)' }}>No message was written in this trade.</p>
+                  ? <p className="i-muted" style={{ margin: 0 }}>No message was written in this trade.</p>
                   : trade.messages.map((m) => {
                     const r = ROLE[m.who] || ROLE.other;
                     return (
                       <div key={m.id} style={{ display: 'flex', justifyContent: r.align }}>
-                        <div style={{ maxWidth: '85%', padding: '6px 10px', borderRadius: 10, background: r.bg === 'transparent' ? 'transparent' : r.bg, border: m.who === 'system' ? '1px dashed var(--line-firm)' : 'none' }}>
-                          <div style={{ font: '620 11px/1.3 var(--font)', color: 'var(--text-3)' }}>{r.label}{m.at ? ` · ${new Date(m.at).toLocaleString()}` : ''}</div>
-                          <div style={{ font: '400 12.5px/1.45 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>
+                        <div style={{ maxWidth: '85%', padding: '8px 12px', borderRadius: 'var(--r4)', background: r.bg, border: r.line }}>
+                          <div className="i-caption">{r.label}{m.at ? ` · ${new Date(m.at).toLocaleString()}` : ''}</div>
+                          <div style={{ marginTop: 2, font: '400 14px/1.5 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>
                             {m.text}
                             {m.mediaUrl && (safeUrl(m.mediaUrl)
-                              ? <> <a href={/** @type {string} */ (safeUrl(m.mediaUrl))} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-ink)' }}>Open file</a></>
+                              ? <> <a href={/** @type {string} */ (safeUrl(m.mediaUrl))} target="_blank" rel="noopener noreferrer" className="i-link">Open file</a></>
                               : <> <span style={{ color: 'var(--stop)' }}>(file link refused: not a web address)</span></>)}
                           </div>
                         </div>
@@ -305,38 +309,30 @@ export function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff
             {tabs.length === 0 ? (
               <Notice tone="cool" icon={ShieldAlert}>{resolveOff ? `${resolveOff} ` : ''}Your role can see this dispute but cannot rule on it (disputes.resolve) or message its parties (messages.inject).</Notice>
             ) : (
-              <Segmented options={tabs} value={current} onChange={setTab} ariaLabel="What to do" />
+              <div><Segmented options={tabs} value={current} onChange={setTab} ariaLabel="What to do" /></div>
             )}
 
             {mayResolve && current === 'rule' && (
               <div className="grid gap-3">
                 <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Ruling">
                   {RULINGS.map((r) => (
-                    <button key={r.value} type="button" role="radio" aria-checked={ruling === r.value} onClick={() => setRuling(r.value)}
-                      style={{
-                        textAlign: 'left', padding: 10, borderRadius: 'var(--r3)', cursor: 'pointer',
-                        border: `1px solid ${ruling === r.value ? 'var(--accent)' : 'var(--line)'}`,
-                        background: ruling === r.value ? 'var(--accent-soft)' : 'var(--surface)', color: 'var(--text)',
-                      }}>
-                      <div style={{ font: '620 12.5px/1.3 var(--font)' }}>{r.label}</div>
-                      <div style={{ font: '400 11.5px/1.4 var(--font)', color: 'var(--text-3)', marginTop: 2 }}>{r.desc}</div>
-                    </button>
+                    <RulingChoice key={r.value} on={ruling === r.value} label={r.label} desc={r.desc} onPick={() => setRuling(r.value)} />
                   ))}
                 </div>
                 {ruling === 'SPLIT' && (
-                  <div>
-                    <label htmlFor={`split-${trade.id}`} style={{ font: '500 12px/1.4 var(--font)', color: 'var(--text-2)' }}>
+                  <div className="i-field">
+                    <label htmlFor={`split-${trade.id}`} className="i-label">
                       Buyer {buyerPct}% · vendor {100 - buyerPct}%
                     </label>
                     <input id={`split-${trade.id}`} type="range" min={0} max={100} step={1} value={buyerPct}
-                      onChange={(e) => setBuyerPct(parseInt(e.target.value, 10))} className="w-full" style={{ accentColor: 'var(--accent)' }} />
+                      onChange={(e) => setBuyerPct(parseInt(e.target.value, 10))} className="w-full" style={{ accentColor: 'var(--accent-ink)' }} />
                     {isExtremeSplit(buyerPct) && <Notice tone="hold" icon={AlertTriangle}>Outside 5–95%: an extreme split. Read the confirmation with care.</Notice>}
                   </div>
                 )}
                 <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} aria-label="Reason for the ruling"
                   placeholder="Reason for the ruling (at least 10 characters; the parties are told)" />
                 <FrozenNotice frozen={frozen} />
-                {ruling && problem && reason.length > 0 && <p style={{ margin: 0, font: '500 12px/1.4 var(--font)', color: 'var(--stop)' }}>{problem}</p>}
+                {ruling && problem && reason.length > 0 && <p style={{ margin: 0, font: '500 13px/1.45 var(--font)', color: 'var(--stop)' }}>{problem}</p>}
                 <Button variant="primary" icon={Scale} loading={resolve.isPending} disabled={!!problem || frozen.kind === 'nothing'} onClick={issue}>Issue ruling</Button>
               </div>
             )}
@@ -399,9 +395,9 @@ export default function WarRoom() {
   return (
     <div>
       <PageHead
-        title="War Room"
+        title="War room"
         lede="Trades in dispute, waiting for a ruling, and every trade that has not finished."
-        actions={<Button size="sm" icon={RefreshCw} onClick={() => { disputes.refetch(); live.refetch(); }}>Refresh</Button>}
+        actions={<Button icon={RefreshCw} onClick={() => { disputes.refetch(); live.refetch(); }}>Refresh</Button>}
       />
 
       <div className="i-stat-row">
@@ -425,14 +421,14 @@ export default function WarRoom() {
         </div>
       )}
 
-      <section className="i-section" style={{ marginTop: 26 }} data-testid="war-dispute-list">
+      <section className="i-section" style={{ marginTop: 32 }} data-testid="war-dispute-list">
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Disputes</h2>
             <p className="i-section__lede">Newest first. Open one to read its chat and rule on it.</p>
           </div>
         </div>
-        {disputes.loading ? <div className="grid gap-3">{[0, 1].map((i) => <div key={i} className="i-skel" style={{ height: 76 }} />)}</div>
+        {disputes.loading ? <div className="grid gap-3">{[0, 1].map((i) => <div key={i} className="i-skel" style={{ height: 80, borderRadius: 'var(--r5)' }} />)}</div>
           : disputes.failed || !disputes.value ? <Card><ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} testId="war-disputes-failed" /></Card>
             : items.length === 0 ? <Card><Empty icon={CheckCircle2} title="No trade is in dispute" body="When a buyer or vendor disputes a trade, it lands here for a ruling." /></Card>
               : (
@@ -457,34 +453,36 @@ export default function WarRoom() {
             : live.failed || !live.value ? <ReadFailed error={live.error} what="the live trades" onRetry={() => live.refetch()} testId="war-live-failed" />
               : liveItems.length === 0 ? <Empty icon={Activity} title="No trade is in progress" body="Trades appear here from the moment they are opened until they complete or are cancelled." />
                 : (
-                  <div className="overflow-x-auto">
-                    <table className="f-tab">
-                      <thead>
-                        <tr><th>Trade</th><th>Status</th><th className="text-right">Fiat</th><th className="text-right">Crypto</th><th>Buyer</th><th>Vendor</th><th className="text-right">Began</th></tr>
-                      </thead>
-                      <tbody>
-                        {liveItems.map((t) => {
-                          const [tone, label] = TRADE_STATUS[t.status] || ['neutral', t.status || 'Unknown'];
-                          return (
-                            <tr key={t.id}>
-                              <td className="f-num">#{t.id}</td>
-                              <td><Tag tone={tone}>{label}</Tag></td>
-                              <td className="f-num text-right">{money(t.amountFiat, t.currency)}</td>
-                              <td className="f-num text-right">{money(t.amountCrypto, t.crypto)}</td>
-                              <td><Who party={t.buyer} /></td>
-                              <td><Who party={t.vendor} /></td>
-                              <td className="text-right" style={{ color: 'var(--text-3)' }}><Ago iso={t.createdAt} /></td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                  <>
+                    <div className="i-table-wrap">
+                      <table className="i-table">
+                        <thead>
+                          <tr><th>Trade</th><th>Status</th><th data-numeric>Fiat</th><th data-numeric>Crypto</th><th>Buyer</th><th>Vendor</th><th data-numeric>Began</th></tr>
+                        </thead>
+                        <tbody>
+                          {liveItems.map((t) => {
+                            const [tone, label] = TRADE_STATUS[t.status] || ['neutral', t.status ? sayEnum(t.status) : 'Unknown'];
+                            return (
+                              <tr key={t.id}>
+                                <td><span className="i-code">#{t.id}</span></td>
+                                <td><Tag tone={tone}>{label}</Tag></td>
+                                <td data-numeric className="i-num">{money(t.amountFiat, t.currency)}</td>
+                                <td data-numeric className="i-num">{money(t.amountCrypto, t.crypto)}</td>
+                                <td><Who party={t.buyer} /></td>
+                                <td><Who party={t.vendor} /></td>
+                                <td style={{ textAlign: 'right', color: 'var(--text-3)' }}><Ago iso={t.createdAt} /></td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                     {live.value.total !== null && live.value.total > liveItems.length && (
-                      <p style={{ margin: 0, padding: '10px 12px', font: '400 12px/1.4 var(--font)', color: 'var(--text-3)' }}>
+                      <p className="i-small" style={{ margin: 0, padding: '12px 20px', borderTop: '1px solid var(--line)' }}>
                         Showing the newest {liveItems.length} of {count(live.value.total)}.
                       </p>
                     )}
-                  </div>
+                  </>
                 )}
         </Card>
       </section>

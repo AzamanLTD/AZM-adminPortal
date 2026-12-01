@@ -2,7 +2,10 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ChevronDown, ChevronRight, Download, FlaskConical, Landmark, RotateCcw, Save, Send, TrendingUp, Upload, Wand2 } from 'lucide-react';
+import {
+    AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, FlaskConical, Landmark, RotateCcw, Save, Send, Trash2,
+    TrendingUp, Upload, Wand2, XCircle,
+} from 'lucide-react';
 import {
     AXIS, Button, Card, CardBody, CardHead, CardTitle, ChartTooltip, Dialog, DialogContent, DialogDescription,
     DialogFooter, DialogHeader, DialogTitle, Field, GRID, Input, Segmented, Tag, Textarea,
@@ -45,6 +48,14 @@ const axisUsdc = (v) => (Math.abs(v) >= 1000 ? `$${Number((v / 1000).toFixed(1))
 
 /** @param {unknown} v */
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+// The chart's words at the size a person reads (the shared axis draws 12px).
+const TICK = { ...AXIS, tick: { ...AXIS.tick, fontSize: 13 } };
+// A table drawn straight in a card keeps the card's rounded corners.
+const IN_CARD = { borderRadius: 'inherit' };
+// A charge point's fields: columns of one width, so a lone field is not
+// stretched across the card.
+const FIELD_GRID = /** @type {const} */ ({ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', alignItems: 'start' });
 
 export default function FeeLab() {
     const queryClient = useQueryClient();
@@ -124,7 +135,7 @@ export default function FeeLab() {
 
     const head = (
         <PageHead
-            title="Fee Lab"
+            title="Fee lab"
             lede="Every place Azaman charges, what it earned, and what a change would earn; publishing changes the live app."
             actions={<Segmented ariaLabel="Period" options={PERIODS} value={period} onChange={(/** @type {string} */ v) => setPeriod(v)} />}
         />
@@ -150,7 +161,7 @@ export default function FeeLab() {
         return (
             <div>
                 {head}
-                {stats}
+                <section className="i-section">{stats}</section>
                 {failed && (
                     <section className="i-section">
                         <Failed
@@ -175,24 +186,22 @@ export default function FeeLab() {
     return (
         <div>
             {head}
-            {stats}
-            {cmp && cmp.unknown.length > 0 && (
-                <section className="i-section">
+            <section className="i-section">
+                {stats}
+                {cmp && cmp.unknown.length > 0 && (
                     <Failed
                         inline
                         title={`Not in the totals: ${cmp.unknown.map((u) => u.name).join(', ')}. Their volume could not be read, so what they earn is not known. Assume a volume for one below to model it.`}
                     />
-                </section>
-            )}
-            {staleSince != null && (
-                <section className="i-section">
+                )}
+                {staleSince != null && (
                     <Failed
                         inline
                         title={`The Fee Lab could not be refreshed just now: these are the values read at ${new Date(staleSince).toLocaleTimeString()}. ${err.message}`}
                         onRetry={() => overview.refetch()}
                     />
-                </section>
-            )}
+                )}
+            </section>
 
             <section className="i-section">
                 <div className="i-section__head">
@@ -202,12 +211,12 @@ export default function FeeLab() {
                             Projected from the last {data.periodDays} days of real volume{growthPct ? `, grown ${growthPct}%` : ''}. Each fee is applied to the average transaction in each size band, so minimums and caps count per transaction.
                         </p>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                         <Segmented ariaLabel="Horizon" options={HORIZONS} value={horizon} onChange={(/** @type {string} */ v) => setHorizon(v)} />
-                        <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-2)' }}>
+                        <label className="i-label flex items-center gap-2">
                             Growth
                             <span className="inline-block w-20">
-                                <Input inputMode="decimal" value={growthText} onChange={(e) => setGrowthText(e.target.value)} aria-label="Volume growth in percent" />
+                                <Input className="text-right" inputMode="decimal" value={growthText} onChange={(e) => setGrowthText(e.target.value)} aria-label="Volume growth in percent" />
                             </span>
                             %
                         </label>
@@ -218,18 +227,21 @@ export default function FeeLab() {
                         {chartData.length === 0 ? (
                             <Empty icon={TrendingUp} title="No volume in this period yet." body="Projections appear once transactions are recorded, or when you assume a volume below." />
                         ) : (
-                            <div style={{ height: 280 }}>
+                            // On a phone the chart scrolls sideways rather than run the flows' names together.
+                            <div className="overflow-x-auto">
+                            <div style={{ height: 280, minWidth: 520 }}>
                                 <ResponsiveContainer width="100%" height="100%">
                                     <BarChart data={chartData} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
                                         <CartesianGrid {...GRID} />
-                                        <XAxis dataKey="flow" {...AXIS} interval={0} />
-                                        <YAxis {...AXIS} tickFormatter={axisUsdc} width={56} />
+                                        <XAxis dataKey="flow" {...TICK} interval={0} />
+                                        <YAxis {...TICK} tickFormatter={axisUsdc} width={56} />
                                         <Tooltip content={(/** @type {any} */ p) => <ChartTooltip {...p} format={formatUsdc} />} cursor={{ fill: 'var(--line)' }} />
-                                        <Legend />
-                                        <Bar dataKey="Today" fill="var(--text-3)" radius={[3, 3, 0, 0]} />
-                                        <Bar dataKey="Scenario" fill="var(--accent)" radius={[3, 3, 0, 0]} />
+                                        <Legend iconType="square" iconSize={10} formatter={(/** @type {string} */ v) => <span style={{ color: 'var(--text-2)', fontSize: 13 }}>{v}</span>} />
+                                        <Bar dataKey="Today" fill="var(--text-3)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                                        <Bar dataKey="Scenario" fill="var(--accent)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
                                     </BarChart>
                                 </ResponsiveContainer>
+                            </div>
                             </div>
                         )}
                     </CardBody>
@@ -263,18 +275,23 @@ export default function FeeLab() {
                         <p className="i-section__lede">Change a value to model it; the ones the app reads today can be published below.</p>
                     </div>
                 </div>
-                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Flows">
-                    {[{ id: 'ALL', label: 'All flows' }, ...flows].map((/** @type {any} */ f) => (
-                        <Button key={f.id} size="sm" variant={flowFilter === f.id ? 'primary' : 'outline'} onClick={() => setFlowFilter(f.id)}>
-                            {f.label}
-                        </Button>
-                    ))}
+                {/* Seven flows: a little less room around each, so they fit one line on a laptop. */}
+                <div className="[&_.f-seg_button]:px-3">
+                    <Segmented
+                        ariaLabel="Flows"
+                        options={[{ value: 'ALL', label: 'All flows' }, ...flows.map((/** @type {any} */ f) => ({ value: f.id, label: f.label }))]}
+                        value={flowFilter}
+                        onChange={(/** @type {string} */ v) => setFlowFilter(v)}
+                    />
                 </div>
-                {shownFlows.map((/** @type {any} */ flow) => (
+                {shownFlows.map((/** @type {any} */ flow) => {
+                    const points = catalog.filter((/** @type {any} */ p) => p.flow === flow.id);
+                    return (
                     <Card key={flow.id}>
                         <CardHead><CardTitle>{flow.label}</CardTitle></CardHead>
-                        <CardBody className="space-y-4">
-                            {catalog.filter((/** @type {any} */ p) => p.flow === flow.id).map((/** @type {any} */ point) => (
+                        <CardBody style={{ paddingTop: 0, paddingBottom: 0 }}>
+                            {points.length === 0 && <p className="i-muted m-0 py-5">The server sent no charge point for this flow.</p>}
+                            {points.map((/** @type {any} */ point) => (
                                 <PointCard
                                     key={point.id}
                                     point={point}
@@ -299,7 +316,8 @@ export default function FeeLab() {
                             ))}
                         </CardBody>
                     </Card>
-                ))}
+                    );
+                })}
             </section>
 
             <section className="i-section">
@@ -338,16 +356,16 @@ function SpreadTable({ rows, catalog, per }) {
                 </div>
             </div>
             <Card>
-                <CardBody className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                        <thead className="text-left" style={{ color: 'var(--text-3)' }}>
+                <div className="i-table-wrap" style={IN_CARD}>
+                    <table className="i-table">
+                        <thead>
                             <tr>
-                                <th className="py-2 pr-3 font-medium">Charge point</th>
-                                <th className="py-2 pr-3 font-medium">Status</th>
-                                <th className="py-2 pr-3 font-medium text-right">Today</th>
-                                <th className="py-2 pr-3 font-medium text-right">Scenario</th>
-                                <th className="py-2 pr-3 font-medium text-right">Change</th>
-                                <th className="py-2 font-medium text-right">Take rate</th>
+                                <th style={{ minWidth: 200 }}>Charge point</th>
+                                <th>Status</th>
+                                <th data-numeric>Today</th>
+                                <th data-numeric>Scenario</th>
+                                <th data-numeric>Change</th>
+                                <th data-numeric>Take rate</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -356,29 +374,29 @@ function SpreadTable({ rows, catalog, per }) {
                                 const tag = STATUS_TAG[/** @type {'LIVE'|'MODELED'} */ (point?.status)] || STATUS_TAG.LIVE;
                                 if (r.unknown) {
                                     return (
-                                        <tr key={r.id} className="border-t border-line">
-                                            <td className="py-2 pr-3">{r.name}</td>
-                                            <td className="py-2 pr-3"><Tag tone={tag.tone}>{tag.label}</Tag></td>
-                                            <td className="py-2 text-right" colSpan={4} style={{ color: 'var(--stop)' }}>Not known: its volume could not be read. Not in the totals.</td>
+                                        <tr key={r.id}>
+                                            <td style={{ color: 'var(--text)' }}>{r.name}</td>
+                                            <td><Tag tone={tag.tone}>{tag.label}</Tag></td>
+                                            <td data-numeric colSpan={4} style={{ color: 'var(--stop)' }}>Not known: its volume could not be read. Not in the totals.</td>
                                         </tr>
                                     );
                                 }
                                 return (
-                                    <tr key={r.id} className="border-t border-line">
-                                        <td className="py-2 pr-3">{r.name}{r.assumed ? <span style={{ color: 'var(--text-3)' }}> · assumed volume</span> : null}</td>
-                                        <td className="py-2 pr-3"><Tag tone={tag.tone}>{tag.label}</Tag></td>
-                                        <td className="py-2 pr-3 text-right f-num">{formatUsdc(r.currentUsdc)}</td>
-                                        <td className="py-2 pr-3 text-right f-num">{formatUsdc(r.scenarioUsdc)}</td>
-                                        <td className="py-2 pr-3 text-right f-num" style={{ color: r.deltaUsdc > 0 ? 'var(--go)' : r.deltaUsdc < 0 ? 'var(--stop)' : 'var(--text-3)' }}>
+                                    <tr key={r.id}>
+                                        <td style={{ color: 'var(--text)' }}>{r.name}{r.assumed ? <span className="i-small"> · assumed volume</span> : null}</td>
+                                        <td><Tag tone={tag.tone}>{tag.label}</Tag></td>
+                                        <td data-numeric>{formatUsdc(r.currentUsdc)}</td>
+                                        <td data-numeric>{formatUsdc(r.scenarioUsdc)}</td>
+                                        <td data-numeric style={{ color: r.deltaUsdc > 0 ? 'var(--go)' : r.deltaUsdc < 0 ? 'var(--stop)' : 'var(--text-3)' }}>
                                             {r.deltaUsdc === 0 ? '—' : `${r.deltaUsdc > 0 ? '+' : ''}${formatUsdc(r.deltaUsdc)}`}
                                         </td>
-                                        <td className="py-2 text-right f-num">{r.scenarioTakeRateBps == null ? '—' : formatValue(UNITS.BPS, r.scenarioTakeRateBps)}</td>
+                                        <td data-numeric>{r.scenarioTakeRateBps == null ? '—' : formatValue(UNITS.BPS, r.scenarioTakeRateBps)}</td>
                                     </tr>
                                 );
                             })}
                         </tbody>
                     </table>
-                </CardBody>
+                </div>
             </Card>
         </section>
     );
@@ -401,35 +419,40 @@ function PointCard({ point, values, live, draft, errors, row, volume, volumeErro
     const v = volumeFor(point.id, volume ? { [point.id]: volume } : {}, {}, { periodDays, cadence: point.cadence });
     const firstSegment = point.params.find((/** @type {any} */ p) => p.segment && p.segment !== '*')?.segment ?? null;
     const exampleRule = ruleFor(point, values, firstSegment);
+    const Per = per.charAt(0).toUpperCase() + per.slice(1);
 
+    // One point per block, a hairline between. `rounded-lg` draws nothing here:
+    // it is the hook e2e/real/lib/feeLabPage.js finds a point's fields by.
     return (
-        <div className="rounded-lg border border-line p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                        <h3 className="font-semibold" style={{ color: 'var(--text)' }}>{point.name}</h3>
+        <div className="rounded-lg border-t border-line py-5 first:border-t-0">
+            <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+                <div className="min-w-0 flex-1 grid gap-1" style={{ flexBasis: 320 }}>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="i-h3">{point.name}</h3>
                         <Tag tone={tag.tone}>{tag.label}</Tag>
                     </div>
-                    <p className="mt-1 text-sm" style={{ color: 'var(--text-2)' }}>{point.summary}</p>
-                    <p className="mt-1 text-xs" style={{ color: 'var(--text-3)' }}>{point.when}{point.payer && point.payer !== '—' ? ` · Paid by: ${point.payer}` : ''}</p>
+                    <p className="i-text m-0">{point.summary}</p>
+                    <p className="i-small m-0">{point.when}{point.payer && point.payer !== '—' ? ` · Paid by: ${point.payer}` : ''}</p>
                 </div>
                 {!policyOnly && row && row.unknown && (
-                    <div className="text-right text-xs" style={{ color: 'var(--stop)', maxWidth: 220 }}>
+                    <p className="i-small m-0 sm:text-right" style={{ color: 'var(--stop)', maxWidth: 240 }}>
                         Not known: its volume could not be read, so it is not in the totals.
-                    </div>
+                    </p>
                 )}
                 {!policyOnly && row && !row.unknown && (
-                    <div className="text-right">
-                        <div className="text-xs" style={{ color: 'var(--text-3)' }}>{per}</div>
-                        <div className="f-num" style={{ color: 'var(--text)' }}>{formatUsdc(row.currentUsdc)} → <span className="font-semibold">{formatUsdc(row.scenarioUsdc)}</span></div>
+                    <div className="grid gap-0.5 sm:text-right">
+                        <span className="i-small">{Per}</span>
+                        <span className="i-num" style={{ fontSize: 15, lineHeight: 1.4, color: 'var(--text-2)' }}>
+                            {formatUsdc(row.currentUsdc)} → <span className="i-strong">{formatUsdc(row.scenarioUsdc)}</span>
+                        </span>
                         {point.revenueSources?.length > 0 && (
-                            <div className="text-xs" style={{ color: 'var(--text-3)' }}>Booked in {periodDays} days: {formatUsdc(bookedHere)}</div>
+                            <span className="i-small">Booked in {periodDays} days: <span className="i-num">{formatUsdc(bookedHere)}</span></span>
                         )}
                     </div>
                 )}
             </div>
 
-            <div className="mt-3 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            <div className="mt-4" style={FIELD_GRID}>
                 {point.params.map((/** @type {any} */ param) => (
                     <ParamInput key={param.key} param={param} value={values[param.key]} liveValue={live[param.key]}
                                 changed={Object.prototype.hasOwnProperty.call(draft, param.key)}
@@ -438,43 +461,49 @@ function PointCard({ point, values, live, draft, errors, row, volume, volumeErro
             </div>
 
             {!policyOnly && (
-                <div className="mt-3 text-xs" style={{ color: 'var(--text-3)' }}>
+                <p className="i-small m-0 mt-4">
                     {volumeError
                         ? <span style={{ color: 'var(--hold)' }}>The server could not read this point&apos;s volume for the period.</span>
                         : point.hasVolume
-                            ? <>Last {periodDays} days: {Math.round(v.count).toLocaleString()} {point.cadence === 'monthly' ? 'businesses' : 'transactions'}, {formatUsdc(v.volumeUsdc)}.</>
+                            ? <>Last {periodDays} days: <span className="i-num">{Math.round(v.count).toLocaleString()}</span> {point.cadence === 'monthly' ? 'businesses' : 'transactions'}, <span className="i-num">{formatUsdc(v.volumeUsdc)}</span>.</>
                             : <>No data for this one yet.</>}
-                </div>
+                </p>
             )}
 
             {showAssume && (
                 <AssumeVolume assumed={assumed} monthly={point.cadence === 'monthly'} onChange={onAssume} />
             )}
 
-            <button type="button" className="mt-3 flex items-center gap-1 text-xs" style={{ color: 'var(--text-2)' }} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-                {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />} When it comes back, caveats and examples
-            </button>
+            <Button variant="ghost" size="sm" className="mt-2 -ml-3" icon={open ? ChevronDown : ChevronRight}
+                    onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+                When it comes back, caveats and examples
+            </Button>
             {open && (
-                <div className="mt-2 space-y-2 text-sm">
+                <div className="mt-2 grid gap-3">
                     {point.refunds?.length > 0 && (
-                        <ul className="list-disc pl-5" style={{ color: 'var(--text-2)' }}>{point.refunds.map((/** @type {string} */ t) => <li key={t}>{t}</li>)}</ul>
+                        <ul className="i-text m-0 list-disc pl-5">{point.refunds.map((/** @type {string} */ t) => <li key={t}>{t}</li>)}</ul>
                     )}
                     {point.caveats?.length > 0 && (
-                        <ul className="list-disc pl-5" style={{ color: 'var(--hold)' }}>{point.caveats.map((/** @type {string} */ t) => <li key={t}>{t}</li>)}</ul>
+                        <div className="i-banner i-banner--hold">
+                            <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+                            <ul className="i-banner__body m-0 list-disc pl-5">{point.caveats.map((/** @type {string} */ t) => <li key={t}>{t}</li>)}</ul>
+                        </div>
                     )}
                     {!policyOnly && (
-                        <table className="text-xs">
-                            <thead style={{ color: 'var(--text-3)' }}><tr><th className="pr-4 text-left font-medium">Amount</th><th className="pr-4 text-right font-medium">Fee</th><th className="text-right font-medium">Effective</th></tr></thead>
-                            <tbody>
-                                {examplesFor(exampleRule).map((ex) => (
-                                    <tr key={ex.amount}>
-                                        <td className="pr-4 f-num">{formatUsdc(ex.amount)}</td>
-                                        <td className="pr-4 text-right f-num">{formatUsdc(ex.fee)}</td>
-                                        <td className="text-right f-num">{formatValue(UNITS.BPS, ex.effectiveBps)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                        <div className="i-table-wrap" style={{ maxWidth: 480, border: '1px solid var(--line)', borderRadius: 'var(--r4)' }}>
+                            <table className="i-table">
+                                <thead><tr><th data-numeric>Amount</th><th data-numeric>Fee</th><th data-numeric>Effective</th></tr></thead>
+                                <tbody>
+                                    {examplesFor(exampleRule).map((ex) => (
+                                        <tr key={ex.amount}>
+                                            <td data-numeric style={{ height: 40 }}>{formatUsdc(ex.amount)}</td>
+                                            <td data-numeric style={{ height: 40 }}>{formatUsdc(ex.fee)}</td>
+                                            <td data-numeric style={{ height: 40 }}>{formatValue(UNITS.BPS, ex.effectiveBps)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
                     )}
                 </div>
             )}
@@ -507,11 +536,11 @@ function ParamInput({ param, value, liveValue, changed, error, onChange }) {
         <Field label={`${param.label}${changed ? ' · changed' : ''}`} hint={hint} error={error}>
             {({ id, invalid }) => (
                 <div className="flex items-center gap-2">
-                    {param.unit === UNITS.USDC && <span style={{ color: 'var(--text-3)' }}>$</span>}
+                    {param.unit === UNITS.USDC && <span className="i-muted">$</span>}
                     <Input id={id} invalid={invalid} inputMode="decimal" value={shown}
                            onChange={(e) => { setText(e.target.value); onChange(e.target.value); }}
                            onBlur={() => setText(null)} />
-                    {param.unit === UNITS.BPS && <span style={{ color: 'var(--text-3)' }}>%</span>}
+                    {param.unit === UNITS.BPS && <span className="i-muted">%</span>}
                 </div>
             )}
         </Field>
@@ -529,7 +558,7 @@ function AssumeVolume({ assumed, monthly, onChange }) {
         else if (!c.trim()) onChange(null);
     };
     return (
-        <div className="mt-2 flex flex-wrap items-end gap-3 text-sm">
+        <div className="i-toolbar mt-3">
             <Field label={monthly ? 'Assume businesses paying' : 'Assume transactions a month'}>
                 {({ id }) => <Input id={id} className="w-32" inputMode="numeric" value={count}
                                     onChange={(e) => { setCount(e.target.value); apply(e.target.value, monthly ? '1' : avg); }} />}
@@ -579,8 +608,8 @@ function ScenarioBar({ catalog, draft, assumptions, onLoad, onReset }) {
                 </div>
             </div>
             <Card>
-                <CardBody className="space-y-3">
-                    <div className="flex flex-wrap items-end gap-2">
+                <CardBody className="i-stack">
+                    <div className="i-toolbar">
                         <Field label="Name">
                             {({ id }) => <Input id={id} className="w-56" value={name} placeholder="e.g. Growth, Q1" onChange={(e) => setName(e.target.value)} />}
                         </Field>
@@ -592,26 +621,36 @@ function ScenarioBar({ catalog, draft, assumptions, onLoad, onReset }) {
                             } catch {
                                 toast.error('This browser would not keep it. Export it instead.');
                             }
-                        }}>Save</Button>
-                        <Button variant="outline" icon={Download} onClick={exportFile}>Export</Button>
-                        <Button variant="outline" icon={Upload} onClick={() => fileRef.current?.click()}>Import</Button>
+                        }}>Save the scenario</Button>
+                        <Button icon={Download} onClick={exportFile}>Export to a file</Button>
+                        <Button icon={Upload} onClick={() => fileRef.current?.click()}>Import a file</Button>
                         <input ref={fileRef} type="file" accept="application/json,.json" className="hidden"
                                onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = ''; }} />
-                        <Button variant="ghost" icon={RotateCcw} onClick={onReset}>Back to live values</Button>
+                        <div className="i-toolbar__end">
+                            <Button variant="ghost" icon={RotateCcw} onClick={onReset}>Back to live values</Button>
+                        </div>
                     </div>
                     {saved.length > 0 && (
-                        <ul className="flex flex-wrap gap-2">
-                            {saved.map((/** @type {any} */ s) => (
-                                <li key={s.name} className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-sm">
-                                    <button type="button" style={{ color: 'var(--text)' }} onClick={() => onLoad(s)}>{s.name}</button>
-                                    <span className="text-xs" style={{ color: 'var(--text-3)' }}>{new Date(s.savedAt).toLocaleDateString()}</span>
-                                    <button type="button" aria-label={`Delete ${s.name}`} className="ml-1 text-xs" style={{ color: 'var(--stop)' }}
-                                            onClick={() => { try { setSaved(deleteScenario(s.name)); } catch { /* the list stays as shown */ } }}>×</button>
-                                </li>
-                            ))}
-                        </ul>
+                        <div className="grid gap-1">
+                            <p className="i-caption">Saved in this browser</p>
+                            <ul className="i-rows m-0 list-none p-0">
+                                {saved.map((/** @type {any} */ s) => (
+                                    <li key={s.name} className="i-row" style={{ minHeight: 52, padding: '8px 0' }}>
+                                        <div className="i-row__main">
+                                            <span className="i-row__title">{s.name}</span>
+                                            <span className="i-row__meta">Saved {new Date(s.savedAt).toLocaleDateString()}</span>
+                                        </div>
+                                        <div className="i-row__end">
+                                            <Button size="sm" aria-label={`Load ${s.name}`} onClick={() => onLoad(s)}>Load</Button>
+                                            <Button size="sm" variant="ghost" icon={Trash2} aria-label={`Delete ${s.name}`}
+                                                    onClick={() => { try { setSaved(deleteScenario(s.name)); } catch { /* the list stays as shown */ } }} />
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
                     )}
-                    {catalog.length === 0 && <p className="text-xs" style={{ color: 'var(--text-3)' }}>The server sent no charge points.</p>}
+                    {catalog.length === 0 && <p className="i-small m-0">The server sent no charge points.</p>}
                 </CardBody>
             </Card>
         </>
@@ -760,51 +799,58 @@ function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
                 </div>
             </div>
             <Card>
-                <CardBody className="space-y-3">
-                    {diff.length === 0 ? (
-                        <p className="text-sm" style={{ color: 'var(--text-3)' }}>Change a value above to see it here.</p>
-                    ) : (
-                        <table className="w-full text-sm">
-                            <thead className="text-left" style={{ color: 'var(--text-3)' }}><tr><th className="py-1 pr-3 font-medium">Fee</th><th className="py-1 pr-3 font-medium">From</th><th className="py-1 pr-3 font-medium">To</th><th className="py-1 font-medium" /></tr></thead>
+                {diff.length > 0 && (
+                    <div className="i-table-wrap" style={{ ...IN_CARD, borderBottom: '1px solid var(--line)' }}>
+                        <table className="i-table">
+                            <thead><tr><th style={{ minWidth: 220 }}>Fee</th><th data-numeric>From</th><th data-numeric>To</th><th /></tr></thead>
                             <tbody>
                                 {diff.map((d) => (
-                                    <tr key={d.key} className="border-t border-line">
-                                        <td className="py-1 pr-3">{d.pointName}: {d.label}</td>
-                                        <td className="py-1 pr-3 f-num">{formatValue(d.unit, d.from)}</td>
-                                        <td className="py-1 pr-3 f-num font-semibold">{formatValue(d.unit, d.to)}</td>
-                                        <td className="py-1">{d.publishable ? <Tag tone="ok">Will publish</Tag> : <Tag tone="neutral">Modelled only</Tag>}</td>
+                                    <tr key={d.key}>
+                                        <td style={{ color: 'var(--text)' }}>{d.pointName}: {d.label}</td>
+                                        <td data-numeric style={{ color: 'var(--text-2)' }}>{formatValue(d.unit, d.from)}</td>
+                                        <td data-numeric className="font-semibold">{formatValue(d.unit, d.to)}</td>
+                                        <td>{d.publishable ? <Tag tone="ok">Will publish</Tag> : <Tag tone="neutral">Modelled only</Tag>}</td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
-                    )}
+                    </div>
+                )}
+                <CardBody className="i-stack">
+                    {diff.length === 0 && <p className="i-muted m-0">Change a value above to see it here.</p>}
                     {modelledOnly.length > 0 && (
-                        <p className="text-xs" style={{ color: 'var(--text-3)' }}>Modelled-only changes stay in your scenario: the app does not charge them yet.</p>
+                        <p className="i-small m-0">Modelled-only changes stay in your scenario: the app does not charge them yet.</p>
                     )}
                     <Field label="Why are you changing these fees?" hint="Saved with the change in the audit trail.">
                         {({ id }) => <Textarea id={id} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />}
                     </Field>
-                    <div className="flex flex-wrap items-end gap-3">
+                    <div className="i-toolbar">
                         <Field label={mode === 'totp' ? 'Authenticator code' : 'Your password'}>
                             {({ id }) => (
                                 <Input id={id} className="w-48" type={mode === 'totp' ? 'text' : 'password'} autoComplete="off"
                                        inputMode={mode === 'totp' ? 'numeric' : undefined} value={factor} onChange={(e) => setFactor(e.target.value)} />
                             )}
                         </Field>
-                        <button type="button" className="pb-2 text-xs underline" style={{ color: 'var(--text-2)' }} onClick={() => setMode((m) => (m === 'totp' ? 'password' : 'totp'))}>
+                        <Button variant="ghost" onClick={() => setMode((m) => (m === 'totp' ? 'password' : 'totp'))}>
                             {mode === 'totp' ? 'Use my password instead' : 'Use an authenticator code'}
-                        </button>
-                        <Button variant="primary" icon={Send}
-                                disabled={!publishable.length || hasErrors || reason.trim().length < 5 || !factor || busy}
-                                onClick={() => setConfirming(true)}>
-                            Publish {publishable.length || ''}
                         </Button>
+                        <div className="i-toolbar__end">
+                            <Button variant="primary" icon={Send}
+                                    disabled={!publishable.length || hasErrors || reason.trim().length < 5 || !factor || busy}
+                                    onClick={() => setConfirming(true)}>
+                                Publish {publishable.length || ''}
+                            </Button>
+                        </div>
                     </div>
-                    {hasErrors && <p className="text-xs" style={{ color: 'var(--stop)' }}>Fix the highlighted values first.</p>}
+                    {hasErrors && <p className="i-small m-0" style={{ color: 'var(--stop)' }}>Fix the highlighted values first.</p>}
                     {problem && (
-                        <div role={problem.ok ? 'status' : 'alert'} className="rounded-md border p-3 text-sm" style={problem.ok ? { borderColor: 'var(--line)', background: 'var(--go-bg)' } : { borderColor: 'var(--stop-edge)', background: 'var(--stop-bg)' }}>
-                            <div className="font-semibold" style={{ color: problem.ok ? 'var(--go)' : 'var(--stop)' }}>{problem.title}</div>
-                            <div style={{ color: 'var(--text-2)' }}>{problem.body}</div>
+                        // `.font-semibold` on the title: e2e/real/lib/feeLabPage.js reads the outcome by it.
+                        <div role={problem.ok ? 'status' : 'alert'} className={`i-banner ${problem.ok ? 'i-banner--go' : 'i-banner--stop'}`}>
+                            {problem.ok ? <CheckCircle2 size={18} strokeWidth={1.75} aria-hidden /> : <XCircle size={18} strokeWidth={1.75} aria-hidden />}
+                            <div className="i-banner__body">
+                                <div className="i-banner__title font-semibold">{problem.title}</div>
+                                <div>{problem.body}</div>
+                            </div>
                         </div>
                     )}
                 </CardBody>
@@ -815,12 +861,17 @@ function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
                         <DialogTitle>Publish these fees now?</DialogTitle>
                         <DialogDescription>New payments use the new values from the moment this succeeds. Payments already started keep the price they were quoted.</DialogDescription>
                     </DialogHeader>
-                    <ul className="space-y-1 text-sm">
+                    <ul className="i-rows m-0 list-none p-0" style={{ borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
                         {publishable.map((d) => (
-                            <li key={d.key}>{d.pointName}: {d.label}: <span className="f-num">{formatValue(d.unit, d.from)}</span> → <span className="f-num font-semibold">{formatValue(d.unit, d.to)}</span></li>
+                            <li key={d.key} className="i-row" style={{ minHeight: 44, padding: '10px 0' }}>
+                                <span className="i-row__main i-text" style={{ color: 'var(--text)' }}>{d.pointName}: {d.label}</span>
+                                <span className="i-num i-text" style={{ flex: 'none', whiteSpace: 'nowrap' }}>
+                                    {formatValue(d.unit, d.from)} → <span className="i-strong">{formatValue(d.unit, d.to)}</span>
+                                </span>
+                            </li>
                         ))}
                     </ul>
-                    <p className="mt-3 text-xs" style={{ color: 'var(--text-3)' }}>Reason: {reason.trim()}</p>
+                    <p className="i-small m-0 mt-3">Reason: {reason.trim()}</p>
                     <DialogFooter>
                         <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
                         <Button variant="primary" loading={busy} onClick={submit}>Publish {publishable.length}</Button>
@@ -847,23 +898,29 @@ function HistoryCard({ query, catalog }) {
                 </div>
             </div>
             <Card>
-                <CardBody>
+                <CardBody className="i-card__body">
                     {query.isLoading ? <div className="i-skel" style={{ height: 48 }} />
                         : query.isError ? <Failed inline title={`The publish history could not be loaded: ${refusalOf(query.error).message}`} onRetry={() => query.refetch()} />
                         : !rows || rows.length === 0 ? <Empty icon={FlaskConical} title="Nothing has been published from the Fee Lab yet." />
                         : (
-                            <ul className="space-y-3 text-sm">
+                            <ul className="i-rows m-0 list-none p-0">
                                 {rows.map((h) => (
-                                    <li key={h.id} className="border-t border-line pt-2 first:border-0 first:pt-0">
-                                        <div style={{ color: 'var(--text)' }}>{h.at ? new Date(h.at).toLocaleString() : 'Time not recorded'} · {h.who}</div>
-                                        {h.reason && <div style={{ color: 'var(--text-2)' }}>{h.reason}</div>}
-                                        <ul className="mt-1 text-xs" style={{ color: 'var(--text-3)' }}>
-                                            {h.items.map((it) => {
-                                                const p = /** @type {any} */ (params.get(it.key));
-                                                const unit = p?.unit || (typeof it.new === 'string' && /^(REFUND|KEEP)$/.test(it.new) ? UNITS.POLICY : UNITS.BPS);
-                                                return <li key={it.key}>{p ? `${p.pointName}: ${p.label}` : it.key}: {formatValue(unit, it.old)} → {formatValue(unit, it.new)}</li>;
-                                            })}
-                                        </ul>
+                                    <li key={h.id} className="i-row" style={{ alignItems: 'flex-start' }}>
+                                        <div className="i-row__main">
+                                            <span className="i-row__title">{h.at ? new Date(h.at).toLocaleString() : 'Time not recorded'} · {h.who}</span>
+                                            {h.reason && <span className="i-text">{h.reason}</span>}
+                                            <ul className="i-small m-0 list-none p-0">
+                                                {h.items.map((it) => {
+                                                    const p = /** @type {any} */ (params.get(it.key));
+                                                    const unit = p?.unit || (typeof it.new === 'string' && /^(REFUND|KEEP)$/.test(it.new) ? UNITS.POLICY : UNITS.BPS);
+                                                    return (
+                                                        <li key={it.key}>
+                                                            {p ? `${p.pointName}: ${p.label}` : <span className="i-code" style={{ color: 'var(--text-2)', fontSize: 13 }}>{it.key}</span>}: <span className="i-num">{formatValue(unit, it.old)} → {formatValue(unit, it.new)}</span>
+                                                        </li>
+                                                    );
+                                                })}
+                                            </ul>
+                                        </div>
                                     </li>
                                 ))}
                             </ul>

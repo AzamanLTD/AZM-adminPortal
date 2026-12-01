@@ -1,88 +1,98 @@
 /* ============================================================================
-   TOKENS — the colours, planes and shapes the portal is drawn in.
+   TOKENS — the colours, planes, type and shapes the portal is drawn in, and
+   the base every page stands on.
 
-   The same token blocks as the business portal's stylesheet, so both portals
-   share one look engine (src/lib/look) and one frame (src/styles/desk.css).
-   Forge's own names (--f-*) are aliases of these: see forge.css.
+   The same token layer as the business portal's stylesheet (instrument.css),
+   so both portals share one look engine (src/lib/look) and one frame
+   (src/styles/desk.css). Forge's own names (--f-*) are aliases of these: see
+   forge.css.
    ============================================================================ */
 
+/* The faces: Geist for words and figures, Geist Mono only for codes. Bundled
+   here (latin and latin-ext; SIL Open Font License, fonts/OFL-Geist.txt) under
+   the names the business portal loads them by, so both read the same. */
+@font-face {
+  font-family: 'Geist Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(./fonts/geist-latin-ext-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Geist Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(./fonts/geist-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Geist Mono Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(./fonts/geist-mono-latin-ext-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Geist Mono Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(./fonts/geist-mono-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
 /* ==========================================================================
-   1. PRIMITIVE SCALES  (never referenced by components directly)
-   The neutral ramp is one hue (--n-h) at one tint strength (--n-c). A
-   business's look sets both (src/lib/look); the defaults are the warm
-   graphite the portal began with. Lightness steps are perceptually even.
+   1. PRIMITIVE SCALE  (never referenced by components directly)
+   The neutral ramp is one hue (--n-h) at one tint strength (--n-c). The
+   look's paper tone sets both (src/lib/look); the defaults are a warm grey.
+   Lightness steps are perceptually even.
    ========================================================================== */
 :root {
   --n-h: 75; --n-c: 1;
 
   --p-ink-00: oklch(1 0 0);
-  --p-ink-02: oklch(0.988 calc(0.002 * var(--n-c)) var(--n-h));
-  --p-ink-05: oklch(0.973 calc(0.003 * var(--n-c)) var(--n-h));
-  --p-ink-10: oklch(0.951 calc(0.004 * var(--n-c)) var(--n-h));
-  --p-ink-15: oklch(0.922 calc(0.005 * var(--n-c)) var(--n-h));
-  --p-ink-20: oklch(0.885 calc(0.006 * var(--n-c)) var(--n-h));
-  --p-ink-30: oklch(0.802 calc(0.007 * var(--n-c)) var(--n-h));
-  --p-ink-40: oklch(0.690 calc(0.008 * var(--n-c)) var(--n-h));
-  --p-ink-45: oklch(0.630 calc(0.008 * var(--n-c)) var(--n-h));
-  --p-ink-50: oklch(0.575 calc(0.009 * var(--n-c)) var(--n-h));
-  --p-ink-60: oklch(0.470 calc(0.010 * var(--n-c)) var(--n-h));
-  --p-ink-70: oklch(0.372 calc(0.011 * var(--n-c)) var(--n-h));
-  --p-ink-80: oklch(0.286 calc(0.011 * var(--n-c)) var(--n-h));
-  --p-ink-88: oklch(0.222 calc(0.010 * var(--n-c)) var(--n-h));
-  --p-ink-94: oklch(0.168 calc(0.008 * var(--n-c)) var(--n-h));
-  --p-ink-97: oklch(0.128 calc(0.006 * var(--n-c)) var(--n-h));
-  --p-ink-99: oklch(0.098 calc(0.005 * var(--n-c)) var(--n-h));
-
-  /* Signal chromas — used for STATE and DATA only. A business's colour never
-     changes what paid, waiting and failed look like. */
-  --p-go:    oklch(0.545 0.128 155);   /* settled, paid, clear      */
-  --p-hold:  oklch(0.640 0.140 78);    /* aging, pending, warning   */
-  --p-stop:  oklch(0.540 0.180 25);    /* failed, overdue, disputed */
-  --p-cool:  oklch(0.520 0.120 245);   /* informational, scheduled  */
-  --p-flux:  oklch(0.560 0.130 300);   /* in-flight, syncing        */
+  --p-ink-02: oklch(0.985 calc(0.002 * var(--n-c)) var(--n-h));
+  --p-ink-05: oklch(0.970 calc(0.003 * var(--n-c)) var(--n-h));
+  --p-ink-10: oklch(0.955 calc(0.003 * var(--n-c)) var(--n-h));
+  --p-ink-15: oklch(0.930 calc(0.004 * var(--n-c)) var(--n-h));
+  --p-ink-20: oklch(0.900 calc(0.004 * var(--n-c)) var(--n-h));
+  --p-ink-30: oklch(0.820 calc(0.005 * var(--n-c)) var(--n-h));
+  --p-ink-40: oklch(0.700 calc(0.006 * var(--n-c)) var(--n-h));
+  --p-ink-45: oklch(0.620 calc(0.006 * var(--n-c)) var(--n-h));
+  --p-ink-50: oklch(0.530 calc(0.006 * var(--n-c)) var(--n-h));
+  --p-ink-60: oklch(0.420 calc(0.006 * var(--n-c)) var(--n-h));
+  --p-ink-70: oklch(0.360 calc(0.006 * var(--n-c)) var(--n-h));
+  --p-ink-80: oklch(0.290 calc(0.005 * var(--n-c)) var(--n-h));
+  --p-ink-88: oklch(0.230 calc(0.005 * var(--n-c)) var(--n-h));
+  --p-ink-94: oklch(0.185 calc(0.004 * var(--n-c)) var(--n-h));
+  --p-ink-97: oklch(0.150 calc(0.004 * var(--n-c)) var(--n-h));
+  --p-ink-99: oklch(0.120 calc(0.004 * var(--n-c)) var(--n-h));
 }
 
 /* ==========================================================================
-   2. SEMANTIC TOKENS — LIGHT ("Paper")
+   2. SEMANTIC TOKENS — LIGHT
+   Planes, deepest first: the desk (the window's ground), a sheet lying on
+   it, a card on the sheet, a well sunk into the card, and what floats.
    ========================================================================== */
 :root {
   color-scheme: light;
 
-  /* Planes, deepest first: the desk, a sheet lying on it, a card on the
-     sheet, a well sunk into the card, and what floats above everything. */
-  --desk:          oklch(0.934 calc(0.006 * var(--n-c)) var(--n-h));
+  --desk:          oklch(0.946 calc(0.004 * var(--n-c)) var(--n-h));
   --bg:            var(--p-ink-05);   /* a sheet                        */
-  --surface:       var(--p-ink-00);   /* the card                       */
-  --surface-sunk:  var(--p-ink-10);   /* wells, inputs, table zebra     */
-  --surface-raise: var(--p-ink-00);   /* popovers, modals               */
-
-  /* the rail (see [data-rail] below for the other two styles) */
-  --chrome:         oklch(0.165 calc(0.007 * var(--n-c)) var(--n-h));
-  --chrome-text:    var(--p-ink-20);
-  --chrome-text-hi: var(--p-ink-02);
-  --chrome-text-2:  var(--p-ink-30);
-  --chrome-text-3:  var(--p-ink-45);
-  --chrome-line:    oklch(1 0 0 / 0.09);
+  --surface:       var(--p-ink-00);   /* a card                         */
+  --surface-sunk:  var(--p-ink-10);   /* wells, chips, a row under the mouse */
+  --surface-raise: var(--p-ink-00);   /* menus, dialogs                 */
 
   /* ink */
   --text:    var(--p-ink-94);
   --text-2:  var(--p-ink-60);
-  --text-3:  var(--p-ink-45);
+  --text-3:  var(--p-ink-50);
   --text-inv:var(--p-ink-02);
 
-  /* hairlines — three weights, no more */
-  --line:      oklch(0.885 calc(0.005 * var(--n-c)) var(--n-h));
-  --line-firm: oklch(0.802 calc(0.006 * var(--n-c)) var(--n-h));
+  /* hairlines: three weights, no more */
+  --line:      oklch(0.912 calc(0.004 * var(--n-c)) var(--n-h));
+  --line-firm: oklch(0.860 calc(0.005 * var(--n-c)) var(--n-h));
   --line-hard: var(--p-ink-94);
 
-  /* The business's colour. These are the values before a look is applied
+  /* The look's colour. These are the values before a look is applied
      (plain ink); src/lib/look writes the real ones on <html>.
-       --accent       the fill of a primary action, exactly as chosen
+       --accent       the colour exactly as chosen: the mark, data
        --accent-text  what is written on that fill (checked for contrast)
-       --accent-ink   the colour as text or an icon on a surface (readable)
+       --accent-ink   the colour as text, a link, an icon or a focus ring (readable)
        --accent-soft  a tint behind something selected
        --accent-edge  the border of that tint
-       --accent-2/-3  two neighbours of the hue, for the weave and the glow */
+     Buttons are never in the accent: actions read the same everywhere. */
   --accent:      var(--p-ink-94);
   --accent-text: var(--p-ink-02);
   --accent-ink:  var(--p-ink-94);
@@ -91,144 +101,407 @@
   --accent-2:    var(--p-ink-60);
   --accent-3:    var(--p-ink-40);
   --acc-h: 75; --acc-c: 0;
-  --accent-on-rail: var(--chrome-text-hi);
 
-  /* signal, resolved to fg / bg / edge triplets */
-  --go: var(--p-go);      --go-bg: oklch(0.960 0.030 155);  --go-edge: oklch(0.880 0.055 155);
-  --hold: var(--p-hold);  --hold-bg: oklch(0.968 0.038 82);  --hold-edge: oklch(0.898 0.070 82);
-  --stop: var(--p-stop);  --stop-bg: oklch(0.962 0.030 25);  --stop-edge: oklch(0.888 0.058 25);
-  --cool: var(--p-cool);  --cool-bg: oklch(0.960 0.028 245); --cool-edge: oklch(0.885 0.052 245);
-  --flux: var(--p-flux);  --flux-bg: oklch(0.962 0.026 300); --flux-edge: oklch(0.890 0.048 300);
+  /* status: colour plus a word or an icon, never colour alone */
+  --go:   #1e7a4c; --go-bg:   #e9f4ee; --go-edge:   #bfdccb;
+  --hold: #a15c07; --hold-bg: #fbf1e3; --hold-edge: #eed3aa;
+  --stop: #b42318; --stop-bg: #fcece9; --stop-edge: #f1c4be;
+  --cool: #2459a8; --cool-bg: #eaf0f9; --cool-edge: #c3d4ee;
+  --flux: #6941c6; --flux-bg: #f2eefb; --flux-edge: #d6cbf3;
 
-  /* The signature is the business's colour. */
   --sig: var(--accent-ink);
   --sig-bg: var(--accent-soft);
   --sig-edge: var(--accent-edge);
 
-  /* depth: a lip + a short ambient. Never a blur halo. */
-  --lip: 0 1px 0 0 var(--line-firm);
+  /* Elevation: nothing at rest. Only what floats has a shadow. */
+  --shadow-float: 0 12px 32px -8px oklch(0.2 0.01 var(--n-h) / 0.16), 0 2px 6px oklch(0.2 0.01 var(--n-h) / 0.05);
+  --none: 0 0 0 0 transparent;
+  --lip: var(--none);
   --d0: inset 0 0 0 1px var(--line);
-  --d1: 0 1px 0 0 var(--line-firm), 0 1px 2px -1px oklch(0.22 0.01 64 / 0.10);
-  --d2: 0 1px 0 0 var(--line-firm), 0 2px 4px -2px oklch(0.22 0.01 64 / 0.12),
-        0 10px 20px -10px oklch(0.22 0.01 64 / 0.12);
-  --d3: 0 2px 0 0 var(--line-firm), 0 10px 16px -8px oklch(0.22 0.01 64 / 0.16),
-        0 32px 56px -28px oklch(0.22 0.01 64 / 0.22);
-  --bevel: inset 0 1px 0 0 oklch(1 0 0 / 0.75);
-  --etch:  inset 0 1px 2px -1px oklch(0.22 0.01 64 / 0.24);
+  --d1: var(--none);
+  --d2: var(--none);
+  --d3: var(--shadow-float);
+  --bevel: var(--none);
+  --etch: var(--none);
 
-  /* focus: a two-part ring (halo + the business's colour) so it reads everywhere */
-  --focus: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in oklab, var(--accent-ink) 78%, transparent);
+  /* focus: the look's readable colour, 2px, outside the control */
+  --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-ink);
+
+  /* the rail of an older frame; kept for anything that still reads them */
+  --chrome: var(--p-ink-94);
+  --chrome-text: var(--p-ink-20);
+  --chrome-text-hi: var(--p-ink-02);
 }
 
 /* ==========================================================================
-   3. SEMANTIC TOKENS — DARK ("Slate")
-   Not an inversion. Dark mode gets its own contrast curve: surfaces lift,
-   hairlines get lighter rather than darker, signals gain lightness and lose
-   chroma so they don't vibrate on black.
+   3. SEMANTIC TOKENS — DARK
+   Not an inversion: surfaces lift as they come forward, hairlines are light
+   rather than dark, and status colours gain lightness and lose chroma.
    ========================================================================== */
 .dark {
   color-scheme: dark;
 
-  --desk:          oklch(0.086 calc(0.004 * var(--n-c)) var(--n-h));
-  --bg:            oklch(0.124 calc(0.004 * var(--n-c)) var(--n-h));
-  --surface:       oklch(0.186 calc(0.006 * var(--n-c)) var(--n-h));
-  --surface-sunk:  oklch(0.160 calc(0.005 * var(--n-c)) var(--n-h));
-  --surface-raise: oklch(0.216 calc(0.007 * var(--n-c)) var(--n-h));
+  --desk:          oklch(0.155 calc(0.003 * var(--n-c)) var(--n-h));
+  --bg:            oklch(0.185 calc(0.003 * var(--n-c)) var(--n-h));
+  --surface:       oklch(0.215 calc(0.004 * var(--n-c)) var(--n-h));
+  --surface-sunk:  oklch(0.255 calc(0.004 * var(--n-c)) var(--n-h));
+  --surface-raise: oklch(0.235 calc(0.004 * var(--n-c)) var(--n-h));
 
-  --chrome:         oklch(0.152 calc(0.005 * var(--n-c)) var(--n-h));
-  --chrome-text:    oklch(0.660 calc(0.008 * var(--n-c)) var(--n-h));
-  --chrome-text-hi: oklch(0.965 calc(0.003 * var(--n-c)) var(--n-h));
-  --chrome-text-2:  oklch(0.600 calc(0.008 * var(--n-c)) var(--n-h));
-  --chrome-text-3:  oklch(0.500 calc(0.008 * var(--n-c)) var(--n-h));
-  --chrome-line:    oklch(1 0 0 / 0.08);
+  --text:    oklch(0.965 calc(0.002 * var(--n-c)) var(--n-h));
+  --text-2:  oklch(0.780 calc(0.005 * var(--n-c)) var(--n-h));
+  --text-3:  oklch(0.640 calc(0.005 * var(--n-c)) var(--n-h));
+  --text-inv:oklch(0.185 calc(0.004 * var(--n-c)) var(--n-h));
 
-  --text:    oklch(0.958 calc(0.003 * var(--n-c)) var(--n-h));
-  --text-2:  oklch(0.720 calc(0.008 * var(--n-c)) var(--n-h));
-  --text-3:  oklch(0.580 calc(0.008 * var(--n-c)) var(--n-h));
-  --text-inv:oklch(0.148 calc(0.005 * var(--n-c)) var(--n-h));
+  --line:      oklch(1 0 0 / 0.09);
+  --line-firm: oklch(1 0 0 / 0.16);
+  --line-hard: oklch(0.965 calc(0.002 * var(--n-c)) var(--n-h));
 
-  --line:      oklch(0.278 calc(0.007 * var(--n-c)) var(--n-h));
-  --line-firm: oklch(0.352 calc(0.008 * var(--n-c)) var(--n-h));
-  --line-hard: oklch(0.958 calc(0.003 * var(--n-c)) var(--n-h));
+  --accent:      oklch(0.965 calc(0.002 * var(--n-c)) var(--n-h));
+  --accent-text: oklch(0.185 calc(0.004 * var(--n-c)) var(--n-h));
+  --accent-ink:  oklch(0.965 calc(0.002 * var(--n-c)) var(--n-h));
+  --accent-soft: oklch(0.270 calc(0.004 * var(--n-c)) var(--n-h));
+  --accent-edge: oklch(0.400 calc(0.006 * var(--n-c)) var(--n-h));
+  --accent-2:    oklch(0.720 calc(0.006 * var(--n-c)) var(--n-h));
+  --accent-3:    oklch(0.560 calc(0.006 * var(--n-c)) var(--n-h));
 
-  --accent:      oklch(0.958 calc(0.003 * var(--n-c)) var(--n-h));
-  --accent-text: oklch(0.148 calc(0.005 * var(--n-c)) var(--n-h));
-  --accent-ink:  oklch(0.958 calc(0.003 * var(--n-c)) var(--n-h));
-  --accent-soft: oklch(0.270 calc(0.006 * var(--n-c)) var(--n-h));
-  --accent-edge: oklch(0.400 calc(0.008 * var(--n-c)) var(--n-h));
-  --accent-2:    oklch(0.720 calc(0.008 * var(--n-c)) var(--n-h));
-  --accent-3:    oklch(0.560 calc(0.008 * var(--n-c)) var(--n-h));
+  --go:   #5cc98f; --go-bg:   #13281d; --go-edge:   #1f4a33;
+  --hold: #e5a54b; --hold-bg: #2d200d; --hold-edge: #523a16;
+  --stop: #f2867a; --stop-bg: #331611; --stop-edge: #5a2620;
+  --cool: #7daaf0; --cool-bg: #142238; --cool-edge: #233c63;
+  --flux: #b69cf5; --flux-bg: #221a38; --flux-edge: #3a2d63;
 
-  --go:   oklch(0.760 0.140 158); --go-bg:   oklch(0.268 0.052 158); --go-edge:   oklch(0.372 0.078 158);
-  --hold: oklch(0.812 0.130 82);  --hold-bg: oklch(0.286 0.050 82);  --hold-edge: oklch(0.392 0.076 82);
-  --stop: oklch(0.740 0.150 25);  --stop-bg: oklch(0.282 0.062 25);  --stop-edge: oklch(0.392 0.090 25);
-  --cool: oklch(0.760 0.120 245); --cool-bg: oklch(0.272 0.050 245); --cool-edge: oklch(0.378 0.072 245);
-  --flux: oklch(0.770 0.120 300); --flux-bg: oklch(0.276 0.048 300); --flux-edge: oklch(0.382 0.070 300);
-
-  --lip: 0 1px 0 0 oklch(0 0 0 / 0.9);
-  --d0: inset 0 0 0 1px var(--line);
-  --d1: 0 1px 0 0 oklch(0 0 0 / 0.85), 0 1px 2px -1px oklch(0 0 0 / 0.7);
-  --d2: 0 1px 0 0 oklch(0 0 0 / 0.85), 0 2px 4px -2px oklch(0 0 0 / 0.7),
-        0 10px 20px -10px oklch(0 0 0 / 0.65);
-  --d3: 0 2px 0 0 oklch(0 0 0 / 0.9), 0 10px 16px -8px oklch(0 0 0 / 0.75),
-        0 32px 56px -28px oklch(0 0 0 / 0.85);
-  --bevel: inset 0 1px 0 0 oklch(1 0 0 / 0.07);
-  --etch:  inset 0 1px 2px -1px oklch(0 0 0 / 0.6);
-}
-
-/* The rail's three styles. Ink is the default above. */
-:root[data-rail='tint'] { --chrome: oklch(0.235 calc(var(--acc-c) * 0.45) var(--acc-h)); }
-.dark[data-rail='tint'] { --chrome: oklch(0.185 calc(var(--acc-c) * 0.36) var(--acc-h)); }
-:root[data-rail='paper'] {
-  --chrome: var(--surface);
-  --chrome-text: var(--text-2); --chrome-text-hi: var(--text);
-  --chrome-text-2: var(--text-2); --chrome-text-3: var(--text-3);
-  --chrome-line: var(--line);
+  --shadow-float: 0 12px 32px -6px oklch(0 0 0 / 0.6), 0 0 0 1px oklch(1 0 0 / 0.04);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-ink);
 }
 
 /* Names older pages use for tokens that have others. */
-:root { --font-mono: var(--mono); }
-
+:root { --font-mono: var(--mono); --surface-raised: var(--surface-raise); }
 
 /* ==========================================================================
-   Geometry, type and motion the desk reads. Forge keeps its own scale beside.
+   4. GEOMETRY, TYPE, MOTION
    ========================================================================== */
 :root {
-  --r1: 3px; --r2: 5px; --r3: 8px; --r4: 12px; --r5: 18px; --rp: 999px;
-  --font: var(--f-font);
-  --mono: var(--f-mono);
-  --e-out: cubic-bezier(0.16, 1, 0.30, 1);
-  --e-io:  cubic-bezier(0.45, 0, 0.20, 1);
-  --t-press: 60ms; --t-release: 130ms; --t-hover: 110ms;
+  /* 4px base unit. */
+  --u: 4px;
+  /* Radius by what a thing is: controls 8, panels 12, cards 16, sheets 20.
+     Pills only for buttons, segmented controls and chips. */
+  --r1: 4px; --r2: 8px; --r3: 10px; --r4: 12px; --r5: 16px; --rp: 999px;
+
+  /* control heights: 40 in dense toolbars, 44 elsewhere */
+  --h-xs: 28px; --h-sm: 32px; --h-md: 40px; --h-lg: 44px; --h-xl: 48px;
+
+  --font: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type scale, 1.25 apart from 16. Nothing a person must read under 13. */
+  --t-micro: 12px;  --lh-micro: 16px;  --tr-micro: 0em;
+  --t-xs:    12px;  --lh-xs:    16px;  --tr-xs:    0em;
+  --t-sm:    13px;  --lh-sm:    18px;  --tr-sm:    0em;
+  --t-md:    14px;  --lh-md:    20px;  --tr-md:    0em;
+  --t-lg:    16px;  --lh-lg:    24px;  --tr-lg:   -0.005em;
+  --t-xl:    20px;  --lh-xl:    28px;  --tr-xl:   -0.012em;
+  --t-2xl:   25px;  --lh-2xl:   32px;  --tr-2xl:  -0.018em;
+  --t-3xl:   31px;  --lh-3xl:   38px;  --tr-3xl:  -0.022em;
+  --t-4xl:   39px;  --lh-4xl:   44px;  --tr-4xl:  -0.026em;
+
+  /* Motion: one curve. In 150, out 120, press 90, menus 200, indicators 240. */
+  --ease:    cubic-bezier(0.2, 0.8, 0.2, 1);
+  --e-out:   var(--ease);
+  --e-io:    var(--ease);
+  --e-in:    var(--ease);
+  --e-snap:  var(--ease);
+  --t-press: 90ms;  --t-release: 120ms; --t-hover: 150ms;
+  --t-panel: 200ms; --t-page: 200ms;    --t-sheet: 320ms;
 }
 
-/* Corner shape, chosen with the look. */
-:root[data-shape='crisp'] { --r1: 2px; --r2: 3px; --r3: 5px;  --r4: 8px;  --r5: 12px; }
-:root[data-shape='soft']  { --r1: 4px; --r2: 7px; --r3: 10px; --r4: 14px; --r5: 20px; }
-:root[data-shape='round'] { --r1: 6px; --r2: 10px; --r3: 14px; --r4: 20px; --r5: 28px; }
+/* ==========================================================================
+   5. BASE  (the page's body is set in forge.css, after Tailwind's own base,
+   so the reset does not undo it)
+   ========================================================================== */
+* { box-sizing: border-box; border-color: var(--line); }
 
-/* Movement set to Calm in the portal: the same as a device asking for less. */
+html { -webkit-text-size-adjust: 100%; }
+
+::selection { background: color-mix(in oklab, var(--accent-ink) 22%, transparent); }
+
+/* Tick boxes, radios, sliders and progress bars take the look's colour. */
+:where(input[type='checkbox'], input[type='radio'], input[type='range'], progress) { accent-color: var(--accent); }
+
+:where(button, [role='button'], a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+/* Scrollbars: thin, shown when the region is hovered. */
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+*:hover { scrollbar-color: var(--line-firm) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: transparent; border-radius: var(--rp);
+  border: 2px solid transparent; background-clip: content-box; }
+:hover > *::-webkit-scrollbar-thumb, *:hover::-webkit-scrollbar-thumb {
+  background: var(--line-firm); background-clip: content-box; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important; scroll-behavior: auto !important;
+  }
+}
+/* The same, asked for in the portal instead of on the device. */
 :root[data-motion='calm'] *, :root[data-motion='calm'] *::before, :root[data-motion='calm'] *::after {
   animation-duration: 1ms !important; animation-iteration-count: 1 !important;
   transition-duration: 1ms !important; scroll-behavior: auto !important;
 }
 
-/* Tick boxes, radios, sliders and progress bars take the look's colour. */
-:where(input[type='checkbox'], input[type='radio'], input[type='range'], progress) { accent-color: var(--accent); }
+/* ==========================================================================
+   6. TYPOGRAPHIC UTILITIES
+   ========================================================================== */
+/* A short label above something: sentence case, quiet. */
+.i-eyebrow {
+  font: 500 var(--t-sm)/var(--lh-sm) var(--font);
+  color: var(--text-3);
+}
+/* Figures. Every figure in the product goes through .i-num: the same face as
+   the words, with figures of equal width so columns line up. */
+.i-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  letter-spacing: -0.005em;
+}
+.i-num--display { font-size: var(--t-4xl); line-height: var(--lh-4xl);
+  letter-spacing: -0.03em; font-weight: 600; }
+.i-num--metric  { font-size: var(--t-2xl); line-height: var(--lh-2xl);
+  letter-spacing: -0.02em; font-weight: 600; }
+/* Currency minor units and suffixes are quieter, never removed. */
+.i-num__minor { color: var(--text-3); font-weight: 500; }
+.i-title { font: 600 var(--t-lg)/var(--lh-lg) var(--font);
+  letter-spacing: var(--tr-lg); color: var(--text); }
+.i-h1 { font: 600 var(--t-3xl)/var(--lh-3xl) var(--font);
+  letter-spacing: var(--tr-3xl); color: var(--text); margin: 0; }
+.i-dim { color: var(--text-3); }
+/* Codes (references, IDs) are the one place for the monospace face. */
+.i-code { font-family: var(--mono); font-size: 0.93em; letter-spacing: 0; }
 
-/* The few shared pieces the desk uses by name. */
+.i-fade-r {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  white-space: nowrap; overflow: hidden;
+}
+
+/* ==========================================================================
+   7. SURFACES
+   ========================================================================== */
+.i-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r5);
+  /* In a grid a card never grows to its widest table: the table scrolls. */
+  min-width: 0;
+}
+/* Zero specificity, so a page's own position (sticky, say) wins. */
+:where(.i-card) { position: relative; }
+.i-card--flush { box-shadow: none; }
+.i-card--raised { border-color: var(--line-firm); }
+.i-card__head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; min-height: 52px; padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.i-card__body { padding: 20px; }
+
+/* A well: a recessed area for secondary content inside a card. */
+.i-well {
+  background: var(--surface-sunk);
+  border-radius: var(--r4);
+}
+
+/* ==========================================================================
+   8. BUTTONS
+   Three kinds, no more:
+     primary    an ink pill: the one main action of a view
+     (default)  a white pill with a hairline: every other action
+     ghost      words alone (or an icon alone): the least of the three
+   Danger is red words in a red hairline, and solid red only inside the
+   dialog that confirms it. A press scales the button down a little.
+   ========================================================================== */
+.i-btn {
+  --btn-bg: var(--surface);
+  --btn-fg: var(--text);
+  --btn-line: var(--line-firm);
+  --btn-hover: var(--surface-sunk);
+
+  position: relative; display: inline-flex; align-items: center;
+  justify-content: center; gap: 8px;
+  height: var(--h-md); padding: 0 18px;
+  border: 1px solid var(--btn-line); border-radius: var(--rp);
+  background: var(--btn-bg); color: var(--btn-fg);
+  font: 600 var(--t-md)/1 var(--font);
+  white-space: nowrap; cursor: pointer; user-select: none;
+  transition:
+    background-color var(--t-hover) var(--ease),
+    border-color var(--t-hover) var(--ease),
+    color var(--t-hover) var(--ease),
+    transform var(--t-release) var(--ease);
+}
+.i-btn:active { transform: scale(0.98); transition-duration: var(--t-press); }
+.i-btn:disabled { opacity: 0.45; pointer-events: none; }
+.i-btn > svg { flex: none; }
+
+.i-btn--primary {
+  --btn-bg: var(--text); --btn-fg: var(--surface); --btn-line: var(--text);
+  --btn-hover: color-mix(in oklab, var(--text) 86%, var(--surface));
+}
+.i-btn--outline { --btn-bg: var(--surface); --btn-line: var(--line-firm); }
+.i-btn--ghost { --btn-bg: transparent; --btn-line: transparent; --btn-fg: var(--text-2); --btn-hover: var(--surface-sunk); padding: 0 12px; }
+.i-btn--danger { --btn-bg: var(--surface); --btn-fg: var(--stop); --btn-line: var(--stop-edge); --btn-hover: var(--stop-bg); }
+.i-btn--xs { height: var(--h-xs); padding: 0 12px; font-size: var(--t-sm); gap: 6px; }
+.i-btn--sm { height: var(--h-sm); padding: 0 14px; font-size: var(--t-sm); gap: 6px; }
+.i-btn--lg { height: var(--h-lg); padding: 0 22px; font-size: var(--t-md); }
+.i-btn--icon { width: var(--h-md); padding: 0; }
+.i-btn--icon.i-btn--sm { width: var(--h-sm); }
+.i-btn--icon.i-btn--xs { width: var(--h-xs); }
+
+@media (hover: hover) and (pointer: fine) {
+  .i-btn:hover { background: var(--btn-hover); }
+  .i-btn--ghost:not(.i-btn--icon):hover { color: var(--text); }
+}
+
+/* Busy: the label stays (a page passes "Saving…"), the button is held and
+   shows a small turning ring. */
+.i-btn[data-busy='true'] { pointer-events: none; }
+.i-btn[data-busy='true']::before {
+  content: ''; width: 14px; height: 14px; flex: none; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; opacity: 0.7;
+  animation: i-turn 700ms linear infinite;
+}
+@keyframes i-turn { to { transform: rotate(360deg); } }
+
+/* ==========================================================================
+   9. TAG / STATUS — a still dot and a word
+   ========================================================================== */
+.i-tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 10px 0 8px;
+  border: 0; border-radius: var(--rp);
+  font: 500 var(--t-sm)/1 var(--font);
+  white-space: nowrap;
+}
+.i-tag > i { width: 6px; height: 6px; border-radius: 50%;
+  background: currentColor; flex: none; }
+.i-tag--neutral { color: var(--text-2); background: var(--surface-sunk); }
+.i-tag--go   { color: var(--go);   background: var(--go-bg); }
+.i-tag--hold { color: var(--hold); background: var(--hold-bg); }
+.i-tag--stop { color: var(--stop); background: var(--stop-bg); }
+.i-tag--cool { color: var(--cool); background: var(--cool-bg); }
+.i-tag--flux { color: var(--flux); background: var(--flux-bg); }
+
+/* ==========================================================================
+  10. KBD
+   ========================================================================== */
 .i-kbd {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 17px; height: 17px; padding: 0 4px;
-  border: 1px solid var(--line-firm); border-radius: var(--r1);
+  min-width: 22px; height: 22px; padding: 0 5px;
+  border: 1px solid var(--line-firm); border-radius: 6px;
   background: var(--surface);
-  box-shadow: 0 1.5px 0 0 var(--line-firm), var(--bevel);
-  font: 500 10px/1 var(--mono); color: var(--text-3);
+  font: 500 12px/1 var(--font); color: var(--text-3);
 }
-.i-num { font-family: var(--mono); font-variant-numeric: tabular-nums slashed-zero; }
-.i-input {
-  display: block; width: 100%; min-width: 0; height: 30px; padding: 0 10px;
-  border: 1px solid var(--line-firm); border-radius: var(--r2);
-  background: var(--surface); color: var(--text); font: 400 13px/1.2 var(--font);
+
+/* ==========================================================================
+  11. TABLE — no vertical rules; a rule under the head and between rows
+   ========================================================================== */
+.i-table { width: 100%; border-collapse: separate; border-spacing: 0;
+  font-size: var(--t-md); }
+.i-table thead th {
+  position: sticky; top: 0; z-index: 2;
+  height: 40px; padding: 0 12px; text-align: left;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-firm);
+  font: 500 var(--t-sm)/1 var(--font);
+  color: var(--text-3);
+  white-space: nowrap; user-select: none;
 }
-.i-input:focus-visible { outline: none; border-color: var(--accent-ink); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent); }
+.i-table thead th[data-numeric] { text-align: right; }
+.i-table tbody td {
+  height: 48px; padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2); vertical-align: middle;
+}
+.i-table tbody td[data-numeric] { text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text); }
+.i-table tbody tr { transition: background-color var(--t-hover) var(--ease); }
+.i-table tbody tr:hover { background: var(--surface-sunk); }
+/* A selected row: a tint and a rule at its start in the look's colour. */
+.i-table tbody tr[data-selected='true'] { background: var(--sig-bg); }
+.i-table tbody tr[data-selected='true'] td:first-child {
+  box-shadow: inset 2px 0 0 0 var(--sig); }
+.i-table tbody tr[data-cursor='true'] td { box-shadow: inset 0 -1px 0 0 var(--line-hard),
+  inset 0 1px 0 0 var(--line-hard); }
+
+/* ==========================================================================
+  13. SKELETON — a still placeholder the size of what is coming
+   ========================================================================== */
+.i-skel {
+  position: relative; overflow: hidden;
+  background: var(--surface-sunk); border-radius: var(--r2);
+}
+
+/* ==========================================================================
+  14. AGING — `--age` is set inline as a 0..1 progress toward the SLA breach.
+   ========================================================================== */
+.i-age {
+  --age: 0;
+  --age-col: oklch(
+    calc(0.545 + 0.00 * var(--age))
+    calc(0.128 + 0.052 * var(--age))
+    calc(155 - 130 * var(--age))
+  );
+  color: var(--age-col);
+}
+.i-age__bar {
+  height: 2px; border-radius: var(--rp); background: var(--line);
+  overflow: hidden;
+}
+.i-age__bar > span {
+  display: block; height: 100%; background: var(--age-col);
+  transform-origin: left; transform: scaleX(var(--age));
+  transition: transform 1s linear, background-color 1s linear;
+}
+
+/* ==========================================================================
+  16. PRINT — statements and receipts get printed.
+   ========================================================================== */
+@media print {
+  [data-print='hide'] { display: none !important; }
+  .i-card { box-shadow: none; border: 1px solid #000; break-inside: avoid; }
+  body { background: #fff; color: #000; font-size: 10pt; }
+}
+
+/* ── Text fields ──────────────────────────────────────────────────────────
+   Inputs, selects and text areas that carry .i-input. In the components
+   layer, so a page's own utility classes still win. Tick boxes, radios,
+   sliders and file pickers keep their native look. */
+@layer components {
+  .i-input:where(:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])) {
+    display: block; width: 100%; min-width: 0;
+    height: var(--h-md); padding: 0 12px;
+    border: 1px solid var(--line-firm); border-radius: var(--r2);
+    background: var(--surface); color: var(--text);
+    font: 400 var(--t-md)/1.2 var(--font);
+    transition: border-color var(--t-hover) var(--ease), box-shadow var(--t-release) var(--ease);
+  }
+  textarea.i-input { height: auto; min-height: 88px; padding: 10px 12px; line-height: 1.5; }
+  .i-input::placeholder { color: var(--text-3); }
+  .i-input:where(:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])):focus-visible {
+    border-color: var(--accent-ink);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent-ink) 25%, transparent);
+  }
+  .i-input:disabled { opacity: 0.55; cursor: not-allowed; }
+  .i-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .i-label { font: 500 var(--t-sm)/1.3 var(--font); color: var(--text-2); }
+  .i-field__hint { font: 400 var(--t-sm)/1.4 var(--font); color: var(--text-3); }
+  /* A phone zooms into a field whose text is under 16px. */
+  @media (max-width: 699px) {
+    .i-input:where(:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])) { font-size: 16px; height: var(--h-lg); }
+  }
+}

@@ -63,7 +63,7 @@ describe.skipIf(!enabled)('rate limits, for one admin on one machine', () => {
       for (let i = 0; i < 6; i += 1) {
         t.tab.reset();
         await t.tab.goto(`${stack.portal}/`);
-        await t.tab.until(() => !!document.querySelector('.az-desk') || !!document.querySelector('form input[type="password"]'), [], { what: 'the desk or the login page' });
+        await t.tab.until(() => !!document.querySelector('.az-app') || !!document.querySelector('form input[type="password"]'), [], { what: 'the portal frame or the login page' });
         const restore = [...t.tab.requests.values()].find((x) => new URL(x.url).pathname === '/api/auth/admin-session' && x.method === 'POST');
         restores.push(restore?.status ?? null);
       }

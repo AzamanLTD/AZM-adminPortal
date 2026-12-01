@@ -183,14 +183,15 @@ describe.skipIf(!enabled)('pages against the real backend', () => {
     it('the menu badges are the server\'s queue counts', async () => {
       await t.open('/');
       const su = admins.super;
+      // Keyed by each page's name in the bars (src/lib/nav.js).
       const want = {
-        'War Room': (await su.get('/api/admin/disputes?page=1&limit=1')).pagination.total,
-        'Business KYB': (await su.get('/api/admin/business-kyb?status=PENDING&limit=50')).businesses.length,
-        'Users & KYC': (await su.get('/api/admin/kyc/pending?page=1&limit=1')).pagination.total,
+        'War room': (await su.get('/api/admin/disputes?page=1&limit=1')).pagination.total,
+        'Business verification': (await su.get('/api/admin/business-kyb?status=PENDING&limit=50')).businesses.length,
+        'Users and KYC': (await su.get('/api/admin/kyc/pending?page=1&limit=1')).pagination.total,
         Withdrawals: (await su.get('/api/admin/withdrawals/pending?page=1&limit=1')).data.pagination.total,
-        'Escrow Disputes': (await su.get('/api/admin/escrow-disputes?page=1&limit=100')).disputes.filter((d) => ['PENDING', 'ASSIGNED', 'UNDER_REVIEW'].includes(d.status)).length,
+        'Escrow disputes': (await su.get('/api/admin/escrow-disputes?page=1&limit=100')).disputes.filter((d) => ['PENDING', 'ASSIGNED', 'UNDER_REVIEW'].includes(d.status)).length,
       };
-      const got = { ...(await t.badges('Operations')), ...(await t.badges('Compliance')), ...(await t.badges('Finance')) };
+      const got = { ...(await t.badges('Operations')), ...(await t.badges('Compliance')), ...(await t.badges('Money')) };
       for (const [label, n] of Object.entries(want)) expect(got[label], `badge of ${label}`).toBe(n > 0 ? String(n) : null);
     });
   });
@@ -226,10 +227,10 @@ describe.skipIf(!enabled)('pages against the real backend', () => {
 
       it('the menu shows no badge for a queue it is refused', async () => {
         await t.open('/');
-        const got = { ...(await t.badges('Operations')), ...(await t.badges('Compliance')), ...(await t.badges('Finance')) };
+        const got = { ...(await t.badges('Operations')), ...(await t.badges('Compliance')), ...(await t.badges('Money')) };
         const refusedBadges = [
-          ['War Room', 'disputes.view'], ['Escrow Disputes', 'disputes.view'], ['Business KYB', 'users.view'],
-          ['Users & KYC', 'users.view'], ['Withdrawals', 'withdrawals.review'],
+          ['War room', 'disputes.view'], ['Escrow disputes', 'disputes.view'], ['Business verification', 'users.view'],
+          ['Users and KYC', 'users.view'], ['Withdrawals', 'withdrawals.review'],
         ].filter(([, right]) => !holds(perms[who], right));
         for (const [label] of refusedBadges) expect(got[label], `badge of ${label}`).toBeNull();
       });

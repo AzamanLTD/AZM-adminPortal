@@ -13,22 +13,40 @@
  * DisputeResolution and Ad do not have), so the drawer says so and keeps what
  * the list sent, and the actions, which do not depend on it.
  */
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Ban, Copy, Gauge, HandCoins, ShieldCheck, UserCog } from 'lucide-react';
+import { Ban, Clock, Copy, Gauge, HandCoins, ShieldCheck, UserCog } from 'lucide-react';
 import api from '@/lib/api';
-import { Button, Input, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Skel, Tag } from '@/components/forge';
+import { Button, Input, STATUS, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Skel, Tag } from '@/components/forge';
 import { Failed } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import { BAN_LABELS, RISK_TIERS, ROLES, day, failureText, moment, readUserDetail, usdc } from '@/lib/readers/compliance';
 import { safeUrl } from '@/lib/safeUrl';
+import { hasOwnWords, sayCode } from '@/lib/codeWords';
 import { beginCredit, creditAmount, creditLabel, creditOutcome, pendingCredit, settleCredit } from '@/lib/creditFlow';
 
 const KYC_TAG = { UNVERIFIED: ['neutral', 'KYC not checked'], PENDING: ['warn', 'KYC waiting'], VERIFIED: ['ok', 'KYC verified'], REJECTED: ['bad', 'KYC rejected'] };
 const BAN_TONE = { ACTIVE: 'ok', BANNED_24H: 'warn', BANNED_1W: 'warn', BANNED_INDEF: 'bad' };
 const RISK_LABEL = { STANDARD: 'Standard', TRUSTED: 'Trusted', HIGH_RISK: 'High risk' };
+const ROLE_LABEL = { USER: 'User', VENDOR: 'Vendor', ADMIN: 'Admin' };
+/**
+ * A server enum as words: `SET_USER_RISK_TIER` becomes "Set user risk tier".
+ * Anything that is not an enum is shown as it was sent.
+ * @param {unknown} v
+ */
+const words = (v) => {
+  if (v == null || v === '') return null;
+  const s = String(v);
+  if (hasOwnWords(s)) return sayCode(s);
+  if (!/^[A-Z][A-Z0-9_]*$/.test(s)) return s;
+  return sayCode(s);
+};
+/** A status as a tag: the house's word for it, or the server's, as words. @param {{ status: string | null | undefined }} props */
+const StatusTag = ({ status }) => (
+  <Tag status={status || undefined}>{status && !STATUS[status] ? words(status) : undefined}</Tag>
+);
 const BAN_CHOICES = [
   { value: 'BAN_24H', label: '24 hours' },
   { value: 'BAN_1W', label: '1 week' },
@@ -37,23 +55,36 @@ const BAN_CHOICES = [
 
 const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `credit-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-/** @param {{ label: string, value: import('react').ReactNode }} props */
+/** One fact in a block's list of facts. @param {{ label: string, value: import('react').ReactNode }} props */
 function Fact({ label, value }) {
+  return (<><dt>{label}</dt><dd>{value ?? '—'}</dd></>);
+}
+
+/**
+ * A group of facts (`facts`) or a list of things (otherwise), under its name.
+ * @param {{ title: string, facts?: boolean, children: import('react').ReactNode }} props
+ */
+function Block({ title, facts = false, children }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-[var(--line)] py-1.5 last:border-0">
-      <span className="text-[12px] text-[var(--text-3)]">{label}</span>
-      <span className="text-right text-[12.5px] text-[var(--text)]">{value ?? '—'}</span>
-    </div>
+    <section className="grid gap-2">
+      <h3 className="i-caption">{title}</h3>
+      <div className={`rounded-[var(--r4)] border border-[var(--line)] bg-[var(--surface)] ${facts ? 'p-4' : 'px-4 py-1'}`}>
+        {facts ? <dl className="i-kv">{children}</dl> : children}
+      </div>
+    </section>
   );
 }
 
-/** @param {{ title: string, children: import('react').ReactNode }} props */
-function Block({ title, children }) {
+/** One thing in a block's list. @param {{ title: import('react').ReactNode, meta?: import('react').ReactNode, end?: import('react').ReactNode }} props */
+function Item({ title, meta, end }) {
   return (
-    <section className="grid gap-1">
-      <h3 className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-3)]">{title}</h3>
-      <div className="rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1">{children}</div>
-    </section>
+    <div className="i-row">
+      <div className="i-row__main">
+        <span className="i-row__title">{title}</span>
+        {meta && <span className="i-row__meta">{meta}</span>}
+      </div>
+      {end && <div className="i-row__end">{end}</div>}
+    </div>
   );
 }
 
@@ -76,6 +107,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   // A credit sent whose outcome is not known yet: resent only as it was (same
   // key, amount and reason), even after the drawer was closed and opened.
   const [pending, setPending] = useState(() => pendingCredit(userId));
+  const amountId = useId();
 
   const detail = useQuery({
     queryKey: ['compliance', 'user-detail', userId],
@@ -160,7 +192,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   const ACTIONS = [
     { key: 'credit', label: 'Credit USDC', icon: HandCoins, perm: 'fees.manage' },
     { key: 'role', label: 'Change role', icon: UserCog, perm: 'users.role_change' },
-    { key: 'risk', label: 'Risk tier', icon: Gauge, perm: 'users.risk_tier' },
+    { key: 'risk', label: 'Set risk tier', icon: Gauge, perm: 'users.risk_tier' },
     banned
       ? { key: 'unban', label: 'Lift ban', icon: ShieldCheck, perm: 'users.unban' }
       : { key: 'ban', label: 'Ban', icon: Ban, perm: 'users.ban', danger: true },
@@ -170,9 +202,9 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent className="!max-w-lg flex flex-col overflow-y-auto">
-        <SheetHeader className="gap-2 pr-10">
+        <SheetHeader className="gap-3 p-5 pr-12">
           <div className="flex items-center gap-3">
-            <div className="grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-full bg-[var(--accent-soft)] text-[15px] font-semibold text-[var(--accent-ink)]">
+            <div className="grid h-11 w-11 flex-none place-items-center overflow-hidden rounded-full bg-[var(--surface-sunk)] text-[15px] font-semibold text-[var(--text-2)]">
               {safeUrl(record?.user.profilePictureUrl)
                 ? <img src={/** @type {string} */ (safeUrl(record?.user.profilePictureUrl))} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                 : (who.username || '?')[0]?.toUpperCase()}
@@ -183,9 +215,9 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {who.role && <Tag tone="neutral" dot={false}>{who.role}</Tag>}
+            {who.role && <Tag tone="neutral" dot={false}>{ROLE_LABEL[who.role] || words(who.role)}</Tag>}
             <Tag tone={kycTone}>{kycLabel}</Tag>
-            {who.banStatus && <Tag tone={BAN_TONE[who.banStatus] || 'neutral'}>{BAN_LABELS[who.banStatus] || who.banStatus}{who.banUntil ? ` until ${moment(who.banUntil)}` : ''}</Tag>}
+            {who.banStatus && <Tag tone={BAN_TONE[who.banStatus] || 'neutral'}>{BAN_LABELS[who.banStatus] || words(who.banStatus)}{who.banUntil ? ` until ${moment(who.banUntil)}` : ''}</Tag>}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {ACTIONS.filter((a) => rights.can(a.perm)).map((a) => (
@@ -193,10 +225,10 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
             ))}
             <Button size="sm" variant="ghost" icon={Copy} onClick={() => { navigator.clipboard?.writeText(String(userId)).then(() => toast.success('User ID copied'), () => toast.error('Could not copy')); }}>Copy ID</Button>
           </div>
-          {refusedNotes.length > 0 && <p className="text-[11.5px] text-[var(--text-3)]">{refusedNotes.join(' ')}</p>}
+          {refusedNotes.length > 0 && <p className="i-small">{refusedNotes.join(' ')}</p>}
         </SheetHeader>
 
-        <div className="grid flex-1 content-start gap-4 p-4">
+        <div className="grid flex-1 content-start gap-5 p-5">
           {detail.isLoading ? (
             <div className="grid gap-2">{[0, 1, 2].map((i) => <Skel key={i} h={70} />)}</div>
           ) : detail.isError || !record ? (
@@ -204,7 +236,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
               <Failed inline title={detail.isError ? `Their full record could not be loaded: ${failureText(detail.error)}` : 'Their full record came back in a shape this page does not read.'}
                 onRetry={() => detail.refetch()} />
               {summary && (
-                <Block title="From the list">
+                <Block title="From the list" facts>
                   <Fact label="Available balance" value={usdc(summary.availableBalance)} />
                   <Fact label="AZM points" value={summary.azmBalance != null ? summary.azmBalance.toLocaleString('en-US') : null} />
                   <Fact label="Trades completed" value={summary.tradesCompleted} />
@@ -217,55 +249,72 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
             </>
           ) : (
             <>
-              <Block title="Balances (USDC)">
+              <Block title="Balances (USDC)" facts>
                 <Fact label="Available" value={usdc(record.user.availableBalance)} />
                 <Fact label="Held in escrow" value={usdc(record.user.escrowLockedBalance)} />
                 <Fact label="Held in disputes" value={usdc(record.user.disputeEscrowBalance)} />
                 <Fact label="AZM points" value={record.user.azmBalance != null ? record.user.azmBalance.toLocaleString('en-US') : null} />
               </Block>
-              <Block title="Risk">
+              <Block title="Risk" facts>
                 <Fact label="Withdrawal risk tier" value={RISK_LABEL[who.withdrawalRiskTier] || who.withdrawalRiskTier} />
                 <Fact label="Strikes" value={record.user.strikeCount} />
                 <Fact label="Cancellation abuse" value={record.user.cancellationAbuseCount} />
                 <Fact label="Completion rate" value={record.user.completionRate != null ? `${record.user.completionRate.toFixed(1)}%` : null} />
               </Block>
-              <Block title="Identity">
+              <Block title="Identity" facts>
                 <Fact label="Legal name" value={record.user.legalName || 'Not sent'} />
-                <Fact label="ID" value={record.user.idType ? `${record.user.idType}${record.user.idNumber ? ` ····${record.user.idNumber.slice(-4)}` : ''}` : 'Not sent'} />
+                <Fact label="ID" value={record.user.idType
+                  ? <>{words(record.user.idType)}{record.user.idNumber ? <> <span className="i-code text-[var(--text-2)]">····{record.user.idNumber.slice(-4)}</span></> : null}</>
+                  : 'Not sent'} />
                 <Fact label="Phone" value={record.user.phoneNumber ? `${record.user.phoneNumber}${record.user.phoneVerified ? ' (verified)' : ' (not verified)'}` : 'Not sent'} />
                 <Fact label="Country" value={record.user.country} />
                 <Fact label="Joined" value={day(record.user.createdAt)} />
                 <Fact label="Last signed in" value={moment(record.user.lastLoginAt) || 'Never'} />
               </Block>
-              <Block title="Trading">
+              <Block title="Trading" facts>
                 <Fact label="Trades completed" value={record.user.tradesCompleted} />
                 <Fact label="Reviews" value={record.user.positiveReviews != null ? `${record.user.positiveReviews} good · ${record.user.negativeReviews ?? 0} bad` : null} />
                 {(who.role === 'VENDOR' || who.role === 'ADMIN') && <>
-                  <Fact label="Vendor level" value={record.user.vendorLevel} />
+                  <Fact label="Vendor level" value={words(record.user.vendorLevel)} />
                   <Fact label="Volume" value={usdc(record.user.totalVolumeUsdc)} />
                   <Fact label="Profit" value={usdc(record.user.totalProfitUsdc)} />
                 </>}
               </Block>
               {record.transactions && (
                 <Block title={`Recent transactions (${record.transactions.length})`}>
-                  {record.transactions.length ? record.transactions.map((t) => (
-                    <Fact key={t.id} label={`${(t.type || 'Transaction').replace(/_/g, ' ').toLowerCase()} · ${moment(t.createdAt) ?? ''}`}
-                      value={<>{usdc(t.amountUsdc) ?? '—'} <Tag status={t.status || undefined} /></>} />
-                  )) : <p className="py-2 text-[12px] text-[var(--text-3)]">None.</p>}
+                  {record.transactions.length ? (
+                    <div className="i-rows">
+                      {record.transactions.map((t) => (
+                        <Item key={t.id} title={words(t.type) || 'Transaction'} meta={moment(t.createdAt)}
+                          end={<><span className="i-num text-[14px] font-medium text-[var(--text)]">{usdc(t.amountUsdc) ?? '—'}</span> <StatusTag status={t.status} /></>} />
+                      ))}
+                    </div>
+                  ) : <p className="i-small py-3">None.</p>}
                 </Block>
               )}
               {record.disputes && (
                 <Block title={`Disputes (${record.disputes.length})`}>
-                  {record.disputes.length ? record.disputes.map((d) => (
-                    <Fact key={d.id} label={`Trade #${d.tradeId ?? '?'} · ${day(d.createdAt) ?? ''}`} value={<>{d.reason || ''} <Tag tone="neutral">{d.status}</Tag></>} />
-                  )) : <p className="py-2 text-[12px] text-[var(--text-3)]">None.</p>}
+                  {record.disputes.length ? (
+                    <div className="i-rows">
+                      {record.disputes.map((d) => (
+                        <Item key={d.id} title={<>Trade <span className="i-num">#{d.tradeId ?? '?'}</span></>}
+                          meta={[day(d.createdAt), d.reason].filter(Boolean).join(' · ') || undefined}
+                          end={<Tag tone="neutral">{words(d.status) || 'Unknown'}</Tag>} />
+                      ))}
+                    </div>
+                  ) : <p className="i-small py-3">None.</p>}
                 </Block>
               )}
               {record.actions && (
                 <Block title={`What admins did (${record.actions.length})`}>
-                  {record.actions.length ? record.actions.map((a) => (
-                    <Fact key={a.id} label={`${(a.action || '').replace(/_/g, ' ').toLowerCase()} · ${moment(a.createdAt) ?? ''}`} value={a.adminName ? `by ${a.adminName}` : null} />
-                  )) : <p className="py-2 text-[12px] text-[var(--text-3)]">Nothing recorded.</p>}
+                  {record.actions.length ? (
+                    <div className="i-rows">
+                      {record.actions.map((a) => (
+                        <Item key={a.id} title={words(a.action) || 'An action'} meta={moment(a.createdAt)}
+                          end={a.adminName ? <span className="i-small">by {a.adminName}</span> : null} />
+                      ))}
+                    </div>
+                  ) : <p className="i-small py-3">Nothing recorded.</p>}
                 </Block>
               )}
             </>
@@ -286,16 +335,19 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
           onConfirm={sendCredit}
         >
           {pending ? (
-            <div role="status" className="grid gap-1 rounded-[10px] border border-[var(--line-firm)] px-3 py-2 text-[12.5px] text-[var(--text-2)]">
-              <span>{`A credit of ${creditLabel(pending.amount)} USDC to ${name} was sent and its outcome is not known yet.`}</span>
-              <span>{`Reason sent: ${pending.reason}`}</span>
-              <span>Sending it again uses the same key, amount and reason, so the server can never credit it twice.</span>
+            <div role="status" className="i-banner i-banner--hold">
+              <Clock size={16} strokeWidth={1.75} aria-hidden />
+              <div className="i-banner__body grid gap-1">
+                <span>{`A credit of ${creditLabel(pending.amount)} USDC to ${name} was sent and its outcome is not known yet.`}</span>
+                <span>{`Reason sent: ${pending.reason}`}</span>
+                <span>Sending it again uses the same key, amount and reason, so the server can never credit it twice.</span>
+              </div>
             </div>
           ) : (
-            <label className="grid gap-1.5 text-[12.5px] text-[var(--text-2)]">
-              <span>Amount in USDC</span>
-              <Input inputMode="decimal" placeholder="50.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </label>
+            <div className="f-field">
+              <label htmlFor={amountId}>Amount in USDC</label>
+              <Input id={amountId} className="i-num" inputMode="decimal" placeholder="50.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </div>
           )}
         </DecisionDialog>
 
@@ -304,16 +356,16 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
           onClose={() => setDialog(null)}
           title={`Change ${name}'s role`}
           body={role === 'ADMIN'
-            ? 'ADMIN opens the admin portal to them. They are signed out everywhere and sign in again with the new role.'
+            ? 'The admin role opens the admin portal to them. They are signed out everywhere and sign in again with the new role.'
             : 'They are signed out everywhere and sign in again with the new role.'}
-          confirmLabel={`Make ${role}`}
+          confirmLabel={`Make ${(ROLE_LABEL[role] || words(role) || role).toLowerCase()}`}
           tone={role === 'ADMIN' ? 'danger' : 'primary'}
           disabled={role === who.role}
           pending={changeRole.isPending}
           error={error}
           onConfirm={() => changeRole.mutateAsync().catch(() => undefined)}
         >
-          <Segmented ariaLabel="Role" options={ROLES.map((r) => ({ value: r, label: r === who.role ? `${r} (now)` : r }))} value={role} onChange={setRole} />
+          <Segmented ariaLabel="Role" options={ROLES.map((r) => ({ value: r, label: r === who.role ? `${ROLE_LABEL[r] || r} (now)` : ROLE_LABEL[r] || r }))} value={role} onChange={setRole} />
         </DecisionDialog>
 
         <DecisionDialog

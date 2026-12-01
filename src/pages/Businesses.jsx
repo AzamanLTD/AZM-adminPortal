@@ -33,11 +33,11 @@ import {
  */
 export function OwnerCell({ row, mayViewUsers }) {
   const c = ownerContacts(row, mayViewUsers);
-  if (c.hidden) return <span className="block text-[11.5px] text-[var(--text-3)]" title="The server leaves owners' contacts out for your role">{CONTACTS_HIDDEN}</span>;
+  if (c.hidden) return <span className="i-small block" title="The server leaves owners' contacts out for your role">{CONTACTS_HIDDEN}</span>;
   return (
     <>
-      <span className="block text-[12.5px] text-[var(--text-2)]">{c.username ? `@${c.username}` : 'Owner not sent'}</span>
-      {c.email && <span className="block text-[11px] text-[var(--text-3)]">{c.email}</span>}
+      <span className="block text-[14px] text-[var(--text-2)]">{c.username ? `@${c.username}` : 'Owner not sent'}</span>
+      {c.email && <span className="i-small block">{c.email}</span>}
     </>
   );
 }
@@ -138,9 +138,9 @@ export default function Businesses() {
             <p className="i-section__lede">Newest first. Open one for its profile, places and products.</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="i-toolbar items-center">
           <div className="relative min-w-[220px] flex-1">
-            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-3)]" />
+            <Search size={16} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-3)]" aria-hidden />
             <Input className="pl-9" placeholder="Search by name or BIZ id" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} aria-label="Search businesses" />
           </div>
           <Segmented ariaLabel="KYB" options={KYB_FILTERS} value={kyb} onChange={(v) => { setKyb(v); setPage(1); }} />
@@ -158,44 +158,46 @@ export default function Businesses() {
           <Card><Empty icon={Building2} title={filtered ? 'No business matches' : 'No businesses yet'}
             body={filtered ? 'Clear the search or a filter to see more.' : 'Businesses appear here when owners set them up.'} /></Card>
         ) : (
-          <Card className="overflow-x-auto">
-            <table className="f-tab i-table" data-testid="businesses-table">
-              <thead>
-                <tr>
-                  <th>Business</th><th>Owner</th><th>KYB</th><th className="text-right">Escrows</th>
-                  <th className="text-right">Escrow volume</th><th>Standing</th><th aria-label="Actions" />
-                </tr>
-              </thead>
-              <tbody>
-                {read.rows.map((b) => (
-                  <tr key={b.id} className="cursor-pointer" onClick={() => navigate(`/businesses/${encodeURIComponent(b.bizId)}`)}>
-                    <td>
-                      <span className="block text-[13px] font-semibold text-[var(--text)]">{b.businessName}</span>
-                      <span className="block font-mono text-[11px] text-[var(--text-3)]">{b.bizId} · since {day(b.createdAt) ?? '—'}</span>
-                    </td>
-                    <td><OwnerCell row={b} mayViewUsers={mayViewUsers} /></td>
-                    <td><Tag status={b.kybStatus || undefined} /></td>
-                    <td className="f-num text-right">{b.completedEscrows ?? '—'} / {b.totalEscrows ?? '—'}</td>
-                    <td className="f-num text-right">{usdc(b.totalVolumeUsdc) ?? '—'}</td>
-                    <td title={b.suspendReason || undefined}>
-                      {b.isSuspended ? <Tag tone="bad">Suspended</Tag> : <Tag tone="ok">Active</Tag>}
-                    </td>
-                    <td onClick={(e) => e.stopPropagation()} className="text-right">
-                      {may && (b.isSuspended
-                        ? <Button size="sm" icon={ShieldCheck} onClick={() => { setError(null); setTarget({ biz: b, act: 'unsuspend' }); }}>Reinstate</Button>
-                        : <Button size="sm" variant="ghost" icon={Ban} onClick={() => { setError(null); setTarget({ biz: b, act: 'suspend' }); }}>Suspend</Button>)}
-                    </td>
+          <Card>
+            <div className="i-table-wrap rounded-[inherit]">
+              <table className="i-table" data-testid="businesses-table">
+                <thead>
+                  <tr>
+                    <th>Business</th><th>Owner</th><th>KYB</th><th data-numeric>Escrows</th>
+                    <th data-numeric>Escrow volume</th><th>Standing</th><th aria-label="Actions" />
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {read.rows.map((b) => (
+                    <tr key={b.id} className="cursor-pointer" onClick={() => navigate(`/businesses/${encodeURIComponent(b.bizId)}`)}>
+                      <td className="py-2.5">
+                        <span className="block text-[14px] font-medium text-[var(--text)]">{b.businessName}</span>
+                        <span className="i-small block whitespace-nowrap"><span className="i-code text-[var(--text-2)]">{b.bizId}</span> · since {day(b.createdAt) ?? '—'}</span>
+                      </td>
+                      <td className="py-2.5"><OwnerCell row={b} mayViewUsers={mayViewUsers} /></td>
+                      <td><Tag status={b.kybStatus || undefined} /></td>
+                      <td data-numeric className="whitespace-nowrap">{b.completedEscrows ?? '—'} / {b.totalEscrows ?? '—'}</td>
+                      <td data-numeric>{usdc(b.totalVolumeUsdc) ?? '—'}</td>
+                      <td title={b.suspendReason || undefined}>
+                        {b.isSuspended ? <Tag tone="bad">Suspended</Tag> : <Tag tone="ok">Active</Tag>}
+                      </td>
+                      <td onClick={(e) => e.stopPropagation()} className="text-right">
+                        {may && (b.isSuspended
+                          ? <Button size="sm" icon={ShieldCheck} onClick={() => { setError(null); setTarget({ biz: b, act: 'unsuspend' }); }}>Reinstate</Button>
+                          : <Button size="sm" variant="ghost" icon={Ban} onClick={() => { setError(null); setTarget({ biz: b, act: 'suspend' }); }}>Suspend</Button>)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
         )}
-        {!may && <p className="text-[12px] text-[var(--text-3)]">Suspending: {rights.why('business.manage')}</p>}
+        {!may && <p className="i-small">Suspending: {rights.why('business.manage')}</p>}
 
         {read && read.rows.length > 0 && (
-          <div className="flex items-center justify-between gap-3 text-[12.5px] text-[var(--text-3)]">
-            <span>Page {read.page} of {read.totalPages} · {read.total.toLocaleString('en-US')} {filtered ? 'matching' : 'businesses'}</span>
+          <div className="i-small flex items-center justify-between gap-3">
+            <span className="i-num">Page {read.page} of {read.totalPages} · {read.total.toLocaleString('en-US')} {filtered ? 'matching' : 'businesses'}</span>
             <div className="flex gap-2">
               <Button size="sm" icon={ChevronLeft} aria-label="Previous page" disabled={page <= 1 || list.isFetching} onClick={() => setPage(page - 1)} />
               <Button size="sm" icon={ChevronRight} aria-label="Next page" disabled={page >= read.totalPages || list.isFetching} onClick={() => setPage(page + 1)} />

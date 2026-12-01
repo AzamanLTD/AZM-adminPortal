@@ -5,7 +5,7 @@
 // Asked once means sent once: while the decision is on its way (`pending`, or
 // the promise `onConfirm` returned has not settled) a second press does
 // nothing, whatever the button's state on screen.
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useGate } from '@/lib/inFlight';
 import { AlertTriangle } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Textarea } from '@/components/forge';
@@ -33,6 +33,7 @@ export function DecisionDialog({
 }) {
   const [text, setText] = useState('');
   const gate = useGate();
+  const reasonId = useId();
   useEffect(() => { if (open) setText(''); }, [open]);
   const trimmed = text.trim();
   const missing = reason === 'required' && trimmed.length === 0;
@@ -45,18 +46,19 @@ export function DecisionDialog({
           <DialogTitle>{title}</DialogTitle>
           {body && <DialogDescription>{body}</DialogDescription>}
         </DialogHeader>
-        <div className="grid gap-3">
+        <div className="grid gap-4">
           {children}
           {reason && (
-            <label className="grid gap-1.5 text-[12.5px] text-[var(--text-2)]">
-              <span>{reasonLabel}{reason === 'optional' ? ' (optional)' : ''}</span>
-              <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={maxLength + 50} />
-              <span className="text-[11px] text-[var(--text-3)]">{trimmed.length}/{maxLength}</span>
-            </label>
+            <div className="f-field">
+              <label htmlFor={reasonId}>{reasonLabel}{reason === 'optional' ? ' (optional)' : ''}</label>
+              <Textarea id={reasonId} rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={maxLength + 50} />
+              <span className="f-field__hint i-num">{trimmed.length}/{maxLength}</span>
+            </div>
           )}
           {error && (
-            <div role="alert" className="flex items-start gap-2 rounded-[10px] border border-[var(--stop-edge)] bg-[var(--stop-bg)] px-3 py-2 text-[12.5px] text-[var(--stop)]">
-              <AlertTriangle size={14} className="mt-0.5 flex-none" /> <span>{error}</span>
+            <div role="alert" className="i-banner i-banner--stop">
+              <AlertTriangle size={16} strokeWidth={1.75} />
+              <div className="i-banner__body">{error}</div>
             </div>
           )}
         </div>

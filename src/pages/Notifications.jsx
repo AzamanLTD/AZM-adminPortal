@@ -20,7 +20,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Bell, CheckCheck, ChevronDown, ChevronUp, ExternalLink, Wallet, Swords, Lock, PiggyBank,
+  Bell, CheckCheck, ChevronDown, ChevronUp, ChevronRight, Wallet, Swords, Lock, PiggyBank,
   ShieldCheck, Store, Home, Circle, RefreshCw, CloudOff,
 } from 'lucide-react';
 import { PageHead, Empty } from '@/components/kit';
@@ -30,7 +30,7 @@ import {
   useSusuAlertFeed, useKycFeed, useVendorFeed, useResidencyFeed,
 } from '@/lib/readers/ops.hooks';
 import { buildFeed, failureOf, count } from '@/lib/readers/ops';
-import { Ago, Notice } from '@/components/ops/OpsBits';
+import { Ago, Notice, sayEnum } from '@/components/ops/OpsBits';
 
 const READ_KEY = 'admin_notifications_read';
 const READ_CAP = 500;
@@ -58,9 +58,12 @@ const SOURCE_META = {
 const SEVERITY = { CRITICAL: ['bad', 'Critical'], HIGH: ['warn', 'High'], MEDIUM: ['info', 'Medium'], LOW: ['neutral', 'Low'] };
 const STATUS_FILTERS = [{ value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }, { value: 'all', label: 'All' }];
 const ROUTE_WORDS = {
-  '/withdrawals': 'Withdrawals', '/war-room': 'War Room', '/escrow-disputes': 'Escrow Disputes', '/susu-incidents': 'Susu Incidents',
-  '/users': 'Users & KYC', '/residency-queue': 'Residency Queue',
+  '/withdrawals': 'Open withdrawals', '/war-room': 'Open the war room', '/escrow-disputes': 'Open escrow disputes',
+  '/susu-incidents': 'Open Susu incidents', '/users': 'Open users and KYC', '/residency-queue': 'Open residency',
 };
+
+/** A line the server built from its own words: each enum in it said as words. @param {string} s */
+const sayLine = (s) => String(s).split(' · ').map(sayEnum).join(' · ');
 
 function NotificationRow({ n, onRead, onOpen }) {
   const [open, setOpen] = useState(false);
@@ -73,41 +76,41 @@ function NotificationRow({ n, onRead, onOpen }) {
   return (
     <Card data-testid={`note-${n.id}`} data-unread={unread || undefined}>
       <button type="button" onClick={toggle} aria-expanded={open} aria-label={`${n.title}${unread ? ', unread' : ''}`}
-        className="w-full text-left flex items-start gap-3" style={{ padding: 12, background: 'transparent', border: 0, cursor: 'pointer' }}>
-        <span style={{ position: 'relative', width: 32, height: 32, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 10, background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
-          <Icon size={15} />
-          {unread && <span aria-hidden style={{ position: 'absolute', top: -2, right: -2, width: 9, height: 9, borderRadius: 5, background: 'var(--accent)', boxShadow: '0 0 0 2px var(--surface)' }} />}
+        className="w-full text-left flex items-start gap-3" style={{ padding: '14px 16px', cursor: 'pointer' }}>
+        <span style={{ position: 'relative', width: 32, height: 32, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>
+          <Icon size={16} strokeWidth={1.75} aria-hidden />
+          {unread && <span aria-hidden style={{ position: 'absolute', top: -2, right: -2, width: 8, height: 8, borderRadius: '50%', background: 'var(--accent-ink)', boxShadow: '0 0 0 2px var(--surface)' }} />}
         </span>
         <span className="flex-1 min-w-0">
-          <span style={{ display: 'block', font: `${unread ? 640 : 560} 13.5px/1.35 var(--font)`, color: 'var(--text)' }}>{n.title}</span>
-          {n.description && <span style={{ display: 'block', marginTop: 2, font: '400 12.5px/1.4 var(--font)', color: 'var(--text-2)', overflowWrap: 'anywhere' }}>{n.description}</span>}
-          <span className="flex items-center gap-2 flex-wrap" style={{ marginTop: 6 }}>
+          <span style={{ display: 'block', font: `${unread ? 600 : 500} 14px/1.4 var(--font)`, color: 'var(--text)' }}>{n.title}</span>
+          {n.description && <span className="i-small" style={{ display: 'block', marginTop: 2, color: 'var(--text-2)', overflowWrap: 'anywhere' }}>{sayLine(n.description)}</span>}
+          <span className="flex items-center gap-2 flex-wrap" style={{ marginTop: 8 }}>
             <Tag tone={tone}>{sev}</Tag>
             <Tag tone="neutral" dot={false}>{meta.label}</Tag>
             {n.status === 'resolved' && <Tag tone="ok">Resolved</Tag>}
-            <span style={{ font: '400 11.5px/1 var(--font)', color: 'var(--text-3)' }}>
+            <span className="i-small">
               {n.createdAt ? <Ago iso={n.createdAt} /> : n.accountCreatedAt ? <Ago iso={n.accountCreatedAt} prefix="account made " /> : 'time not sent'}
             </span>
           </span>
         </span>
-        {open ? <ChevronUp size={16} style={{ color: 'var(--text-3)' }} /> : <ChevronDown size={16} style={{ color: 'var(--text-3)' }} />}
+        {open
+          ? <ChevronUp size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none' }} aria-hidden />
+          : <ChevronDown size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none' }} aria-hidden />}
       </button>
       {open && (
-        <div style={{ borderTop: '1px solid var(--line)', padding: 12 }} className="grid gap-3">
+        <div style={{ borderTop: '1px solid var(--line)', padding: '16px 16px 16px 60px' }} className="grid gap-4">
           {details.length > 0 && (
-            <dl className="grid gap-x-4 gap-y-1" style={{ gridTemplateColumns: 'max-content 1fr', margin: 0 }}>
+            <dl className="i-kv">
               {details.map(([k, v]) => (
                 <div key={k} className="contents">
-                  <dt style={{ font: '500 12px/1.5 var(--font)', color: 'var(--text-3)' }}>{k}</dt>
-                  <dd style={{ margin: 0, font: '500 12.5px/1.5 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>
-                    {/^\d{4}-\d{2}-\d{2}T/.test(String(v)) ? new Date(v).toLocaleString() : String(v)}
-                  </dd>
+                  <dt>{k}</dt>
+                  <dd>{/^\d{4}-\d{2}-\d{2}T/.test(String(v)) ? new Date(v).toLocaleString() : sayEnum(v)}</dd>
                 </div>
               ))}
             </dl>
           )}
           {n.route && (
-            <div><Button size="sm" iconRight={ExternalLink} onClick={() => onOpen(n.route)}>Open {ROUTE_WORDS[n.route] || 'the page'}</Button></div>
+            <div><Button size="sm" iconRight={ChevronRight} onClick={() => onOpen(n.route)}>{ROUTE_WORDS[n.route] || 'Open the page'}</Button></div>
           )}
         </div>
       )}
@@ -177,16 +180,16 @@ export default function Notifications() {
         lede="Everything waiting on an operator, gathered from each queue, most urgent first."
         actions={(
           <>
-            <Button size="sm" icon={RefreshCw} onClick={() => sources.forEach((s) => s.read.refetch())}>Refresh</Button>
-            <Button size="sm" icon={CheckCheck} disabled={unread === 0} onClick={() => markRead(openItems.map((n) => n.id))}>Mark all read</Button>
+            <Button icon={RefreshCw} onClick={() => sources.forEach((s) => s.read.refetch())}>Refresh</Button>
+            <Button icon={CheckCheck} disabled={unread === 0} onClick={() => markRead(openItems.map((n) => n.id))}>Mark all read</Button>
           </>
         )}
       />
 
-      <div className="grid gap-2" style={{ marginBottom: 18 }}>
+      <div className="grid gap-3" style={{ marginBottom: failed.length > 0 || cut.length > 0 ? 24 : 0 }}>
         {failed.length > 0 && (
           <Notice tone="stop" icon={CloudOff} testId="notes-failed">
-            <div style={{ fontWeight: 620 }}>{failed.length === 1 ? 'One queue could not be checked' : `${failed.length} queues could not be checked`}, so this feed is not complete:</div>
+            <div className="i-banner__title">{failed.length === 1 ? 'One queue could not be checked' : `${failed.length} queues could not be checked`}, so this feed is not complete:</div>
             <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
               {failed.map((s) => {
                 const f = failureOf(s.read.error, s.label.toLowerCase());
@@ -216,7 +219,7 @@ export default function Notifications() {
           </div>
           <Segmented options={STATUS_FILTERS} value={status} onChange={setStatus} ariaLabel="Which notifications" />
         </div>
-        <div className="i-tabs" role="tablist" aria-label="Source">
+        <div className="i-tabs" role="tablist" aria-label="Source" style={{ justifySelf: 'start' }}>
           {sourceOptions.map((o) => (
             <button key={o.value} type="button" role="tab" aria-selected={source === o.value} data-on={source === o.value || undefined}
               className="i-tabs__tab" onClick={() => setSource(o.value)}>
@@ -231,7 +234,7 @@ export default function Notifications() {
             {shown.map((n) => <NotificationRow key={n.id} n={n} onRead={markRead} onOpen={(r) => navigate(r)} />)}
           </div>
         ) : loading ? (
-          <div className="grid gap-2" style={{ maxWidth: 860 }}>{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 64 }} />)}</div>
+          <div className="grid gap-2" style={{ maxWidth: 860 }}>{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 96, borderRadius: 'var(--r5)' }} />)}</div>
         ) : (
           <Card>
             <Empty icon={Bell}

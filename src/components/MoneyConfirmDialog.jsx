@@ -25,17 +25,22 @@ export function MoneyConfirmDialog({ open, plan, confirmLabel, tone = 'primary',
           <DialogTitle>{plan?.title || 'Confirm'}</DialogTitle>
           <DialogDescription>Read who gets what before you confirm.</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-2 text-[13px]" style={{ color: 'var(--text)' }} data-testid="money-confirm">
-          {(plan?.lines || []).map((line) => <p key={line} style={{ margin: 0 }}>{line}</p>)}
+        <div className="grid gap-3 text-base" style={{ color: 'var(--text)' }} data-testid="money-confirm">
+          {(plan?.lines || []).length > 0 && (
+            <div className="grid gap-2" style={{ background: 'var(--surface-sunk)', borderRadius: 'var(--r4)', padding: '12px 14px' }}>
+              {(plan?.lines || []).map((line) => <p key={line} style={{ margin: 0 }}>{line}</p>)}
+            </div>
+          )}
           {children}
           {plan?.undo && (
             <p className="flex items-center gap-2" style={{ margin: 0, color: 'var(--stop)', fontWeight: 600 }}>
-              <ShieldAlert size={14} className="flex-none" /> {plan.undo}
+              <ShieldAlert size={16} strokeWidth={1.75} className="flex-none" aria-hidden /> {plan.undo}
             </p>
           )}
           {error && (
-            <div role="alert" className="flex items-start gap-2 rounded-[10px] border border-[var(--stop-edge)] bg-[var(--stop-bg)] px-3 py-2 text-[12.5px] text-[var(--stop)]">
-              <AlertTriangle size={14} className="mt-0.5 flex-none" /> <span>{error}</span>
+            <div role="alert" className="i-banner i-banner--stop">
+              <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+              <div className="i-banner__body" style={{ color: 'var(--stop)' }}>{error}</div>
             </div>
           )}
         </div>

@@ -1,7 +1,5 @@
 import { useState, useMemo, useDeferredValue, useRef } from 'react';
-import { motion } from 'framer-motion';
 import { ChevronUp, ChevronDown } from 'lucide-react';
-import { rowsV, rowV } from '@/lib/motion';
 import { useKey, KeyScope } from '@/lib/keys';
 import { EmptyState } from './EmptyState';
 import { TableSkeleton } from './Skeleton';
@@ -62,17 +60,16 @@ export function DataTable({
                   <span className="inline-flex items-center gap-1">
                     {c.header}
                     {sort?.key === c.key && (sort.dir === 'asc'
-                      ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
+                      ? <ChevronUp size={14} strokeWidth={1.75} /> : <ChevronDown size={14} strokeWidth={1.75} />)}
                   </span>
                 </th>
               ))}
               {rowActions && <th style={{width:80}} />}
             </tr>
           </thead>
-          <motion.tbody ref={bodyRef} variants={rowsV} initial="hidden" animate="visible">
+          <tbody ref={bodyRef}>
             {deferred.map((r, i) => (
-              <motion.tr key={getRowId(r)}
-                variants={i < 12 ? rowV : undefined}
+              <tr key={getRowId(r)}
                 data-selected={selected?.has?.(getRowId(r)) || undefined}
                 data-focused={i === focus || undefined}
                 onClick={() => { setFocus(i); onRowClick?.(r); }}
@@ -94,9 +91,9 @@ export function DataTable({
                     <div className="f-rowacts">{rowActions(r)}</div>
                   </td>
                 )}
-              </motion.tr>
+              </tr>
             ))}
-          </motion.tbody>
+          </tbody>
         </table>
       </div>
     </KeyScope>

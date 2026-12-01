@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { useAcknowledgeIncident } from '@/lib/useAdminData';
 import { readWarRoomAlerts, alertState, alertFreezesSusu, money } from '@/lib/readers/system';
-import { Button, Tag, Segmented, Skel } from '@/components/forge';
+import { Button, Card, Tag, Segmented } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
 import { ResolveSusuDialog } from '@/components/system/ResolveSusuDialog';
 import {
@@ -39,23 +39,23 @@ function IncidentCard({ alert, groupName, onResolve }) {
   const canDecide = state !== 'RESOLVED' && alertFreezesSusu(alert.alertType);
 
   return (
-    <div className="f-card p-4" style={{ borderColor: state === 'OPEN' ? 'var(--stop)' : undefined }}>
+    <div className="f-card" style={{ padding: '16px 20px' }}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="i-stat__icon" style={{ flex: 'none' }}><Icon size={16} /></span>
+          <span className="i-stat__icon" style={{ flex: 'none', margin: 0 }}><Icon size={16} strokeWidth={1.75} aria-hidden /></span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>{meta.label}</span>
+              <span className="i-h3">{meta.label}</span>
               <Tag tone={state === 'RESOLVED' ? 'ok' : state === 'ACKNOWLEDGED' ? 'warn' : 'bad'}>
                 {state === 'RESOLVED' ? `Resolved: ${words(alert.resolution).toLowerCase()}` : state === 'ACKNOWLEDGED' ? 'Acknowledged' : 'Not acknowledged'}
               </Tag>
             </div>
-            {alert.summary && <p className="mt-1 text-sm" style={{ color: 'var(--text-2)' }}>{alert.summary}</p>}
+            {alert.summary && <p className="i-text" style={{ margin: '4px 0 0' }}>{alert.summary}</p>}
             {alert.alertType === 'ESCROW_DIVERSION' && alert.pooledUsdc != null && (
-              <p className="mt-1 text-sm" style={{ color: 'var(--text-2)' }}>{money(alert.pooledUsdc, 'USDC')} went to the treasury instead of the defaulted recipient.</p>
+              <p className="i-text" style={{ margin: '4px 0 0' }}><span className="i-num">{money(alert.pooledUsdc, 'USDC')}</span> went to the treasury instead of the defaulted recipient.</p>
             )}
-            <p className="mt-1 text-xs" style={{ color: 'var(--text-3)' }}>
-              {groupName ? <>{groupName} · </> : <>Susu <span className="font-mono">{alert.susuGroupId?.slice(0, 8) || '—'}</span> · </>}
+            <p className="i-small" style={{ margin: '6px 0 0' }}>
+              {groupName ? <>{groupName} · </> : <>Susu <span className="i-code" style={{ color: 'var(--text-2)' }}>{alert.susuGroupId?.slice(0, 8) || '—'}</span> · </>}
               {alert.cycleNumber != null && <>cycle {alert.cycleNumber} · </>}
               {fmtDateTime(alert.createdAt)}
               {state === 'RESOLVED' && alert.resolvedAt && <> · resolved {fmtDateTime(alert.resolvedAt)}</>}
@@ -122,7 +122,7 @@ export default function SusuIncidents() {
   return (
     <div className="space-y-6">
       <PageHead
-        title="Susu Incidents"
+        title="Incidents"
         lede="What the Susu circuit breaker and payout runs raised: acknowledge what you have seen, and decide on the groups it froze."
         actions={<Button icon={RefreshCw} onClick={() => { list.refetch(); open.refetch(); frozen.refetch(); }} loading={list.isFetching && !list.isLoading}>Refresh</Button>}
       />
@@ -143,12 +143,14 @@ export default function SusuIncidents() {
           actions={<div className="max-w-full overflow-x-auto"><Segmented ariaLabel="Incident filter" options={FILTERS} value={filter} onChange={setFilter} /></div>} />
 
         {list.isLoading ? (
-          <div className="space-y-3">{[0, 1, 2].map((i) => <Skel key={i} h={84} />)}</div>
+          <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 96, borderRadius: 'var(--r5)' }} />)}</div>
         ) : list.isError && !rows.length ? (
-          <Failed title="The incidents could not be loaded." body={failMessage(list.error, '')} onRetry={() => list.refetch()} />
+          <Card><Failed title="The incidents could not be loaded." body={failMessage(list.error, '')} onRetry={() => list.refetch()} /></Card>
         ) : rows.length === 0 ? (
-          <Empty icon={Siren} title={filter === 'open' ? 'Nothing waiting to be acknowledged' : `No ${filterLabel.toLowerCase()} incidents`}
-            body={filter === 'open' ? 'Every incident the server has raised has been acknowledged.' : undefined} />
+          <Card>
+            <Empty icon={Siren} title={filter === 'open' ? 'Nothing waiting to be acknowledged' : `No ${filterLabel.toLowerCase()} incidents`}
+              body={filter === 'open' ? 'Every incident the server has raised has been acknowledged.' : undefined} />
+          </Card>
         ) : (
           <>
             <div className="space-y-3">

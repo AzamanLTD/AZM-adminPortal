@@ -12,7 +12,7 @@ import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Building2, CheckCircle2, Clock, FileCheck, FileX, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { Building2, CheckCircle2, ChevronRight, Clock, FileCheck, FileX, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
 import { businessKyb, businesses } from '@/lib/api';
 import { Button, Card, CardBody, Segmented, Skel, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
@@ -75,34 +75,36 @@ export function DocumentCard({ doc, open, rights }) {
     },
   });
   const may = rights.can('users.kyc_approve');
+  // Its name inside a sentence: only the first letter lowered, so "ID" stays "ID".
+  const named = doc.label ? doc.label[0].toLowerCase() + doc.label.slice(1) : 'this document';
 
   return (
-    <Card className="grid gap-3 p-3">
+    <Card className="grid content-start gap-3 p-4">
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="text-[13px] font-semibold text-[var(--text)]">{doc.label}</div>
-          {doc.reviewedAt && <div className="text-[11.5px] text-[var(--text-3)]">Decided {day(doc.reviewedAt)}</div>}
+        <div className="grid min-w-0 gap-0.5">
+          <h4 className="i-h3">{doc.label}</h4>
+          {doc.reviewedAt && <p className="i-small">Decided {day(doc.reviewedAt)}</p>}
         </div>
         <DocTag status={doc.status} />
       </div>
       <DocPreview url={doc.documentUrl} label={doc.label} />
       {doc.reviewNotes && (
-        <p className="rounded-[8px] bg-[var(--surface-sunk)] px-2.5 py-1.5 text-[12px] text-[var(--text-2)]">{doc.reviewNotes}</p>
+        <p className="rounded-[var(--r2)] bg-[var(--surface-sunk)] px-3 py-2 text-[13px] text-[var(--text-2)]">{doc.reviewNotes}</p>
       )}
       {open && doc.status === 'PENDING' && (may ? (
         <div className="flex gap-2">
-          <Button size="sm" variant="primary" icon={CheckCircle2} className="flex-1" disabled={review.isPending}
+          <Button size="sm" icon={CheckCircle2} className="flex-1" disabled={review.isPending}
             onClick={() => { setError(null); setDeciding('APPROVED'); }}>Approve</Button>
           <Button size="sm" variant="danger" icon={FileX} className="flex-1" disabled={review.isPending}
             onClick={() => { setError(null); setDeciding('REJECTED'); }}>Reject</Button>
         </div>
       ) : (
-        <p className="text-[12px] text-[var(--text-3)]">{rights.why('users.kyc_approve')}</p>
+        <p className="i-small">{rights.why('users.kyc_approve')}</p>
       ))}
       <DecisionDialog
         open={deciding === 'APPROVED'}
         onClose={() => setDeciding(null)}
-        title={`Approve ${doc.label.toLowerCase()}`}
+        title={`Approve ${named}`}
         body="It counts toward verifying the business. Once every document is approved, the business itself can be verified."
         confirmLabel="Approve document"
         pending={review.isPending}
@@ -112,7 +114,7 @@ export function DocumentCard({ doc, open, rights }) {
       <DecisionDialog
         open={deciding === 'REJECTED'}
         onClose={() => setDeciding(null)}
-        title={`Reject ${doc.label.toLowerCase()}`}
+        title={`Reject ${named}`}
         body="The owner sees this note and can send the document again."
         reason="required"
         reasonLabel="What is wrong with it"
@@ -152,19 +154,21 @@ function ReviewPanel({ biz, rights, onDone }) {
   const pendingDocs = biz.documents.filter((d) => d.status === 'PENDING').length;
 
   return (
-    <Card className="grid gap-4 p-4" data-testid="kyb-review">
+    <Card className="grid gap-5 p-5" data-testid="kyb-review">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-[16px] font-semibold text-[var(--text)]">{biz.businessName}</div>
-          <div className="mt-0.5 text-[12px] text-[var(--text-3)]">
-            <span className="font-mono">{biz.bizId}</span>
+        <div className="grid min-w-0 gap-1">
+          <h3 className="i-h2">{biz.businessName}</h3>
+          <p className="i-small">
+            <span className="i-code text-[var(--text-2)]">{biz.bizId}</span>
             {biz.owner?.username && <> · @{biz.owner.username}</>}
             {biz.owner?.email && <> · {biz.owner.email}</>}
-          </div>
+          </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           <Tag status={biz.kybStatus} />
-          <Link to={`/businesses/${encodeURIComponent(biz.bizId)}`} className="text-[12px] text-[var(--accent-ink)] hover:underline">Open business</Link>
+          <Link to={`/businesses/${encodeURIComponent(biz.bizId)}`} className="i-link inline-flex items-center gap-0.5 text-[14px]">
+            Open business <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+          </Link>
         </div>
       </div>
 
@@ -177,8 +181,8 @@ function ReviewPanel({ biz, rights, onDone }) {
       )}
 
       {waiting && (
-        <div className="grid gap-3 border-t border-[var(--line)] pt-4">
-          <p className="text-[12.5px] text-[var(--text-2)]">
+        <div className="grid gap-3 border-t border-[var(--line)] pt-5">
+          <p className="i-text">
             {ready ? 'Every document is approved. Verify the business to make it public and let it take orders.'
               : biz.documents.length === 0 ? 'Nothing to verify yet.'
               : `${pendingDocs ? `${pendingDocs} document${pendingDocs === 1 ? '' : 's'} still waiting. ` : ''}Every document must be approved before the business can be verified.`}
@@ -186,10 +190,10 @@ function ReviewPanel({ biz, rights, onDone }) {
           <div className="flex flex-wrap gap-2">
             {rights.can('users.kyc_approve') ? (
               <Button variant="primary" icon={ShieldCheck} disabled={!ready} onClick={() => { setError(null); setDeciding('verify'); }}>Verify business</Button>
-            ) : <span className="text-[12px] text-[var(--text-3)]">{rights.why('users.kyc_approve')}</span>}
+            ) : <span className="i-small">{rights.why('users.kyc_approve')}</span>}
             {rights.can('users.kyc_reject') ? (
               <Button variant="danger" icon={XCircle} onClick={() => { setError(null); setDeciding('reject'); }}>Reject business</Button>
-            ) : <span className="text-[12px] text-[var(--text-3)]">{rights.why('users.kyc_reject')}</span>}
+            ) : <span className="i-small">{rights.why('users.kyc_reject')}</span>}
           </div>
         </div>
       )}
@@ -253,7 +257,7 @@ export default function BusinessKYB() {
   return (
     <>
       <PageHead
-        title="Business KYB"
+        title="Business verification"
         lede="Check each business's identity documents, then decide whether the business is verified."
         actions={<Button icon={RefreshCw} onClick={() => { queue.refetch(); counts.forEach((c) => c.refetch()); }}>Refresh</Button>}
       />
@@ -291,7 +295,7 @@ export default function BusinessKYB() {
         ) : (
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(240px,340px)_1fr]">
             <div className="grid gap-2" data-testid="kyb-list">
-              {queue.isLoading ? [0, 1, 2].map((i) => <Skel key={i} h={68} />)
+              {queue.isLoading ? [0, 1, 2].map((i) => <Skel key={i} h={96} />)
                 : rows.length === 0 ? (
                   <Card><Empty icon={FileCheck}
                     title={tab === 'PENDING' ? 'No business is waiting' : tab === 'VERIFIED' ? 'No verified businesses' : 'No rejected businesses'}
@@ -301,13 +305,16 @@ export default function BusinessKYB() {
                   const waiting = b.documents.filter((d) => d.status === 'PENDING').length;
                   return (
                     <button key={b.id} type="button" onClick={() => setSelectedId(b.id)} aria-pressed={on}
-                      className={`grid gap-1 rounded-[12px] border bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--line-firm)] ${on ? 'border-[var(--accent-ink)] shadow-[inset_0_0_0_1px_var(--accent-ink)]' : 'border-[var(--line)]'}`}>
+                      className="i-card grid gap-1 p-4 text-left"
+                      style={on ? { borderColor: 'var(--accent-ink)', background: 'var(--accent-soft)' } : undefined}>
                       <span className="flex items-start justify-between gap-2">
-                        <span className="min-w-0 truncate text-[13.5px] font-semibold text-[var(--text)]">{b.businessName}</span>
+                        <span className="i-h3 min-w-0 truncate">{b.businessName}</span>
                         <Tag status={b.kybStatus} />
                       </span>
-                      <span className="truncate text-[12px] text-[var(--text-3)]">{b.owner?.username ? `@${b.owner.username}` : 'Owner not sent'} · {b.bizId}</span>
-                      <span className="text-[11.5px] text-[var(--text-3)]">
+                      <span className="i-small truncate">
+                        {b.owner?.username ? `@${b.owner.username}` : 'Owner not sent'} · <span className="i-code text-[var(--text-2)]">{b.bizId}</span>
+                      </span>
+                      <span className="i-small i-num">
                         {b.documents.length} document{b.documents.length === 1 ? '' : 's'}{waiting ? ` · ${waiting} waiting` : ''}
                       </span>
                     </button>

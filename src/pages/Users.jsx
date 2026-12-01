@@ -34,6 +34,30 @@ import {
 import { refreshQueueBadges } from '@/lib/readers/queueCounts';
 
 const TABS = ['users', 'kyc', 'vendors', 'trade-accounts'];
+const ROLE_LABEL = { USER: 'User', VENDOR: 'Vendor', ADMIN: 'Admin' };
+/** Server words a person reads that do not come out right as a sentence. */
+const SAID = {
+  MTN_MOMO: 'MTN MoMo', VODAFONE_CASH: 'Vodafone Cash', AIRTELTIGO_MONEY: 'AirtelTigo Money', TELECEL_CASH: 'Telecel Cash',
+  GHANA_CARD: 'Ghana Card', NATIONAL_ID: 'National ID', DRIVERS_LICENSE: "Driver's licence", DRIVERS_LICENCE: "Driver's licence",
+};
+/**
+ * A server enum as words: `BANK_TRANSFER` becomes "Bank transfer". Anything
+ * that is not an enum is shown as it was sent.
+ * @param {unknown} v
+ */
+const words = (v) => {
+  if (v == null || v === '') return null;
+  const s = String(v);
+  if (SAID[s]) return SAID[s];
+  if (!/^[A-Z][A-Z0-9_]*$/.test(s)) return s;
+  const t = s.replace(/_/g, ' ').toLowerCase();
+  return t[0].toUpperCase() + t.slice(1);
+};
+/** An account detail's name as words: `accountNumber` becomes "Account number". @param {string} k */
+const keyWords = (k) => {
+  const t = k.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  return t ? t[0].toUpperCase() + t.slice(1) : k;
+};
 const KYC_TAG = { UNVERIFIED: ['neutral', 'Not checked'], PENDING: ['warn', 'Waiting'], VERIFIED: ['ok', 'Verified'], REJECTED: ['bad', 'Rejected'] };
 const BAN_TONE = { ACTIVE: 'ok', BANNED_24H: 'warn', BANNED_1W: 'warn', BANNED_INDEF: 'bad' };
 
@@ -80,9 +104,9 @@ export function ListFailed({ query, what, right }) {
 function People({ query, page, setPage, search, setSearch, onOpen }) {
   const read = readUsersPage(query.data);
   return (
-    <div className="grid gap-3">
-      <div className="relative max-w-md">
-        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-3)]" />
+    <div className="i-stack">
+      <div className="relative w-full max-w-md">
+        <Search size={16} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-3)]" aria-hidden />
         <Input className="pl-9" placeholder="Search by username, email or legal name" value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(1); }} aria-label="Search people" />
       </div>
@@ -93,34 +117,36 @@ function People({ query, page, setPage, search, setSearch, onOpen }) {
           <Card><Empty icon={UsersIcon} title={search ? 'Nobody matches that search' : 'Nobody has signed up yet'}
             body={search ? 'Try part of a username, an email or a legal name.' : undefined} /></Card>
         ) : (
-          <Card className="overflow-x-auto">
-            <table className="f-tab i-table" data-testid="users-table">
-              <thead>
-                <tr><th>Person</th><th>Role</th><th>KYC</th><th>Account</th><th className="text-right">Balance</th><th>Joined</th></tr>
-              </thead>
-              <tbody>
-                {read.users.map((u) => (
-                  <tr key={u.id} className="cursor-pointer" onClick={() => onOpen(u)}>
-                    <td>
-                      <button type="button" className="text-left" onClick={(e) => { e.stopPropagation(); onOpen(u); }}>
-                        <span className="block text-[13px] font-semibold text-[var(--text)]">@{u.username}</span>
-                        <span className="block text-[11.5px] text-[var(--text-3)]">{u.email || 'No email'}</span>
-                      </button>
-                    </td>
-                    <td className="text-[12px] text-[var(--text-2)]">{u.role || '—'}</td>
-                    <td><KycTag status={u.kycStatus} /></td>
-                    <td><Tag tone={BAN_TONE[u.banStatus] || 'neutral'}>{BAN_LABELS[u.banStatus] || u.banStatus || '—'}</Tag></td>
-                    <td className="f-num text-right">{usdc(u.availableBalance) ?? '—'}</td>
-                    <td className="text-[12px] text-[var(--text-3)]">{day(u.createdAt) ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <Card>
+            <div className="i-table-wrap rounded-[inherit]">
+              <table className="i-table" data-testid="users-table">
+                <thead>
+                  <tr><th>Person</th><th>Role</th><th>KYC</th><th>Account</th><th data-numeric>Balance</th><th>Joined</th></tr>
+                </thead>
+                <tbody>
+                  {read.users.map((u) => (
+                    <tr key={u.id} className="cursor-pointer" onClick={() => onOpen(u)}>
+                      <td className="py-2.5">
+                        <button type="button" className="block min-w-0 text-left" onClick={(e) => { e.stopPropagation(); onOpen(u); }}>
+                          <span className="block text-[14px] font-medium text-[var(--text)]">@{u.username}</span>
+                          <span className="i-small block">{u.email || 'No email'}</span>
+                        </button>
+                      </td>
+                      <td>{ROLE_LABEL[u.role] || words(u.role) || '—'}</td>
+                      <td><KycTag status={u.kycStatus} /></td>
+                      <td><Tag tone={BAN_TONE[u.banStatus] || 'neutral'}>{BAN_LABELS[u.banStatus] || words(u.banStatus) || '—'}</Tag></td>
+                      <td data-numeric>{usdc(u.availableBalance) ?? '—'}</td>
+                      <td className="whitespace-nowrap">{day(u.createdAt) ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
         )}
       {read && read.users.length > 0 && (
-        <div className="flex items-center justify-between gap-3 text-[12.5px] text-[var(--text-3)]">
-          <span>Page {read.page} of {read.totalPages} · {read.total.toLocaleString('en-US')} {search ? 'matching' : 'people'}</span>
+        <div className="i-small flex items-center justify-between gap-3">
+          <span className="i-num">Page {read.page} of {read.totalPages} · {read.total.toLocaleString('en-US')} {search ? 'matching' : 'people'}</span>
           <div className="flex gap-2">
             <Button size="sm" icon={ChevronLeft} disabled={!read.hasPrev || query.isFetching} onClick={() => setPage(page - 1)} aria-label="Previous page" />
             <Button size="sm" icon={ChevronRight} disabled={!read.hasNext || query.isFetching} onClick={() => setPage(page + 1)} aria-label="Next page" />
@@ -151,7 +177,7 @@ function KycQueue({ query, rights }) {
   const read = readKycPending(query.data);
 
   if (query.isError && !query.data) return <ListFailed query={query} what="the KYC queue" />;
-  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={150} />)}</div>;
+  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={180} />)}</div>;
   if (!read) return <Card><Failed title="The KYC queue came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>;
   if (!read.rows.length) return <Card><Empty icon={BadgeCheck} title="Nobody is waiting for a KYC check" body="People appear here when they send their ID." /></Card>;
 
@@ -159,14 +185,14 @@ function KycQueue({ query, rights }) {
   return (
     <div className="grid gap-3" data-testid="kyc-queue">
       {read.rows.map((k) => (
-        <Card key={k.id} className="grid gap-3 p-4 md:grid-cols-[1fr_auto]">
-          <div className="grid gap-3">
-            <div>
-              <div className="text-[14px] font-semibold text-[var(--text)]">{k.legalName || 'Legal name not sent'}</div>
-              <div className="text-[12px] text-[var(--text-3)]">@{k.username}{k.email ? ` · ${k.email}` : ''} · account made {day(k.createdAt) ?? '—'}</div>
-              <div className="mt-1 text-[12.5px] text-[var(--text-2)]">
-                {k.idType || 'ID type not sent'} · <span className="font-mono">{k.idNumber || 'number not sent'}</span>
-              </div>
+        <Card key={k.id} className="grid gap-4 p-5 md:grid-cols-[1fr_auto]">
+          <div className="grid min-w-0 gap-4">
+            <div className="grid gap-1">
+              <h3 className="i-h3">{k.legalName || 'Legal name not sent'}</h3>
+              <p className="i-small">@{k.username}{k.email ? ` · ${k.email}` : ''} · account made {day(k.createdAt) ?? '—'}</p>
+              <p className="i-text">
+                {words(k.idType) || 'ID type not sent'} · {k.idNumber ? <span className="i-code">{k.idNumber}</span> : 'number not sent'}
+              </p>
             </div>
             <div className="grid max-w-md grid-cols-2 gap-2">
               <DocPreview url={k.idImageFront} label={`${k.legalName || k.username}: ID front`} height={110} />
@@ -175,15 +201,15 @@ function KycQueue({ query, rights }) {
           </div>
           <div className="flex flex-wrap items-start gap-2 md:flex-col md:items-stretch">
             {rights.can('users.kyc_approve')
-              ? <Button variant="primary" icon={ShieldCheck} onClick={() => { setError(null); setTarget({ app: k, decision: 'approve' }); }}>Approve</Button>
-              : <span className="max-w-[220px] text-[12px] text-[var(--text-3)]">{rights.why('users.kyc_approve')}</span>}
+              ? <Button icon={ShieldCheck} onClick={() => { setError(null); setTarget({ app: k, decision: 'approve' }); }}>Approve</Button>
+              : <span className="i-small max-w-[220px]">{rights.why('users.kyc_approve')}</span>}
             {rights.can('users.kyc_reject')
               ? <Button variant="danger" icon={ShieldX} onClick={() => { setError(null); setTarget({ app: k, decision: 'reject' }); }}>Reject</Button>
-              : <span className="max-w-[220px] text-[12px] text-[var(--text-3)]">{rights.why('users.kyc_reject')}</span>}
+              : <span className="i-small max-w-[220px]">{rights.why('users.kyc_reject')}</span>}
           </div>
         </Card>
       ))}
-      {read.hasMore && <p className="text-[12px] text-[var(--text-3)]">Showing the newest {read.rows.length}; more are waiting behind them.</p>}
+      {read.hasMore && <p className="i-small">Showing the newest {read.rows.length}; more are waiting behind them.</p>}
       <DecisionDialog
         open={target?.decision === 'approve'}
         onClose={() => setTarget(null)}
@@ -228,7 +254,7 @@ function VendorQueue({ query }) {
   // The applications carry each applicant's account: the server shows them
   // to admins with users.view only, and a refusal says so.
   if (query.isError && !query.data) return <ListFailed query={query} what="vendor applications" right="users.view" />;
-  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={150} />)}</div>;
+  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={190} />)}</div>;
   if (!read) return <Card><Failed title="Vendor applications came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>;
   if (!read.rows.length) return <Card><Empty icon={Store} title="No vendor applications waiting" /></Card>;
 
@@ -236,19 +262,19 @@ function VendorQueue({ query }) {
   return (
     <div className="grid gap-3" data-testid="vendor-queue">
       {read.rows.map((a) => (
-        <Card key={a.id} className="grid gap-3 p-4 md:grid-cols-[1fr_auto]">
-          <div className="grid gap-3">
-            <div>
-              <div className="text-[14px] font-semibold text-[var(--text)]">{a.legalName || 'Legal name not sent'}</div>
-              <div className="text-[12px] text-[var(--text-3)]">
+        <Card key={a.id} className="grid gap-4 p-5 md:grid-cols-[1fr_auto]">
+          <div className="grid min-w-0 gap-4">
+            <div className="grid gap-1">
+              <h3 className="i-h3">{a.legalName || 'Legal name not sent'}</h3>
+              <p className="i-small">
                 {a.user?.username ? `@${a.user.username}` : 'Account not sent'}{a.user?.email ? ` · ${a.user.email}` : ''} · applied {day(a.createdAt) ?? '—'}
-              </div>
-              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-[var(--text-2)]">
+              </p>
+              <div className="i-text flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span>{[a.addressCity, a.addressRegion, a.country].filter(Boolean).join(', ') || 'Address not sent'}</span>
-                <span>ID: {a.idType || '—'}</span>
-                <span>Funds from: {a.sourceOfFunds || '—'}</span>
-                <span>Monthly volume: {a.monthlyVolumeEstimate || '—'}</span>
-                {a.user?.kycStatus && <span>KYC: <KycTag status={a.user.kycStatus} /></span>}
+                <span>ID: {words(a.idType) || '—'}</span>
+                <span>Funds from: {words(a.sourceOfFunds) || '—'}</span>
+                <span>Monthly volume: {words(a.monthlyVolumeEstimate) || '—'}</span>
+                {a.user?.kycStatus && <span className="inline-flex items-center gap-1.5">KYC: <KycTag status={a.user.kycStatus} /></span>}
               </div>
             </div>
             <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-4">
@@ -259,12 +285,12 @@ function VendorQueue({ query }) {
             </div>
           </div>
           <div className="flex flex-wrap items-start gap-2 md:flex-col md:items-stretch">
-            <Button variant="primary" icon={UserCheck} onClick={() => { setError(null); setTarget({ app: a, decision: 'APPROVED' }); }}>Approve</Button>
+            <Button icon={UserCheck} onClick={() => { setError(null); setTarget({ app: a, decision: 'APPROVED' }); }}>Approve</Button>
             <Button variant="danger" icon={UserX} onClick={() => { setError(null); setTarget({ app: a, decision: 'REJECTED' }); }}>Reject</Button>
           </div>
         </Card>
       ))}
-      {read.total > read.rows.length && <p className="text-[12px] text-[var(--text-3)]">Showing {read.rows.length} of {read.total} waiting.</p>}
+      {read.total > read.rows.length && <p className="i-small">Showing {read.rows.length} of {read.total} waiting.</p>}
       <DecisionDialog
         open={target?.decision === 'APPROVED'}
         onClose={() => setTarget(null)}
@@ -308,7 +334,7 @@ function TradeAccountQueue({ query, rights }) {
   const rows = readTradeAccounts(query.data);
 
   if (query.isError && !query.data) return <ListFailed query={query} what="trade accounts" />;
-  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={130} />)}</div>;
+  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={150} />)}</div>;
   if (!rows) return <Card><Failed title="Trade accounts came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>;
   if (!rows.length) return <Card><Empty icon={CreditCard} title="No trade accounts waiting" body="Vendors' payment accounts appear here when they add one." /></Card>;
 
@@ -317,30 +343,41 @@ function TradeAccountQueue({ query, rights }) {
   return (
     <div className="grid gap-3" data-testid="trade-account-queue">
       {rows.map((a) => (
-        <Card key={a.id} className="grid gap-3 p-4 md:grid-cols-[1fr_200px_auto]">
-          <div>
-            <div className="text-[14px] font-semibold text-[var(--text)]">{a.methodType || 'Method not sent'}</div>
-            <div className="text-[12px] text-[var(--text-3)]">{a.user?.username ? `@${a.user.username}` : 'Owner not sent'}{a.user?.email ? ` · ${a.user.email}` : ''} · added {day(a.createdAt) ?? '—'}</div>
-            <div className="mt-2 grid gap-0.5 text-[12.5px] text-[var(--text-2)]">
-              {a.riskLevel && <span>Risk: <Tag status={a.riskLevel} /></span>}
-              {a.accountDetails ? Object.entries(a.accountDetails).map(([k, v]) => (
-                <span key={k}><span className="text-[var(--text-3)]">{k}:</span> <span className="font-mono">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span></span>
-              )) : <span className="text-[var(--text-3)]">No account details sent</span>}
+        <Card key={a.id} className="grid gap-4 p-5 md:grid-cols-[1fr_200px_auto]">
+          <div className="grid min-w-0 content-start gap-3">
+            <div className="grid gap-1">
+              <h3 className="i-h3">{words(a.methodType) || 'Method not sent'}</h3>
+              <p className="i-small">{a.user?.username ? `@${a.user.username}` : 'Owner not sent'}{a.user?.email ? ` · ${a.user.email}` : ''} · added {day(a.createdAt) ?? '—'}</p>
             </div>
+            {a.riskLevel && <div><Tag status={a.riskLevel} /></div>}
+            {a.accountDetails ? (
+              <dl className="i-kv">
+                {Object.entries(a.accountDetails).map(([k, v]) => {
+                  const text = typeof v === 'object' ? JSON.stringify(v) : String(v);
+                  // Numbers to copy (an account, a phone) are codes; a name or a bank is words.
+                  return (
+                    <div key={k} className="contents">
+                      <dt>{keyWords(k)}</dt>
+                      <dd>{/\d/.test(text) ? <span className="i-code text-[var(--text-2)]">{text}</span> : text}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            ) : <p className="i-muted">No account details sent</p>}
           </div>
           <DocPreview url={a.verificationScreenshot} label="Proof screenshot" height={110} />
           <div className="flex flex-wrap items-start gap-2 md:flex-col md:items-stretch">
             {may ? (<>
-              <Button variant="primary" icon={UserCheck} onClick={() => { setError(null); setTarget({ acc: a, decision: 'approve' }); }}>Approve</Button>
+              <Button icon={UserCheck} onClick={() => { setError(null); setTarget({ acc: a, decision: 'approve' }); }}>Approve</Button>
               <Button variant="danger" icon={UserX} onClick={() => { setError(null); setTarget({ acc: a, decision: 'reject' }); }}>Reject</Button>
-            </>) : <span className="max-w-[220px] text-[12px] text-[var(--text-3)]">{rights.why('trades.account_approve')}</span>}
+            </>) : <span className="i-small max-w-[220px]">{rights.why('trades.account_approve')}</span>}
           </div>
         </Card>
       ))}
       <DecisionDialog
         open={target?.decision === 'approve'}
         onClose={() => setTarget(null)}
-        title={`Approve ${acc?.methodType || 'this'} account`}
+        title={`Approve ${words(acc?.methodType) || 'this'} account`}
         body="The vendor can then trade with this account. They are told."
         confirmLabel="Approve account"
         pending={decide.isPending}
@@ -350,7 +387,7 @@ function TradeAccountQueue({ query, rights }) {
       <DecisionDialog
         open={target?.decision === 'reject'}
         onClose={() => setTarget(null)}
-        title={`Reject ${acc?.methodType || 'this'} account`}
+        title={`Reject ${words(acc?.methodType) || 'this'} account`}
         body="The vendor is told it was not approved, with your reason."
         reason="optional"
         reasonLabel="Why (the vendor will read this)"
@@ -408,7 +445,7 @@ export default function Users() {
   return (
     <>
       <PageHead
-        title="Users & KYC"
+        title="Users and KYC"
         lede="Find a person and look at their account, and decide the identity checks, vendor applications and trade accounts waiting on you."
         actions={<Button icon={RefreshCw} onClick={() => { users.refetch(); kyc.refetch(); vendors.refetch(); accounts.refetch(); }}>Refresh</Button>}
       />

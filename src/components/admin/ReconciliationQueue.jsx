@@ -11,7 +11,7 @@ import { controlPlaneApi } from '@/lib/controlPlaneApi';
 import { useAuth } from '@/lib/AuthContext';
 import { readExceptionsPage, readStaffList, claimActive } from '@/lib/readers/system';
 import {
-  Button, Tag, Segmented, Field, Textarea, TableSkeleton,
+  Button, Card, Tag, Segmented, Field, Textarea, TableSkeleton,
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/forge';
 import { Empty, Failed } from '@/components/kit';
@@ -74,61 +74,63 @@ export default function ReconciliationQueue() {
         actions={<Segmented ariaLabel="Exception status" options={FILTERS} value={status} onChange={(v) => { setStatus(v); setPage(1); }} />} />
 
       {noProfile && (
-        <div className="i-failed i-failed--inline" role="status">
-          <Scale size={15} style={{ flex: 'none' }} />
-          <span>Claiming and resolving need a staff profile of your own, and you have none. Ask for one on Staff &amp; Access.</span>
+        <div className="i-banner i-banner--cool" role="status">
+          <Scale size={16} strokeWidth={1.75} aria-hidden />
+          <div className="i-banner__body">Claiming and resolving need a staff profile of your own, and you have none. Ask for one on Staff and access.</div>
         </div>
       )}
 
-      {query.isLoading ? <TableSkeleton rows={4} cols={5} /> : query.isError ? (
-        <Failed title="The exceptions could not be loaded." body={failMessage(query.error, '')} onRetry={() => query.refetch()} />
-      ) : data && data.exceptions.length === 0 ? (
-        <Empty icon={CheckCircle2} title={status === 'OPEN' ? 'No open exceptions' : status === 'RESOLVED' ? 'Nothing resolved yet' : 'No exceptions'}
-          body={page > 1 ? 'There is nothing on this page.' : undefined} />
-      ) : data && (
-        <div className="overflow-x-auto">
-          <table className="f-tab i-table">
-            <thead><tr><th>Issue</th><th>Record</th><th>Reference</th><th>Last seen</th><th aria-label="Actions" /></tr></thead>
-            <tbody>
-              {data.exceptions.map((x) => {
-                const held = claimActive(x, now);
-                const mine = held && x.claim?.actorUserId === me;
-                const theirs = held && !mine;
-                return (
-                  <tr key={x.id}>
-                    <td>
-                      <span className="block font-medium" style={{ color: 'var(--text)' }}>{words(x.reason)}</span>
-                      <Tag tone={x.status === 'OPEN' ? 'warn' : 'ok'}>{words(x.status)}</Tag>
-                    </td>
-                    <td className="font-mono text-xs">{x.entityType}:{x.entityId}</td>
-                    <td className="font-mono text-xs">{x.reference || '—'}</td>
-                    <td className="whitespace-nowrap text-xs">{fmtDateTime(x.lastSeenAt)}</td>
-                    <td className="whitespace-nowrap text-right">
-                      {x.status === 'RESOLVED' ? (
-                        <span className="text-xs" style={{ color: 'var(--text-3)' }}>by {x.resolvedBy || 'an admin'} · {fmtDateTime(x.resolvedAt)}</span>
-                      ) : theirs ? (
-                        <span className="text-xs" style={{ color: 'var(--text-3)' }}>Claimed by someone else until {fmtDateTime(x.claim?.expiresAt)}</span>
-                      ) : !noProfile && (
-                        <span className="inline-flex flex-wrap justify-end gap-2">
-                          {mine
-                            ? <Button size="sm" icon={UnlockKeyhole} loading={busy(x.id)} onClick={() => release.mutate(x.id)}>Release</Button>
-                            : <Button size="sm" icon={LockKeyhole} loading={busy(x.id)} onClick={() => claim.mutate(x.id)}>Claim</Button>}
-                          <Button size="sm" variant="primary" onClick={() => setResolving({ id: x.id, reason: x.reason })}>Resolve</Button>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <Card>
+        {query.isLoading ? <TableSkeleton rows={4} cols={5} /> : query.isError ? (
+          <Failed title="The exceptions could not be loaded." body={failMessage(query.error, '')} onRetry={() => query.refetch()} />
+        ) : data && data.exceptions.length === 0 ? (
+          <Empty icon={CheckCircle2} title={status === 'OPEN' ? 'No open exceptions' : status === 'RESOLVED' ? 'Nothing resolved yet' : 'No exceptions'}
+            body={page > 1 ? 'There is nothing on this page.' : undefined} />
+        ) : data && (
+          <div className="i-table-wrap">
+            <table className="i-table">
+              <thead><tr><th>Issue</th><th>Record</th><th>Reference</th><th>Last seen</th><th aria-label="Actions" /></tr></thead>
+              <tbody>
+                {data.exceptions.map((x) => {
+                  const held = claimActive(x, now);
+                  const mine = held && x.claim?.actorUserId === me;
+                  const theirs = held && !mine;
+                  return (
+                    <tr key={x.id}>
+                      <td style={{ paddingTop: 10, paddingBottom: 10 }}>
+                        <span className="block" style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)', marginBottom: 4 }}>{words(x.reason)}</span>
+                        <Tag tone={x.status === 'OPEN' ? 'warn' : 'ok'}>{words(x.status)}</Tag>
+                      </td>
+                      <td><span className="i-code">{x.entityType}:{x.entityId}</span></td>
+                      <td>{x.reference ? <span className="i-code">{x.reference}</span> : '—'}</td>
+                      <td className="i-small whitespace-nowrap">{fmtDateTime(x.lastSeenAt)}</td>
+                      <td className="whitespace-nowrap" style={{ textAlign: 'right' }}>
+                        {x.status === 'RESOLVED' ? (
+                          <span className="i-small">by {x.resolvedBy || 'an admin'} · {fmtDateTime(x.resolvedAt)}</span>
+                        ) : theirs ? (
+                          <span className="i-small">Claimed by someone else until {fmtDateTime(x.claim?.expiresAt)}</span>
+                        ) : !noProfile && (
+                          <span className="inline-flex flex-wrap justify-end gap-2">
+                            {mine
+                              ? <Button size="sm" icon={UnlockKeyhole} loading={busy(x.id)} onClick={() => release.mutate(x.id)}>Release</Button>
+                              : <Button size="sm" icon={LockKeyhole} loading={busy(x.id)} onClick={() => claim.mutate(x.id)}>Claim</Button>}
+                            <Button size="sm" onClick={() => setResolving({ id: x.id, reason: x.reason })}>Resolve</Button>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
 
       {data && (page > 1 || data.hasMore) && (
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-3">
           <Button size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-          <span className="font-mono text-xs" style={{ color: 'var(--text-3)' }}>Page {page}</span>
+          <span className="i-small">Page {page}</span>
           <Button size="sm" disabled={!data.hasMore} onClick={() => setPage((p) => p + 1)}>Next</Button>
         </div>
       )}

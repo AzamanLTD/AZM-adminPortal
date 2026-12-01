@@ -5,10 +5,10 @@ import { usePaneActive } from '@/lib/paneActive';
 import { X } from 'lucide-react';
 
 const sideClasses = {
-  right: 'fixed top-0 right-0 h-full w-full max-w-sm z-50 border-l border-line bg-surface-raised shadow-lg',
-  left: 'fixed top-0 left-0 h-full w-full max-w-sm z-50 border-r border-line bg-surface-raised shadow-lg',
-  top: 'fixed top-0 left-0 right-0 z-50 border-b border-line bg-surface-raised shadow-lg',
-  bottom: 'fixed bottom-0 left-0 right-0 z-50 border-t border-line bg-surface-raised shadow-lg',
+  right: 'fixed top-0 right-0 h-full w-full max-w-sm z-50 rounded-l-az-lg border-l border-line bg-surface-raised shadow-float',
+  left: 'fixed top-0 left-0 h-full w-full max-w-sm z-50 rounded-r-az-lg border-r border-line bg-surface-raised shadow-float',
+  top: 'fixed top-0 left-0 right-0 z-50 rounded-b-az-lg border-b border-line bg-surface-raised shadow-float',
+  bottom: 'fixed bottom-0 left-0 right-0 z-50 rounded-t-az-lg border-t border-line bg-surface-raised shadow-float',
 };
 
 export function Sheet({ open, onOpenChange, children }) {
@@ -32,8 +32,8 @@ export function SheetContent({ children, side = 'right', className = '' }) {
       <RadixDialog.Overlay className="f-scrim" />
       <RadixDialog.Content className={`${sideClasses[side]} ${className}`}>
         {children}
-        <RadixDialog.Close className="absolute top-4 right-4 rounded-sm opacity-60 hover:opacity-100 transition-opacity focus:outline-none">
-          <X className="w-4 h-4" />
+        <RadixDialog.Close className="absolute top-4 right-4 grid h-8 w-8 place-items-center rounded-full text-ink-3 transition-colors hover:bg-surface-sunken hover:text-ink">
+          <X size={17} strokeWidth={1.75} />
           <span className="sr-only">Close</span>
         </RadixDialog.Close>
       </RadixDialog.Content>
@@ -47,7 +47,7 @@ export function SheetHeader({ children, className = '' }) {
 
 export function SheetTitle({ children, className = '' }) {
   return (
-    <RadixDialog.Title className={`text-base font-semibold text-text ${className}`}>
+    <RadixDialog.Title className={`pr-8 text-[18px] font-semibold leading-[1.3] tracking-[-0.01em] text-ink ${className}`}>
       {children}
     </RadixDialog.Title>
   );
@@ -55,7 +55,7 @@ export function SheetTitle({ children, className = '' }) {
 
 export function SheetDescription({ children, className = '' }) {
   return (
-    <RadixDialog.Description className={`text-sm text-ink-3 ${className}`}>
+    <RadixDialog.Description className={`text-base text-ink-3 ${className}`}>
       {children}
     </RadixDialog.Description>
   );

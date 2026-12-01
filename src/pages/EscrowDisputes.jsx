@@ -37,7 +37,7 @@ import { financialApi } from '@/lib/financialApi';
 import { useAuth } from '@/lib/AuthContext';
 import { useEscrowDisputeList, useEscrowStatusCounts } from '@/lib/readers/ops.hooks';
 import { money, count, adminMay, escrowRulingBody, isExtremeSplit, toNumber } from '@/lib/readers/ops';
-import { ReadFailed, Ago, Fact, Notice, Who } from '@/components/ops/OpsBits';
+import { ReadFailed, Ago, Fact, Notice, Who, RulingChoice, sayEnum } from '@/components/ops/OpsBits';
 
 const PAGE_SIZE = 25;
 
@@ -114,43 +114,47 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
   return (
     <Card data-testid={`escrow-dispute-${d.id}`}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
-        className="w-full text-left flex items-start gap-3" style={{ padding: 14, background: 'transparent', border: 0, cursor: 'pointer' }}>
+        className="w-full text-left flex items-start gap-3" style={{ padding: '14px 16px', cursor: 'pointer' }}>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <Tag tone={tone}>{label}</Tag>
-            <span style={{ font: '640 15px/1.2 var(--mono)', color: 'var(--text)' }}>{money(amount, 'USDC')}</span>
-            {e?.ticketName && <span style={{ font: '500 12.5px/1.2 var(--font)', color: 'var(--text-2)' }}>{e.ticketName}</span>}
-            <span style={{ font: '400 12px/1.2 var(--font)', color: 'var(--text-3)' }}>raised <Ago iso={d.createdAt} /></span>
+            <span className="i-num" style={{ font: '600 15px/1.3 var(--font)', color: 'var(--text)' }}>{money(amount, 'USDC')}</span>
+            {e?.ticketName && <span style={{ font: '500 14px/1.3 var(--font)', color: 'var(--text-2)' }}>{e.ticketName}</span>}
+            <span className="i-small">raised <Ago iso={d.createdAt} /></span>
           </div>
-          <div className="flex items-center gap-2 flex-wrap" style={{ marginTop: 6, font: '400 12.5px/1.4 var(--font)', color: 'var(--text-2)' }}>
-            <Who party={e?.payer} fallback="Payer not named" /> <ArrowRight size={12} style={{ color: 'var(--text-3)' }} /> <Who party={e?.payee} fallback="Payee not named" />
+          <div className="i-small flex items-center gap-2 flex-wrap" style={{ marginTop: 6, color: 'var(--text-2)' }}>
+            <Who party={e?.payer} fallback="Payer not named" /> <ArrowRight size={14} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} /> <Who party={e?.payee} fallback="Payee not named" />
             {d.assignedTo && <span style={{ color: 'var(--text-3)' }}>· with <Who party={d.assignedTo} /></span>}
           </div>
         </div>
-        {open ? <ChevronUp size={16} style={{ color: 'var(--text-3)' }} /> : <ChevronDown size={16} style={{ color: 'var(--text-3)' }} />}
+        {open
+          ? <ChevronUp size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none' }} aria-hidden />
+          : <ChevronDown size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none' }} aria-hidden />}
       </button>
 
       {open && (
-        <div style={{ borderTop: '1px solid var(--line)', padding: 14 }} className="grid gap-4 lg:grid-cols-2">
-          <div>
-            <Fact label="Held in escrow">{money(amount, 'USDC')}</Fact>
-            <Fact label="Escrow fee">{money(e?.feeUsdc, 'USDC')}</Fact>
-            <Fact label="Payer (buyer)"><Who party={e?.payer} /></Fact>
-            <Fact label="Payee (seller)"><Who party={e?.payee} /></Fact>
-            <Fact label="Funded">{e?.fundedAt ? new Date(e.fundedAt).toLocaleString() : '—'}</Fact>
-            <Fact label="Raised by"><Who party={d.raisedBy} /> {d.createdAt ? `on ${new Date(d.createdAt).toLocaleString()}` : ''}</Fact>
-            <Fact label="Escrow state">{e?.status || '—'}</Fact>
-            <Fact label="Assigned to">{d.assignedTo ? <Who party={d.assignedTo} /> : 'Nobody yet'}</Fact>
-            <div style={{ marginTop: 12, padding: 12, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
-              <div style={{ font: '620 11.5px/1.3 var(--font)', color: 'var(--text-3)', marginBottom: 4 }}>Why it was disputed</div>
-              <div style={{ font: '400 13px/1.5 var(--font)', color: 'var(--text)' }}>{d.reason || 'No reason was given.'}</div>
+        <div style={{ borderTop: '1px solid var(--line)', padding: 16 }} className="grid gap-5 lg:grid-cols-2">
+          <div className="grid gap-4 content-start">
+            <dl className="i-kv">
+              <Fact label="Held in escrow"><span className="i-num">{money(amount, 'USDC')}</span></Fact>
+              <Fact label="Escrow fee"><span className="i-num">{money(e?.feeUsdc, 'USDC')}</span></Fact>
+              <Fact label="Payer (buyer)"><Who party={e?.payer} /></Fact>
+              <Fact label="Payee (seller)"><Who party={e?.payee} /></Fact>
+              <Fact label="Funded">{e?.fundedAt ? new Date(e.fundedAt).toLocaleString() : '—'}</Fact>
+              <Fact label="Raised by"><Who party={d.raisedBy} /> {d.createdAt ? `on ${new Date(d.createdAt).toLocaleString()}` : ''}</Fact>
+              <Fact label="Escrow state">{e?.status ? sayEnum(e.status) : '—'}</Fact>
+              <Fact label="Assigned to">{d.assignedTo ? <Who party={d.assignedTo} /> : 'Nobody yet'}</Fact>
+            </dl>
+            <div className="i-well" style={{ padding: '12px 14px' }}>
+              <p className="i-caption">Why it was disputed</p>
+              <p style={{ margin: '4px 0 0', font: '400 14px/1.5 var(--font)', color: 'var(--text)' }}>{d.reason || 'No reason was given.'}</p>
             </div>
           </div>
 
           <div className="grid gap-3 content-start">
             {d.status === 'RESOLVED' ? (
               <Notice tone="go" icon={CheckCircle2}>
-                <div style={{ fontWeight: 620 }}>{RULING_WORDS[d.ruling] || d.ruling || 'Ruled'}{d.resolvedAt ? ` · ${new Date(d.resolvedAt).toLocaleString()}` : ''}</div>
+                <div className="i-banner__title">{RULING_WORDS[d.ruling] || (d.ruling ? sayEnum(d.ruling) : 'Ruled')}{d.resolvedAt ? ` · ${new Date(d.resolvedAt).toLocaleString()}` : ''}</div>
                 {d.ruling === 'SPLIT' && <div>Payer {d.payerPct ?? '—'}% · payee {d.payeePct ?? '—'}%</div>}
                 {d.rulingNotes && <div style={{ color: 'var(--text-2)' }}>{d.rulingNotes}</div>}
               </Notice>
@@ -159,36 +163,28 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
             ) : (
               <>
                 {me != null && d.assignedTo?.id !== me && (
-                  <Button size="sm" icon={UserCheck} loading={assign.isPending} onClick={() => assign.mutate()}>Assign to me</Button>
+                  <div><Button size="sm" icon={UserCheck} loading={assign.isPending} onClick={() => assign.mutate()}>Assign to me</Button></div>
                 )}
                 <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Ruling">
                   {RULINGS.map((r) => (
-                    <button key={r.value} type="button" role="radio" aria-checked={ruling === r.value} onClick={() => setRuling(r.value)}
-                      style={{
-                        textAlign: 'left', padding: 10, borderRadius: 'var(--r3)', cursor: 'pointer',
-                        border: `1px solid ${ruling === r.value ? 'var(--accent)' : 'var(--line)'}`,
-                        background: ruling === r.value ? 'var(--accent-soft)' : 'var(--surface)', color: 'var(--text)',
-                      }}>
-                      <div style={{ font: '620 12.5px/1.3 var(--font)' }}>{r.label}</div>
-                      <div style={{ font: '400 11.5px/1.4 var(--font)', color: 'var(--text-3)', marginTop: 2 }}>{r.desc}</div>
-                    </button>
+                    <RulingChoice key={r.value} on={ruling === r.value} label={r.label} desc={r.desc} onPick={() => setRuling(r.value)} />
                   ))}
                 </div>
                 {ruling === 'SPLIT' && (
                   <div className="grid gap-2">
                     <div className="grid grid-cols-2 gap-3">
-                      <label style={{ font: '500 12px/1.4 var(--font)', color: 'var(--text-2)' }}>
-                        Payer %
+                      <label className="i-field">
+                        <span className="i-label">Payer %</span>
                         <Input type="number" min={0} max={100} value={payerPct}
                           onChange={(ev) => setPayerPct(Math.min(100, Math.max(0, parseInt(ev.target.value, 10) || 0)))} />
                       </label>
-                      <label style={{ font: '500 12px/1.4 var(--font)', color: 'var(--text-2)' }}>
-                        Payee %
+                      <label className="i-field">
+                        <span className="i-label">Payee %</span>
                         <Input type="number" value={100 - payerPct} readOnly />
                       </label>
                     </div>
                     {plan.ok && (
-                      <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)' }}>
+                      <p className="i-text" style={{ margin: 0 }}>
                         {plan.lines.slice(0, 2).join(' ')}
                       </p>
                     )}
@@ -198,7 +194,7 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
                 <Textarea value={notes} onChange={(ev) => setNotes(ev.target.value)} rows={3} maxLength={2000} aria-label="Ruling notes"
                   placeholder="Ruling notes (kept with the ruling and in the ticket)" />
                 <Button variant="primary" icon={Scale} loading={resolve.isPending} disabled={!!planned.error || !plan.ok} onClick={issue}>Issue ruling</Button>
-                {!plan.ok && ruling && <p style={{ margin: 0, font: '500 12px/1.4 var(--font)', color: 'var(--stop)' }}>{plan.lines[0] || plan.title}</p>}
+                {!plan.ok && ruling && <p style={{ margin: 0, font: '500 13px/1.45 var(--font)', color: 'var(--stop)' }}>{plan.lines[0] || plan.title}</p>}
               </>
             )}
           </div>
@@ -237,9 +233,9 @@ export default function EscrowDisputes() {
   return (
     <div>
       <PageHead
-        title="Escrow Disputes"
+        title="Escrow disputes"
         lede="Smart-escrow disputes raised by customers, and the rulings that move their funds."
-        actions={<Button size="sm" icon={RefreshCw} onClick={() => { counts.refetch(); list.refetch(); }}>Refresh</Button>}
+        actions={<Button icon={RefreshCw} onClick={() => { counts.refetch(); list.refetch(); }}>Refresh</Button>}
       />
 
       <div className="i-stat-row">
@@ -253,7 +249,7 @@ export default function EscrowDisputes() {
           value={c ? count(c.RESOLVED) : null} hint="All time" />
       </div>
 
-      <section className="i-section" style={{ marginTop: 26 }} data-testid="escrow-list">
+      <section className="i-section" style={{ marginTop: 32 }} data-testid="escrow-list">
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Disputes</h2>
@@ -264,7 +260,7 @@ export default function EscrowDisputes() {
           <Segmented options={FILTERS} value={filter} onChange={(x) => { setFilter(x); setPage(1); }} ariaLabel="Which disputes" />
         </div>
 
-        {list.loading ? <div className="grid gap-3">{[0, 1].map((i) => <div key={i} className="i-skel" style={{ height: 76 }} />)}</div>
+        {list.loading ? <div className="grid gap-3">{[0, 1].map((i) => <div key={i} className="i-skel" style={{ height: 80, borderRadius: 'var(--r5)' }} />)}</div>
           : list.failed || !v ? <Card><ReadFailed error={list.error} what="the escrow dispute queue" onRetry={() => list.refetch()} testId="escrow-list-failed" /></Card>
             : v.items.length === 0 ? (
               <Card>
@@ -279,7 +275,7 @@ export default function EscrowDisputes() {
 
         {v && v.totalPages > 1 && (
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <span style={{ font: '400 12.5px/1.4 var(--font)', color: 'var(--text-3)' }}>Page {v.page} of {v.totalPages}</span>
+            <span className="i-small">Page {v.page} of {v.totalPages}</span>
             <div className="flex gap-2">
               <Button size="sm" icon={ChevronLeft} disabled={page <= 1 || list.fetching} onClick={() => setPage((x) => x - 1)}>Newer</Button>
               <Button size="sm" iconRight={ChevronRight} disabled={page >= v.totalPages || list.fetching} onClick={() => setPage((x) => x + 1)}>Older</Button>

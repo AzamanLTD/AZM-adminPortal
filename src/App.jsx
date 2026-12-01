@@ -40,7 +40,7 @@ const BusinessDetail = lazy(() => import('@/pages/BusinessDetail'));
 const Appearance = lazy(() => import('@/pages/Appearance'));
 
 function RouteLoader() {
-  return <div className="p-6 space-y-4"><div className="h-7 w-48 rounded-md bg-surface-sunken animate-pulse" /><div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">{[0,1,2,3].map(i => <div key={i} className="h-24 rounded-lg bg-surface-sunken animate-pulse" />)}</div><div className="h-64 rounded-lg bg-surface-sunken animate-pulse" /></div>;
+  return <div className="p-6 space-y-4"><div className="h-7 w-48 rounded-md bg-surface-sunken" /><div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">{[0,1,2,3].map(i => <div key={i} className="h-24 rounded-2xl bg-surface-sunken" />)}</div><div className="h-64 rounded-2xl bg-surface-sunken" /></div>;
 }
 
 /** A page: a crash in it stays in it, and it holds up only its own sheet while its code arrives. */
@@ -95,7 +95,7 @@ const AuthenticatedApp = () => {
   const { isLoadingAuth, isAuthenticated } = useAuth();
   useAdminRealtime();
 
-  if (isLoadingAuth) return <div className="fixed inset-0 flex items-center justify-center bg-bg"><div className="text-center"><div className="h-8 w-8 rounded-md bg-surface-sunken animate-pulse mx-auto" /><p className="text-sm text-ink-3 mt-4">Verifying credentials</p></div></div>;
+  if (isLoadingAuth) return <div className="fixed inset-0 flex items-center justify-center bg-bg"><div className="text-center"><div className="h-8 w-8 rounded-md bg-surface-sunken mx-auto" /><p className="text-sm text-ink-3 mt-4">Verifying credentials</p></div></div>;
   if (!isAuthenticated) return <Routes><Route path="/login" element={<Login />} /><Route path="*" element={<Navigate to="/login" replace />} /></Routes>;
 
   return <ForgeLayout renderPage={renderAdminPage} />;
