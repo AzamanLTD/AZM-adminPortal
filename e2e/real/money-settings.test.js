@@ -33,6 +33,8 @@ describe.skipIf(!enabled)('Money Settings against the real backend', () => {
   const current = async () => (await admins.super.get('/api/admin/money-settings')).data.settings.find((/** @type {any} */ s) => s.key === KEY);
   const revisions = async () => (await admins.super.get(`/api/admin/money-settings/${KEY}/history`)).history;
   const put = (/** @type {any} */ who, /** @type {object} */ body) => who.call('PUT', `/api/admin/money-settings/${KEY}`, body);
+  /** The revision a change made now replaces: the server requires it on every write (428 without it). */
+  const head = async () => (await current()).headRevisionId ?? null;
 
   /** The page, with helpers to act on the setting's row and edit form. @param {string} who */
   async function page(who) {
@@ -106,7 +108,7 @@ describe.skipIf(!enabled)('Money Settings against the real backend', () => {
     try {
       const now = await current();
       if (Number(now.value) !== original) {
-        await put(admins.super, { value: original, note: 'Real-backend suite: restore', password: admins.super.password });
+        await put(admins.super, { value: original, note: 'Real-backend suite: restore', password: admins.super.password, expectedRevisionId: await head() });
       }
     } finally {
       for (const t of Object.values(tabs)) await t.close();
@@ -125,7 +127,7 @@ describe.skipIf(!enabled)('Money Settings against the real backend', () => {
     expect(await ro.canChange()).toBe(false);
     expect(await ro.text()).toMatch(/YOUR ACCESS\s*Read only/i);
     // And the server agrees.
-    const r = await put(admins.readonly, { value: original + 1, note: 'Read-only tries', password: admins.readonly.password });
+    const r = await put(admins.readonly, { value: original + 1, note: 'Read-only tries', password: admins.readonly.password, expectedRevisionId: await head() });
     expect(r.status).toBe(403);
   });
 
@@ -181,11 +183,14 @@ describe.skipIf(!enabled)('Money Settings against the real backend', () => {
     expect(error).toContain('outside the bounds the backend enforces');
     expect(error).toContain('The server said:');
     expect((await revisions()).length).toBe(before);
-    // Unlike the Fee Lab, the server checks the second factor first: the
-    // refused value spent the code.
-    const again = await put(admins.financeTotp, { value: original + 1, note: 'Reuse after a bounds refusal', totpToken: code });
-    expect(again.status).toBe(409);
-    expect(again.body.code).toBe('TOTP_REPLAYED');
+    // The server checks the change before the second factor, so the refused
+    // value did not spend the code: the same code saves a valid change, once.
+    const again = await put(admins.financeTotp, { value: original + 1, note: 'Same code after a bounds refusal', totpToken: code, expectedRevisionId: await head() });
+    expect(again.status).toBe(200);
+    expect((await revisions()).length).toBe(before + 1);
+    const twice = await put(admins.financeTotp, { value: original + 2, note: 'Same code a second time', totpToken: code, expectedRevisionId: await head() });
+    expect(twice.status).toBe(409);
+    expect(twice.body.code).toBe('TOTP_REPLAYED');
   });
 
   it('effective date: a change scheduled for later is shown as scheduled and takes effect only then', async () => {
@@ -207,7 +212,7 @@ describe.skipIf(!enabled)('Money Settings against the real backend', () => {
     expect((await revisions())[0].status).toBe('active');
   });
 
-  it('two admins at once: both changes are kept in order, the later one in force, and both pages show it', async () => {
+  it('two admins at once: the later save, made on a version that is no longer current, is refused and shown the fresh state', async () => {
     const before = (await revisions()).length;
     const a = await page('financeTotp');
     const b = await page('financePwd');
@@ -218,18 +223,20 @@ describe.skipIf(!enabled)('Money Settings against the real backend', () => {
     await a.save();
     await b.save();
     expect(await a.saved()).toContain('is in force now');
-    expect(await b.saved()).toContain('is in force now');
+    // B opened the version A replaced: the server stores nothing for B and says so.
+    expect(await b.saved()).toBe(null);
+    expect(await b.error()).toContain('changed since you opened it');
     const h = await revisions();
-    expect(h.length).toBe(before + 2);
-    expect(h.slice(0, 2).map((/** @type {any} */ x) => x.reason)).toEqual(['B at once', 'A at once']);
-    expect(Number((await current()).value)).toBe(original + 11);
-    // A's page, refreshed, shows B's value: the server applied the later one.
-    await a.t.press(PANE, 'Refresh');
-    await a.t.see(PANE, `${original + 11} seconds`);
+    expect(h.length).toBe(before + 1);
+    expect(h[0].reason).toBe('A at once');
+    expect(Number((await current()).value)).toBe(original + 10);
+    // B's page shows the value now in force.
+    await b.t.see(PANE, `${original + 10} seconds`);
   });
 
   it('an answer lost after the server stored the change: the page finds it in History and does not send it again', async () => {
     const before = (await revisions()).length;
+    const replaced = await head();
     const p = await page('financeTotp');
     await p.edit();
     await p.fill({ value: original + 12, reason: 'Answer lost (money)', factor: { mode: 'totp', value: await admins.financeTotp.code() } });
@@ -247,10 +254,12 @@ describe.skipIf(!enabled)('Money Settings against the real backend', () => {
     expect(await p.row()).toContain(`${original + 12} seconds`);
     expect((await revisions()).length).toBe(before + 1);
 
-    // What the server does with a deliberate retry of the same change: it stores it again.
-    const r = await put(admins.financeTotp, { value: original + 12, note: 'Answer lost (money)', totpToken: await admins.financeTotp.code() });
-    expect(r.status).toBe(200);
-    expect((await revisions()).length).toBe(before + 2);
+    // A deliberate resend of the same change still names the version it
+    // replaced, which is no longer the newest: refused, so it is never stored twice.
+    const r = await put(admins.financeTotp, { value: original + 12, note: 'Answer lost (money)', totpToken: await admins.financeTotp.code(), expectedRevisionId: replaced });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('MONEY_SETTING_CHANGED_MEANWHILE');
+    expect((await revisions()).length).toBe(before + 1);
   });
 
   it('a password-confirmed change whose answer is lost is stored once', async () => {
