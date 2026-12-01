@@ -24,18 +24,13 @@ import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import { BAN_LABELS, RISK_TIERS, ROLES, day, failureText, moment, readUserDetail, usdc } from '@/lib/readers/compliance';
 import { safeUrl } from '@/lib/safeUrl';
+import { hasOwnWords, sayCode } from '@/lib/codeWords';
 import { beginCredit, creditAmount, creditLabel, creditOutcome, pendingCredit, settleCredit } from '@/lib/creditFlow';
 
 const KYC_TAG = { UNVERIFIED: ['neutral', 'KYC not checked'], PENDING: ['warn', 'KYC waiting'], VERIFIED: ['ok', 'KYC verified'], REJECTED: ['bad', 'KYC rejected'] };
 const BAN_TONE = { ACTIVE: 'ok', BANNED_24H: 'warn', BANNED_1W: 'warn', BANNED_INDEF: 'bad' };
 const RISK_LABEL = { STANDARD: 'Standard', TRUSTED: 'Trusted', HIGH_RISK: 'High risk' };
 const ROLE_LABEL = { USER: 'User', VENDOR: 'Vendor', ADMIN: 'Admin' };
-/** Server words a person reads that do not come out right as a sentence. */
-const SAID = {
-  DEPOSIT_FIAT: 'Cash deposit', WITHDRAWAL_FIAT: 'Cash withdrawal', DEPOSIT_CRYPTO: 'Crypto deposit', WITHDRAWAL_CRYPTO: 'Crypto withdrawal',
-  FROZEN_DISPUTE: 'Frozen in a dispute', GHANA_CARD: 'Ghana Card', NATIONAL_ID: 'National ID',
-  DRIVERS_LICENSE: "Driver's licence", DRIVERS_LICENCE: "Driver's licence", MTN_MOMO: 'MTN MoMo',
-};
 /**
  * A server enum as words: `SET_USER_RISK_TIER` becomes "Set user risk tier".
  * Anything that is not an enum is shown as it was sent.
@@ -44,10 +39,9 @@ const SAID = {
 const words = (v) => {
   if (v == null || v === '') return null;
   const s = String(v);
-  if (SAID[s]) return SAID[s];
+  if (hasOwnWords(s)) return sayCode(s);
   if (!/^[A-Z][A-Z0-9_]*$/.test(s)) return s;
-  const t = s.replace(/_/g, ' ').toLowerCase();
-  return t[0].toUpperCase() + t.slice(1);
+  return sayCode(s);
 };
 /** A status as a tag: the house's word for it, or the server's, as words. @param {{ status: string | null | undefined }} props */
 const StatusTag = ({ status }) => (

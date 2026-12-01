@@ -34,6 +34,7 @@ import { whyNot } from '@/lib/rights';
 import { useWithdrawals } from '@/lib/useAdminData';
 import { financialApi } from '@/lib/financialApi';
 import { captureWithdrawal, patchWithdrawal, rollbackWithdrawal } from '@/lib/optimisticWithdrawalCache';
+import { hasOwnWords, sayCode } from '@/lib/codeWords';
 import {
   approvalTier, batchSelectable, formatMoney, holdsRight, isRefusal, readWithdrawalDecision, readWithdrawalQueue, refusalOf,
   reviewChecks, totalsByCurrency, CEDI_TIER_WORDS,
@@ -53,14 +54,8 @@ const FILTERS = [
 const TONE_COLOR = { stop: 'var(--stop)', hold: 'var(--hold)', cool: 'var(--cool)' };
 const TONE_ICON = { stop: AlertTriangle, hold: AlertTriangle, cool: Clock3 };
 
-/** The server's codes for methods, networks and kinds of payout, in words. */
-const WORDS = /** @type {Record<string, string>} */ ({
-  MTN_MOMO: 'MTN MoMo', MOMO: 'Mobile money', MOBILE_MONEY: 'Mobile money', TELECEL_CASH: 'Telecel Cash',
-  VODAFONE_CASH: 'Vodafone Cash', AIRTELTIGO: 'AirtelTigo Money', BANK: 'Bank', BANK_TRANSFER: 'Bank transfer',
-  BINANCE_ID: 'Binance ID', BINANCE_PAY: 'Binance Pay', CRYPTO: 'Crypto', FIAT: 'Cash',
-  TELECEL: 'Telecel', VODAFONE: 'Vodafone', TRC20: 'Tron (TRC-20)', ERC20: 'Ethereum (ERC-20)', BEP20: 'BNB Smart Chain (BEP-20)',
-  WITHDRAWAL_FIAT: 'Cash withdrawal', WITHDRAWAL_CRYPTO: 'Crypto withdrawal', EWA_WITHDRAWAL: 'Earned-wage withdrawal',
-});
+/** Short method and network codes that are words, not names (longer codes come from lib/codeWords). */
+const SHORT = /** @type {Record<string, string>} */ ({ BANK: 'Bank', CRYPTO: 'Crypto', TELECEL: 'Telecel', VODAFONE: 'Vodafone' });
 /**
  * A server code as words a person reads: MTN_MOMO → MTN MoMo, BANNED → Banned.
  * A short code without a separator (MTN, GCB) is a name, and stays.
@@ -69,10 +64,10 @@ const WORDS = /** @type {Record<string, string>} */ ({
 function words(code) {
   if (!code) return '';
   const k = String(code);
-  if (WORDS[k]) return WORDS[k];
+  if (SHORT[k]) return SHORT[k];
+  if (hasOwnWords(k)) return sayCode(k);
   if (!/^[A-Z0-9_]+$/.test(k) || (!k.includes('_') && k.length <= 4)) return k;
-  const s = k.toLowerCase().replace(/_/g, ' ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  return sayCode(k);
 }
 /** A check's words, with any server code in them as words. @param {string} label */
 const checkWords = (label) => label.replace(/\(([A-Z][A-Z_]+)\)/g, (_, c) => `(${words(c).toLowerCase()})`);

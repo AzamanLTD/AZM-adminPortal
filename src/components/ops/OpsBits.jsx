@@ -3,6 +3,7 @@
 // disputes, Notifications, Audit log) share. Colours are tokens only.
 import { Failed } from '@/components/kit';
 import { failureOf, age } from '@/lib/readers/ops';
+import { hasOwnWords, sayCode } from '@/lib/codeWords';
 
 /**
  * A failed read, said as one: a refusal names the right, anything else is a
@@ -85,13 +86,6 @@ export function RulingChoice({ on, label, desc, onPick }) {
   );
 }
 
-// Server words a person reads, where plain sentence case would get them wrong.
-const SAID = {
-  BINANCE_P2P: 'Binance P2P', BINANCE_ID: 'Binance ID', BINANCE_PAY: 'Binance Pay',
-  MTN_MOMO: 'MTN MoMo', MOMO: 'Mobile money', MOBILE_MONEY: 'Mobile money',
-  WITHDRAWAL_FIAT: 'Cash withdrawal', FROZEN_DISPUTE: 'Frozen in a dispute',
-};
-
 /**
  * A server enum, as words: BANK → "Bank", FROZEN_DISPUTE → "Frozen in a
  * dispute", BINANCE_P2P → "Binance P2P". Anything that is not an enum (a
@@ -102,8 +96,9 @@ const SAID = {
 export function sayEnum(v) {
   if (v === null || v === undefined || v === '') return '';
   const s = String(v);
-  if (SAID[s]) return SAID[s];
-  if (!/^[A-Z]+(_[A-Z]+)*$/.test(s) || s.length <= 3) return s;
-  const w = s.replace(/_/g, ' ').toLowerCase();
-  return w.charAt(0).toUpperCase() + w.slice(1);
+  if (hasOwnWords(s)) return sayCode(s);
+  // Digits only inside a code with parts (P2P_TRADE); a lone TRC20 or GCB is a name.
+  const isEnum = s.includes('_') ? /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(s) : /^[A-Z]+$/.test(s);
+  if (!isEnum || s.length <= 3) return s;
+  return sayCode(s);
 }

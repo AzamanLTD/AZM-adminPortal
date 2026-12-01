@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { ShieldOff } from 'lucide-react';
 import api from '@/lib/api';
 import { readSusuList, refusalOf } from '@/lib/readers/system';
+import { sayCode } from '@/lib/codeWords';
 
 /**
  * The head of a section of a page.
@@ -41,17 +42,6 @@ export function capped(n, cap) {
   return n >= cap ? `${cap}+` : n.toLocaleString();
 }
 
-/** Enums whose words are not their parts said one by one. */
-const SAID = {
-  FROZEN_DISPUTE: 'Frozen in a dispute',
-  MTN_MOMO: 'MTN MoMo',
-  WITHDRAWAL_FIAT: 'Cash withdrawal',
-  SMARTESCROW: 'Smart escrow',
-  SAVINGSGOAL: 'Savings goal',
-};
-/** Parts of an enum that stay in capitals when said: KYC_PENDING → KYC pending. */
-const CAPITALS = new Set(['ai', 'api', 'azm', 'ghs', 'id', 'ip', 'kyb', 'kyc', 'mtn', 'otp', 'p2p', 'qr', 'sms', 'usd', 'usdc']);
-
 /**
  * A word from an enum, for people: SUPER_ADMIN → Super admin, KYC_PENDING →
  * KYC pending, FROZEN_DISPUTE → Frozen in a dispute.
@@ -59,10 +49,7 @@ const CAPITALS = new Set(['ai', 'api', 'azm', 'ghs', 'id', 'ip', 'kyb', 'kyc', '
  */
 export function words(v) {
   if (!v) return '—';
-  const raw = String(v);
-  if (SAID[raw]) return SAID[raw];
-  const s = raw.replace(/_/g, ' ').toLowerCase().split(' ').map((w) => (CAPITALS.has(w) ? w.toUpperCase() : w)).join(' ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  return sayCode(String(v));
 }
 
 /**
