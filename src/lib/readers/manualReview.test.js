@@ -69,6 +69,23 @@ describe('reading the queue', () => {
     expect(r?.options).toEqual(['ESCALATE']);
   });
 
+  it("reads the server's offered actions and blockers (backend #445)", () => {
+    const r = readManualReviewRow({
+      ...PARKED,
+      manualReview: { reasons: [], resolutionOptions: ['REJECT', 'ESCALATE', 'REJECT'], blockers: ['Destination changed.', '', 3, 'Destination changed.'] },
+    });
+    expect(r?.options).toEqual(['REJECT', 'ESCALATE']);
+    expect(r?.blockers).toEqual(['Destination changed.']);
+  });
+
+  it('missing or unreadable options offer Escalate alone, never more', () => {
+    const { manualReview, ...bare } = PARKED;
+    expect(manualReview).toBeDefined();
+    expect(readManualReviewRow(bare)?.options).toEqual(['ESCALATE']);
+    expect(readManualReviewRow({ ...PARKED, manualReview: { resolutionOptions: ['DELETE'] } })?.options).toEqual(['ESCALATE']);
+    expect(readManualReviewRow(bare)?.blockers).toEqual([]);
+  });
+
   it('a row without evidence still reads, with none', () => {
     const { manualReview, ...bare } = PARKED;
     expect(manualReview).toBeDefined();
