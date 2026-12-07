@@ -160,9 +160,17 @@ function ParkedRow({ row: r, may, onAsk }) {
           </ul>
         )}
       </div>
+      {r.blockers.length > 0 && r.options.length < ORDER.length && (
+        <div className="i-small" data-testid={`review-blockers-${r.id}`} style={{ flex: '1 1 100%', color: 'var(--text-2)' }}>
+          <span>{`Not offered: ${ORDER.filter((a) => !r.options.includes(a)).map((a) => ACTION_BUTTON[a].label).join(', ')}. The server says:`}</span>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+            {r.blockers.map((b) => <li key={b}>{b}</li>)}
+          </ul>
+        </div>
+      )}
       {may && (
         <div className="i-row__end flex flex-wrap gap-2" style={{ marginLeft: 'auto' }}>
-          {ORDER.map((a) => (
+          {ORDER.filter((a) => r.options.includes(a)).map((a) => (
             <Button key={a} size="sm" variant={ACTION_BUTTON[a].variant} icon={ACTION_BUTTON[a].icon} onClick={() => onAsk(a)}>
               {ACTION_BUTTON[a].label}
             </Button>

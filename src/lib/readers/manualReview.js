@@ -7,7 +7,9 @@
 //            count, pagination: { hasMore, total?, ... } }
 //        manualReview: { reasons: [{ reason, phase, reference, firstSeenAt,
 //            lastSeenAt, failedSteps?, recordedSteps?, decision? }],
-//            resolutionOptions: string[] }
+//            resolutionOptions: string[], blockers: string[] }
+//        resolutionOptions is what resolve would accept for that row when the
+//        page was read (backend #445); blockers say why an action is missing.
 //   POST /api/admin/withdrawals/:id/resolve-review          (withdrawals.approve)
 //        { action: RESUME | REJECT | ESCALATE, reason: 3-500 chars }
 //        200 RESUME   { success, message, data: { withdrawalId, status: 'PENDING', reason } }
@@ -60,6 +62,7 @@ export const REASON_MAX = 500;
  * @typedef {NonNullable<ReturnType<typeof readWithdrawalRow>> & {
  *   evidence: ParkingEvidence[],
  *   options: ResolveAction[],
+ *   blockers: string[],
  * }} ManualReviewRow
  */
 
@@ -89,12 +92,16 @@ export function readManualReviewRow(w) {
   const evidence = (Array.isArray(mr.reasons) ? mr.reasons : [])
     .map(readEvidence)
     .filter((x) => x !== null);
-  const options = strings(mr.resolutionOptions)
+  const listed = strings(mr.resolutionOptions)
     .filter((o) => /** @type {readonly string[]} */ (RESOLVE_ACTIONS).includes(o));
+  // Escalate moves no money and the server always accepts it, so a row whose
+  // options are missing or unreadable offers Escalate alone (fail closed).
+  const options = listed.length > 0 ? [...new Set(listed)] : ['ESCALATE'];
   return {
     ...row,
     evidence: /** @type {ParkingEvidence[]} */ (evidence),
     options: /** @type {ResolveAction[]} */ (options),
+    blockers: [...new Set(strings(mr.blockers))],
   };
 }
 

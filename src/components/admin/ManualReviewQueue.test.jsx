@@ -44,6 +44,13 @@ const ROW = /** @type {any} */ (readManualReviewRow({
   user: { id: 5, username: 'kofi' },
   manualReview: { reasons: [{ reason: 'PARK_PROVIDER_UNREACHABLE', phase: 'PRE_DISPATCH' }], resolutionOptions: ['ESCALATE'] },
 }));
+// A row the server proved never dispatched: resolve accepts all three.
+const ROW_ALL = /** @type {any} */ (readManualReviewRow({
+  id: 78, amount: '40', payoutMethod: 'MOBILE_MONEY', network: 'MTN_MOMO', destination: '0244000001',
+  status: 'NEEDS_MANUAL_REVIEW', createdAt: '2026-12-01T11:00:00.000Z',
+  user: { id: 6, username: 'ama' },
+  manualReview: { reasons: [{ reason: 'PARK_PROVIDER_UNREACHABLE', phase: 'PRE_DISPATCH' }], resolutionOptions: ['RESUME', 'REJECT', 'ESCALATE'], blockers: [] },
+}));
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const never = () => new Promise(() => {});
 
@@ -73,8 +80,8 @@ beforeEach(() => {
 });
 
 describe('the queue', () => {
-  it('shows the parked payout with its evidence and the three actions', () => {
-    const { html, labels } = draw(<ManualReviewQueue queue={queue()} rights={rightsOf(true)} />);
+  it('shows the parked payout with its evidence and the three actions when the server offers them', () => {
+    const { html, labels } = draw(<ManualReviewQueue queue={queue({ value: { rows: [ROW, ROW_ALL], total: 2, more: false } })} rights={rightsOf(true)} />);
     expect(html).toContain('#77');
     expect(html).toContain('kofi');
     expect(html).toContain('$120.50');
@@ -82,8 +89,26 @@ describe('the queue', () => {
     expect(labels).toEqual(expect.arrayContaining(['Resume', 'Escalate', 'Reject and refund']));
   });
 
+  it('a row offers only the actions the server says resolve accepts', () => {
+    const { labels } = draw(<ManualReviewQueue queue={queue()} rights={rightsOf(true)} />);
+    expect(labels).toEqual(['Escalate']);
+    const all = draw(<ManualReviewQueue queue={queue({ value: { rows: [ROW_ALL], total: 1, more: false } })} rights={rightsOf(true)} />);
+    expect(all.labels).toEqual(['Resume', 'Escalate', 'Reject and refund']);
+  });
+
+  it("a missing action is explained with the server's blockers", () => {
+    const row = readManualReviewRow({
+      id: 79, amount: '10', status: 'NEEDS_MANUAL_REVIEW', createdAt: '2026-12-01T12:00:00.000Z', user: { id: 7 },
+      manualReview: { reasons: [], resolutionOptions: ['REJECT', 'ESCALATE'], blockers: ['The accepted destination changed.'] },
+    });
+    const { html, labels } = draw(<ManualReviewQueue queue={queue({ value: { rows: [row], total: 1, more: false } })} rights={rightsOf(true)} />);
+    expect(labels).toEqual(['Escalate', 'Reject and refund']);
+    expect(html).toContain('Not offered: Resume');
+    expect(html).toContain('The accepted destination changed.');
+  });
+
   it('pressing an action only asks: nothing is sent', async () => {
-    const { press } = draw(<ManualReviewQueue queue={queue()} rights={rightsOf(true)} />);
+    const { press } = draw(<ManualReviewQueue queue={queue({ value: { rows: [ROW_ALL], total: 1, more: false } })} rights={rightsOf(true)} />);
     press('Reject and refund');
     await settle();
     expect(h.resolveReview).not.toHaveBeenCalled();
