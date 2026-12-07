@@ -485,3 +485,14 @@ describe('headline mode respects permission and availability', () => {
         expect(model.settings.every((s) => s.editable === false)).toBe(true);
     });
 });
+
+describe('bankPayoutFeeGhs is a cedi amount from 0.00 to 1000.00 (backend #449)', () => {
+    it('accepts the bounds and refuses outside them', () => {
+        expect(validateSettingValue('bankPayoutFeeGhs', '0.00').ok).toBe(true);
+        expect(validateSettingValue('bankPayoutFeeGhs', '5').value).toBe('5.00');
+        expect(validateSettingValue('bankPayoutFeeGhs', '1000.00').ok).toBe(true);
+        expect(validateSettingValue('bankPayoutFeeGhs', '1000.01').ok).toBe(false);
+        expect(validateSettingValue('bankPayoutFeeGhs', '-1.00').ok).toBe(false);
+        expect(validateSettingValue('bankPayoutFeeGhs', '1e2').ok).toBe(false);
+    });
+});

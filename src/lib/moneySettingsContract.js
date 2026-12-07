@@ -21,6 +21,7 @@ export const MONEY_SETTING_KEYS = [
     'fxSpread.PAYMENT_TOPUP_USDC_FROM_GHS',
     'stepUpThresholdGhs',
     'balanceHeadlineMode',
+    'bankPayoutFeeGhs',
 ];
 
 /**
@@ -56,6 +57,8 @@ export const FX_SPREAD = { min: 0, max: 1000, unit: 'basis points' };
  * rejects is a lie about what was saved.
  */
 export const STEP_UP_THRESHOLD = { min: '0.00', max: '1000000000.00', maxInclusive: true, unit: 'GHS' };
+/** Cedi fee on one bank payout. Same bounds as the backend (0.00 to 1000.00). */
+export const BANK_PAYOUT_FEE = { min: '0.00', max: '1000.00', maxInclusive: true, unit: 'GHS' };
 
 export const HEADLINE_MODES = ['COMBINED_ESTIMATE', 'NATIVE_ONLY'];
 
@@ -85,6 +88,7 @@ export const MONEY_SETTING_BOUNDS = {
     'fxSpread.PAYMENT_TOPUP_USDC_FROM_GHS': { kind: 'bps', ...FX_SPREAD },
     balanceHeadlineMode: { kind: 'enum', values: HEADLINE_MODES, default: OWNER_RESOLVED_VALUE, unit: '' },
     stepUpThresholdGhs: { kind: 'ghs', ...STEP_UP_THRESHOLD },
+    bankPayoutFeeGhs: { kind: 'ghs', ...BANK_PAYOUT_FEE },
 };
 
 /** Backend refusal codes (src/lib/moneySettingsContract.js CODES). */
@@ -182,6 +186,11 @@ export const MONEY_SETTING_META = {
         group: 'Step-up',
         label: 'Step-up threshold (GHS)',
         description: 'Direct GHS payments at or above this amount require step-up. 0.00 means always.',
+    },
+    bankPayoutFeeGhs: {
+        group: 'Payout fees',
+        label: 'Bank payout fee (GHS)',
+        description: 'The cedi fee on one bank payout. 0.00 means no fee. Bank payouts with a fee above 0.00 stay closed until the refund policy for that fee is approved.',
     },
     'balanceHeadlineMode': {
         group: 'Headline',
