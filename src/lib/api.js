@@ -84,7 +84,8 @@ export async function logoutAdminSession() {
  *   violations?: unknown,
  *   tier?: unknown,
  *   stakedBalance?: unknown,
- *   requiredPermissions?: string[]
+ *   requiredPermissions?: string[],
+ *   data?: unknown
  * }} ApiRequestError
  */
 
@@ -179,6 +180,9 @@ async function request(path, options = {}) {
     // callers must branch on the code, never parse the prose. Carry it through.
     if (typeof data.code === 'string' && data.code) error.code = data.code;
     if (data.detail !== undefined) error.detail = data.detail;
+    // A refusal's own evidence (e.g. resolve-review's 409 { data: { blockers } })
+    // reaches the page as the server sent it.
+    if (data.data !== undefined) error.data = data.data;
     if (res.status === 402) {
       error.violations = data.violations;
       error.tier = data.tier;
@@ -305,6 +309,11 @@ export const withdrawals = {
   approve: (id) => request(`/api/admin/withdrawals/${id}/approve`, { method: 'POST' }),
   reject: (id, reason) => request(`/api/admin/withdrawals/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
   needsReview: () => request('/api/admin/payouts/needs-review'),
+  // POST /api/admin/withdrawals/:id/resolve-review (withdrawals.approve):
+  // { action: RESUME | REJECT | ESCALATE, reason: 3-500 chars }.
+  resolveReview: (id, action, reason) => request(`/api/admin/withdrawals/${id}/resolve-review`, {
+    method: 'POST', body: JSON.stringify({ action, reason }),
+  }),
 };
 
 // ── Payout Settings ───────────────────────────────────────────────────────────

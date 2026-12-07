@@ -13,6 +13,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { opsReads } from '@/lib/api';
 import * as R from './ops';
+import { readManualReviewQueue } from './manualReview';
 
 export class ShapeError extends Error {
   /** @param {string} what */
@@ -179,6 +180,19 @@ export function useNeedsReviewFeed() {
   return useRead(useQuery({
     queryKey: ['admin', 'payouts', 'needs-review', 'ops-feed'],
     queryFn: () => read(() => opsReads.needsReview({ page: 1, limit: 100 }), R.readNeedsReview, 'the manual-review queue'),
+    refetchInterval: 30_000,
+  }));
+}
+
+/**
+ * The payouts parked in NEEDS_MANUAL_REVIEW, read with their parking evidence
+ * (readers/manualReview). Under ['admin', 'payouts', 'needs-review'], so a
+ * resolve refreshes the feed and the count with it.
+ */
+export function useManualReviewQueue() {
+  return useRead(useQuery({
+    queryKey: ['admin', 'payouts', 'needs-review', 'queue'],
+    queryFn: () => read(() => opsReads.needsReview({ page: 1, limit: 100 }), readManualReviewQueue, 'the manual-review queue'),
     refetchInterval: 30_000,
   }));
 }

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   forceCancel: vi.fn(),
   approveWithdrawal: vi.fn(),
   rejectWithdrawal: vi.fn(),
+  resolveReview: vi.fn(),
   resolveEscrow: vi.fn(),
   updateSettings: vi.fn(),
   profitBreakdown: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock('./api', () => ({
     resolve: vi.fn(), injectMessage: vi.fn(), resolutions: vi.fn(),
   },
   users: { credit: vi.fn() },
-  withdrawals: { pending: vi.fn(), approve: mocks.approveWithdrawal, reject: mocks.rejectWithdrawal, needsReview: vi.fn() },
+  withdrawals: { pending: vi.fn(), approve: mocks.approveWithdrawal, reject: mocks.rejectWithdrawal, needsReview: vi.fn(), resolveReview: mocks.resolveReview },
 }));
 
 import { financialApi } from './financialApi';
@@ -55,6 +56,17 @@ describe('financialApi mutation facade', () => {
     expect(mocks.approveWithdrawal).toHaveBeenCalledWith('withdrawal-9');
     expect(mocks.rejectWithdrawal).toHaveBeenCalledWith('withdrawal-9', 'destination mismatch');
     expect(() => financialApi.withdrawals.reject('withdrawal-9', 'x'.repeat(1001))).toThrow();
+  });
+
+  it('checks a manual-review resolution before it is sent, and sends it trimmed', () => {
+    financialApi.withdrawals.resolveReview(77, 'ESCALATE', '  provider truth needed  ');
+    expect(mocks.resolveReview).toHaveBeenLastCalledWith(77, 'ESCALATE', 'provider truth needed');
+    mocks.resolveReview.mockClear();
+    expect(() => financialApi.withdrawals.resolveReview(77, /** @type {any} */ ('DELETE'), 'a reason')).toThrow();
+    expect(() => financialApi.withdrawals.resolveReview(77, 'REJECT', ' x ')).toThrow();
+    expect(() => financialApi.withdrawals.resolveReview(77, 'REJECT', 'x'.repeat(501))).toThrow();
+    expect(() => financialApi.withdrawals.resolveReview('', 'RESUME', 'a reason')).toThrow();
+    expect(mocks.resolveReview).not.toHaveBeenCalled();
   });
 
   it('requires complete escrow resolution inputs before transport', () => {
