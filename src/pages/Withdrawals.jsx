@@ -13,6 +13,11 @@
  * and goes out once: a second press while it is on its way does nothing.
  * The checks beside each request are the portal's reading of the person's
  * record, not a server verdict.
+ *
+ * Below them, the payouts parked in NEEDS_MANUAL_REVIEW
+ * (GET /api/admin/payouts/needs-review, withdrawals.review) and their one way
+ * out, POST /withdrawals/:id/resolve-review (withdrawals.approve):
+ * components/admin/ManualReviewQueue.
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -27,11 +32,14 @@ import {
 } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
+import ManualReviewQueue from '@/components/admin/ManualReviewQueue';
+import { useRights } from '@/components/compliance/useRights';
 import { useAuth } from '@/lib/AuthContext';
 import { useGate, sendOnce } from '@/lib/inFlight';
 import { approveEach, batchApprovalPlan, batchToSend, withdrawalApprovalPlan } from '@/lib/moneyConfirm';
 import { whyNot } from '@/lib/rights';
 import { useWithdrawals } from '@/lib/useAdminData';
+import { useManualReviewQueue } from '@/lib/readers/ops.hooks';
 import { financialApi } from '@/lib/financialApi';
 import { captureWithdrawal, patchWithdrawal, rollbackWithdrawal } from '@/lib/optimisticWithdrawalCache';
 import { hasOwnWords, sayCode } from '@/lib/codeWords';
@@ -125,6 +133,8 @@ export default function Withdrawals() {
   const [refusedRight, setRefusedRight] = useState(/** @type {string | null} */ (null));
   const canDecide = holdsRight(user, 'withdrawals.approve') && !refusedRight;
   const gate = useGate();
+  const parked = useManualReviewQueue();
+  const rights = useRights();
 
   const [filter, setFilter] = useState('ALL');
   const [selected, setSelected] = useState(() => new Set());
@@ -409,6 +419,8 @@ export default function Withdrawals() {
           </section>
         </>
       )}
+
+      <ManualReviewQueue queue={parked} rights={rights} />
 
       <Sheet open={!!detail} onOpenChange={(/** @type {boolean} */ o) => { if (!o) setDetail(null); }}>
         <SheetContent className="overflow-y-auto">

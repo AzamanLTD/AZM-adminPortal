@@ -8,6 +8,7 @@ import {
   payoutSettingsResponseSchema,
   payoutSettingsUpdateSchema,
   reasonSchema,
+  resolveReviewSchema,
   userIdSchema,
   withdrawalPendingResponseSchema,
 } from './financialContracts';
@@ -56,6 +57,17 @@ export const financialApi = {
     approve: (id) => withdrawals.approve(parse(userIdSchema, id)),
     reject: (id, reason) => { const input = parse(reasonSchema, { reason }); return withdrawals.reject(parse(userIdSchema, id), input.reason); },
     needsReview: () => withdrawals.needsReview(),
+    /**
+     * Resolve a payout parked in NEEDS_MANUAL_REVIEW. Checked here first so a
+     * request the server would refuse for its shape is never sent.
+     * @param {string | number} id
+     * @param {'RESUME' | 'REJECT' | 'ESCALATE'} action
+     * @param {string} reason
+     */
+    resolveReview: (id, action, reason) => {
+      const input = parse(resolveReviewSchema, { action, reason });
+      return withdrawals.resolveReview(parse(userIdSchema, id), input.action, input.reason);
+    },
   },
 
   payouts: {

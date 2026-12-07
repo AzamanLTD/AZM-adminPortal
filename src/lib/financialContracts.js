@@ -18,6 +18,13 @@ export const reasonSchema = z.object({
   reason: z.string().trim().max(1000).optional(),
 }).strict();
 
+// POST /api/admin/withdrawals/:id/resolve-review: the controller trims the
+// reason and asks for 3 to 500 characters, and the action in upper case.
+export const resolveReviewSchema = z.object({
+  action: z.enum(['RESUME', 'REJECT', 'ESCALATE']),
+  reason: z.string().trim().min(3).max(500),
+}).strict();
+
 export const forceTradeActionSchema = z.object({
   tradeId: tradeIdSchema,
   reason: z.string().trim().max(1000).optional(),
@@ -215,6 +222,7 @@ export const payoutSettingsUpdateSchema = z.object({
  * @typedef {import('zod').infer<typeof forceTradeActionSchema>} ForceTradeActionInput
  * @typedef {import('zod').infer<typeof adminCreditSchema>} AdminCreditInput
  * @typedef {import('zod').infer<typeof reasonSchema>} ReasonInput
+ * @typedef {import('zod').infer<typeof resolveReviewSchema>} ResolveReviewInput
  * @typedef {import('zod').infer<typeof escrowResolveSchema>} EscrowResolveInput
  * @typedef {import('zod').infer<typeof disputeListResponseSchema>} DisputeListResponse
  * @typedef {import('zod').infer<typeof escrowDisputeListResponseSchema>} EscrowDisputeListResponse
