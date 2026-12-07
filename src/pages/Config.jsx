@@ -1,6 +1,7 @@
 /**
  * System config: the app's minimum version, automatic payouts, the cedi rate,
- * the Susu fee (read here, changed in the Fee lab) and the admin's own
+ * the money switches (shared bills, cedi store purchases and the cedi escrow
+ * fee), the Susu fee (read here, changed in the Fee lab) and the admin's own
  * two-step sign-in. Every figure is what the server sent; a setting that did
  * not load is said to have failed and is never shown as a default.
  *
@@ -27,6 +28,7 @@ import { PageHead, StatCard, Failed, refusedBy } from '@/components/kit';
 import { whyNot } from '@/lib/rights';
 import { useGate, sendOnce } from '@/lib/inFlight';
 import { SectionHead, fmtDateTime, failMessage, useRefusals, Refused, words } from '@/components/system/parts';
+import MoneySwitches from '@/components/system/MoneySwitches';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
@@ -401,11 +403,12 @@ export default function Config() {
     <div>
       <PageHead
         title="System config"
-        lede="The app's minimum version, automatic payouts, the cedi rate, the Susu fee, and your own two-step sign-in."
+        lede="The app's minimum version, automatic payouts, the cedi rate, the money switches, the Susu fee, and your own two-step sign-in."
       />
       <VersionGate />
       <Payouts />
       <Rates />
+      <MoneySwitches />
       <SusuFee />
       <TwoFactor />
     </div>
