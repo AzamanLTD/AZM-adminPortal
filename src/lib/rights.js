@@ -107,6 +107,7 @@ export const PAGE_READ_RIGHT = Object.freeze({
   '/money-settings': ['money.settings.view', 'money.settings.write'],
   '/smart-escrow': 'platform.settings',
   '/store-rewards': 'platform.settings',
+  '/ride-timings': 'platform.settings',
   '/audit-log': 'audit.view',
   '/control-plane': 'staff.view',
   '/control-plane/executive': 'staff.view',
