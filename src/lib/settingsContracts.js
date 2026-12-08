@@ -47,6 +47,9 @@ export const adminSettingsSchema = z.object({
   smartEscrowFeePct: percentage,
   escrowDraftExpiryHours: nonNegative,
   escrowFundedExpiryDays: nonNegative,
+  // The counter till (sent by servers that include feat/shop-till-at-the-counter).
+  posCashTillEnabled: z.boolean().optional(),
+  tillQrPayEnabled: z.boolean().optional(),
 }).passthrough();
 
 export const adminSettingsResponseSchema = z.object({
@@ -88,4 +91,6 @@ export const adminSettingsUpdateSchema = z.object({
   smartEscrowFeePct: percentage.optional(),
   escrowDraftExpiryHours: nonNegative.optional(),
   escrowFundedExpiryDays: nonNegative.optional(),
+  posCashTillEnabled: z.boolean().optional(),
+  tillQrPayEnabled: z.boolean().optional(),
 }).strict();

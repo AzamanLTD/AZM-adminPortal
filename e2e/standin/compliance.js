@@ -159,6 +159,8 @@ function seed(empty) {
       totalVolume: Math.round(totalEscrows * (38.5 + (i % 7) * 11.25) * 100) / 100,
       averageRating: i % 5 === 0 ? 0 : 3.6 + ((i * 7) % 14) / 10, reviewCount: i % 5 === 0 ? 0 : (i * 5) % 37 + 1,
       stakeBalance: 0, createdAt: daysAgo(360 - i * 11), updatedAt: daysAgo(20 - (i % 20)),
+      // Every BusinessProfile column is sent; one business has had cash at the till stopped by an admin.
+      businessMeta: i === 2 ? { adminTill: { cashAllowed: false } } : null,
       documents,
       locations: [{ id: uuid('lc', i + 1), businessProfileId: id, label: 'Main shop', address: `${(i % 40) + 1} Independence Avenue`, city: pick(PLACES, i), region: null, country: 'GH', latitude: 5.6, longitude: -0.19, isPrimary: true, isActive: true }],
       products: Array.from({ length: i % 4 }, (_, p) => ({ id: uuid('pr', i * 10 + p + 1), businessProfileId: id, name: `${pick(['Classic', 'Large', 'Family', 'Special'], p)} ${category === 'FOOD_BEVERAGE' ? 'jollof' : category === 'HOSPITALITY' ? 'room night' : 'item'}`, priceUsdc: 4.5 + p * 6.25, isActive: p !== 2, totalOrders: (i + p) * 3 })),
@@ -311,6 +313,18 @@ export function complianceStandIn(q, who = {}) {
           Object.assign(b, { isSuspended: false, suspendReason: null });
         }
         return ok({ success: true, business: { id: b.id, bizId: b.bizId, businessName: b.businessName, isSuspended: b.isSuspended, suspendReason: b.suspendReason } });
+      }),
+    },
+    {
+      // PATCH /api/admin/businesses/:bizId/till (feat/shop-till-at-the-counter):
+      // the admin's cash-at-the-till switch, kept in businessMeta.adminTill.
+      verb: 'PATCH', pattern: /^\/api\/admin\/businesses\/([^/]+)\/till$/, feed: null,
+      answer: needs(['business.manage'], (m, body) => {
+        const b = db.businesses.find((x) => x.bizId === decodeURIComponent(m[1]));
+        if (!b) return notFound('Business not found.');
+        if (typeof body.cashAllowed !== 'boolean') return invalid('cashAllowed must be true or false.');
+        b.businessMeta = { ...(b.businessMeta || {}), adminTill: { cashAllowed: body.cashAllowed } };
+        return ok({ success: true, business: { id: b.id, adminTill: { cashAllowed: body.cashAllowed } } });
       }),
     },
     {
