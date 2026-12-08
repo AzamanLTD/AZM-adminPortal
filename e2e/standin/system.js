@@ -181,6 +181,8 @@ export function systemStandIn(q, who = {}) {
     susuProfitPct: 0.03,
     // Smart Escrow policy, as adminSettingsController.getSettings sends it (numbers).
     smartEscrowFeePct: 0.005, escrowDraftExpiryHours: 24, escrowFundedExpiryDays: 30,
+    // Ride payout timings, whole minutes (AzamanLTD/AZM-backend#475).
+    rideArrivalMinMinutes: 10, rideSettleDelayMinutes: 60,
   };
   const twoFa = { enabled: false, secret: null };
   const qrPicture = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="white"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM9 9h3v3H9zM15 15h2v2h-2zM9 1h2v2H9zM1 9h2v2H1z" fill="black"/></svg>')}`;
@@ -450,6 +452,16 @@ export function systemStandIn(q, who = {}) {
       }
       for (const f of ['liveRetailRate', 'liveRateSource']) {
         if (f in b) return invalid(`'${f}' is a provider-owned canonical rate field: it is written only by a validated Kotani observation and cannot be set through admin settings.`);
+      }
+      // Ride payout timings: a real whole number of minutes within range, else 400.
+      const RIDE_MAX = { rideArrivalMinMinutes: 240, rideSettleDelayMinutes: 1440 };
+      const ride = Object.keys(RIDE_MAX).filter((f) => b[f] !== undefined);
+      for (const f of ride) {
+        if (!Number.isInteger(b[f]) || b[f] < 0 || b[f] > RIDE_MAX[f]) return invalid(`${f} must be a whole number of minutes from 0 to ${RIDE_MAX[f]} (got ${b[f]}).`);
+      }
+      if (ride.length && b.liveUsdToGhs === undefined) {
+        for (const f of ride) gs[f] = b[f];
+        return ok({ success: true, message: 'Settings updated. Changes apply to the next transaction immediately.', settings: Object.fromEntries(ride.map((f) => [f, b[f]])) });
       }
       if (b.liveUsdToGhs === undefined) return invalid('No valid fields to update.');
       const v = typeof b.liveUsdToGhs === 'number' ? b.liveUsdToGhs : parseFloat(b.liveUsdToGhs);
