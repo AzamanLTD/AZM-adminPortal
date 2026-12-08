@@ -90,5 +90,6 @@ export interface AdminSettingsUpdate {
   escrowFundedExpiryDays?: number;
   sharedBillsEnabled?: boolean;
   nativeGhsPurchaseEnabled?: boolean;
+  stayFolioEnabled?: boolean;
   smartEscrowFeePctGhs?: number | null;
 }
