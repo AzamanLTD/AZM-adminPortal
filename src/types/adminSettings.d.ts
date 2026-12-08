@@ -45,6 +45,10 @@ export interface AdminSettings {
   smartEscrowFeePct: number;
   escrowDraftExpiryHours: number;
   escrowFundedExpiryDays: number;
+  /** Cash sales at the counter till (platform switch). Absent on older servers. */
+  posCashTillEnabled?: boolean;
+  /** Azaman pay QR at the counter till (platform switch). Absent on older servers. */
+  tillQrPayEnabled?: boolean;
   [key: string]: unknown;
 }
 
@@ -88,4 +92,6 @@ export interface AdminSettingsUpdate {
   smartEscrowFeePct?: number;
   escrowDraftExpiryHours?: number;
   escrowFundedExpiryDays?: number;
+  posCashTillEnabled?: boolean;
+  tillQrPayEnabled?: boolean;
 }

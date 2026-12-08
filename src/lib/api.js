@@ -433,6 +433,9 @@ export const businesses = {
   finance: (bizId) => request(`/api/admin/businesses/${bizId}/finance`),
   suspend: (bizId, reason) => request(`/api/admin/businesses/${bizId}/suspend`, { method: 'POST', body: JSON.stringify({ reason }) }),
   unsuspend: (bizId) => request(`/api/admin/businesses/${bizId}/unsuspend`, { method: 'POST' }),
+  // PATCH /api/admin/businesses/:bizId/till { cashAllowed } (business.manage): the admin's
+  // per-business cash-at-the-till switch → { success, business: { id, adminTill: { cashAllowed } } }.
+  setTill: (bizId, cashAllowed) => request(`/api/admin/businesses/${encodeURIComponent(bizId)}/till`, { method: 'PATCH', body: JSON.stringify({ cashAllowed: cashAllowed === true }) }),
   // The admin list, filtered (q matches the name or the BIZ id); its `total`
   // is the count of every match, so limit=1 answers "how many".
   find: (params = {}) => request(`/api/admin/businesses?${new URLSearchParams(params)}`),
