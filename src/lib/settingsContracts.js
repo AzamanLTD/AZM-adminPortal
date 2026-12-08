@@ -3,6 +3,8 @@ import { z } from 'zod';
 const optionalString = z.string().nullable().optional();
 const percentage = z.number().finite().min(0).max(1);
 const nonNegative = z.number().finite().nonnegative();
+// Whole minutes from 0 to max (Ride timings, AZM-backend#475).
+const minutes = (max) => z.number().int().min(0).max(max);
 
 // A payment method as the server keeps it (schema.prisma PlatformSettings
 // supportedPaymentMethods): { key, label, riskLevel, requiredFields: [...] }.
@@ -88,4 +90,7 @@ export const adminSettingsUpdateSchema = z.object({
   smartEscrowFeePct: percentage.optional(),
   escrowDraftExpiryHours: nonNegative.optional(),
   escrowFundedExpiryDays: nonNegative.optional(),
+  // Ride: when an arrived trip pays out (whole minutes).
+  rideArrivalMinMinutes: minutes(240).optional(),
+  rideSettleDelayMinutes: minutes(1440).optional(),
 }).strict();

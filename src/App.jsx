@@ -21,6 +21,7 @@ const FeeProfiles = lazy(() => import('@/pages/FeeProfiles'));
 const MoneySettings = lazy(() => import('@/pages/MoneySettings'));
 const FeeLab = lazy(() => import('@/pages/FeeLab'));
 const SmartEscrowPolicy = lazy(() => import('@/pages/SmartEscrowPolicy'));
+const RideTimings = lazy(() => import('@/pages/RideTimings'));
 const WarRoom = lazy(() => import('@/pages/WarRoom'));
 const Users = lazy(() => import('@/pages/Users'));
 const Withdrawals = lazy(() => import('@/pages/Withdrawals'));
@@ -67,6 +68,7 @@ const AdminPages = memo(function AdminPages({ location }) {
         <Route path="/fee-lab" element={<Page><FeeLab /></Page>} />
         <Route path="/fee-profiles" element={<Page><FeeProfiles /></Page>} />
         <Route path="/smart-escrow" element={<Page><SmartEscrowPolicy /></Page>} />
+        <Route path="/ride-timings" element={<Page><RideTimings /></Page>} />
         <Route path="/war-room" element={<Page><WarRoom /></Page>} />
         <Route path="/escrow-disputes" element={<Page><EscrowDisputes /></Page>} />
         <Route path="/susu" element={<Page><SusuGroups /></Page>} />

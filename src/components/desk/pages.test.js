@@ -16,7 +16,7 @@ describe('which page an address belongs to', () => {
 
   it('every page the portal routes is on the map', () => {
     const routed = ['/', '/control-plane', '/control-plane/executive', '/control-plane/workforce', '/profits', '/pools',
-      '/fee-engine', '/money-settings', '/fee-lab', '/fee-profiles', '/smart-escrow', '/war-room', '/escrow-disputes',
+      '/fee-engine', '/money-settings', '/fee-lab', '/fee-profiles', '/smart-escrow', '/ride-timings', '/war-room', '/escrow-disputes',
       '/susu', '/susu-incidents', '/residency-queue', '/business-kyb', '/storefronts', '/businesses', '/notifications',
       '/users', '/withdrawals', '/audit-log', '/config', '/ai-ops', '/qr-forge', '/appearance'];
     const listed = DOMAINS.flatMap((d) => d.groups.flatMap((g) => g.items.map((i) => i.to)));
