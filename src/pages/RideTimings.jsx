@@ -7,16 +7,21 @@
  * A timing an older server does not report is shown as not reported, never as
  * a default, and is never sent. Only what changed is sent; the server audits
  * the change as UPDATE_SETTINGS.
+ *
+ * The same page holds the station counter SMS switch, rideCounterSmsEnabled
+ * (AzamanLTD/AZM-backend#479): off by default; when on, a counter sale may
+ * queue its ticket as an SMS through the operator's own connected sender.
+ * It saves on its own, apart from the timings form.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, Flag, RotateCcw, Save, Timer } from 'lucide-react';
+import { AlertTriangle, Flag, MessageSquare, RotateCcw, Save, Timer } from 'lucide-react';
 import { Button, Card, CardBody, Field, Input, Tag } from '@/components/forge';
 import { Failed, PageHead, StatCard } from '@/components/kit';
 import api from '@/lib/api';
 import { readSettingsSave, refusalOf } from '@/lib/readers/finance';
-import { RIDE_TIMINGS, checkRideTimings, readRideTimings, rideTimingsForm } from '@/lib/rideTimings';
+import { RIDE_TIMINGS, checkRideTimings, readCounterSms, readRideTimings, rideTimingsForm } from '@/lib/rideTimings';
 
 const SETTINGS_KEY = ['admin', 'settings', 'ride-timings'];
 const NOT_REPORTED = 'Not reported by this server: it needs AzamanLTD/AZM-backend#475 before this can be read or saved.';
@@ -29,9 +34,10 @@ export default function RideTimings() {
   const settings = useQuery({
     queryKey: SETTINGS_KEY,
     queryFn: async () => {
-      const read = readRideTimings(await api.settings.get());
+      const body = await api.settings.get();
+      const read = readRideTimings(body);
       if (!read) throw new Error('The settings answer was not in the shape this page reads.');
-      return read;
+      return { ...read, rideCounterSmsEnabled: readCounterSms(body) };
     },
   });
 
@@ -63,6 +69,22 @@ export default function RideTimings() {
     },
   });
 
+  const [smsProblem, setSmsProblem] = useState(/** @type {string | null} */ (null));
+  const sms = useMutation({
+    mutationFn: async (/** @type {boolean} */ on) => api.settings.update({ rideCounterSmsEnabled: on }),
+    onSuccess: async (res, on) => {
+      if (readSettingsSave(res)) { toast.success(on ? 'Counter tickets by SMS switched on.' : 'Counter tickets by SMS switched off.'); setSmsProblem(null); }
+      else setSmsProblem('The server answered without confirming the change. Reload to see the switch as it stands.');
+      qc.invalidateQueries({ queryKey: ['admin', 'audit-log'] });
+      await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+    },
+    onError: (e) => {
+      const r = refusalOf(e);
+      setSmsProblem(r.status === 403 ? `The server refused: ${r.message}` : r.status && r.status < 500 ? r.message : `Not confirmed: ${r.message} Reload to see the switch as it stands.`);
+    },
+  });
+  const smsOn = s ? s.rideCounterSmsEnabled : null;
+
   const loading = settings.isLoading;
   const failed = settings.isError;
   const err = refusalOf(settings.error);
@@ -72,7 +94,7 @@ export default function RideTimings() {
     <div>
       <PageHead
         title="Ride payouts"
-        lede="When an arrived coach trip pays the operator: how soon after leaving a coach may be marked arrived, and how long a conductor's arrival waits before the trip settles."
+        lede="When an arrived coach trip pays the operator: how soon after leaving a coach may be marked arrived, how long a conductor's arrival waits before the trip settles, and whether station counter tickets may go by SMS."
         actions={form && s && reported.length > 0 ? (
           <>
             <Button icon={RotateCcw} disabled={!dirty || save.isPending} onClick={() => { setForm(null); setProblem(null); }}>Reset</Button>
@@ -144,6 +166,41 @@ export default function RideTimings() {
                     )}
                   </>
                 )}
+              </CardBody>
+            </Card>
+          </section>
+
+          <section className="i-section">
+            <div className="i-section__head">
+              <div>
+                <h2 className="i-h2">Station counter tickets by SMS</h2>
+                <p className="i-section__lede">When a station agent sells a seat for cash, the ticket can go to the buyer's phone. Each SMS goes out through the operator's own connected SMS sender, never Azaman's.</p>
+              </div>
+            </div>
+            <Card>
+              <CardBody className="grid gap-3 justify-items-start">
+                {loading || !s ? <div className="i-skel" style={{ height: 60, width: '100%' }} /> : smsOn == null ? (
+                  <div className="f-field" data-testid="not-reported-rideCounterSmsEnabled">
+                    <Tag tone="neutral" dot={false}>Not reported</Tag>
+                    <span className="f-field__hint">Not reported by this server: it needs AzamanLTD/AZM-backend#479 before this can be read or changed.</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <MessageSquare size={18} strokeWidth={1.75} aria-hidden />
+                      {smsOn ? <Tag tone="ok">On</Tag> : <Tag tone="neutral">Off</Tag>}
+                      <span className="i-muted">{smsOn ? 'Agents can send a counter ticket by SMS. Without a connected SMS sender the ticket is printed instead.' : 'No counter ticket is sent by SMS. Agents print the ticket or show its code.'}</span>
+                    </div>
+                    <Button
+                      variant={smsOn ? 'secondary' : 'primary'}
+                      loading={sms.isPending}
+                      onClick={() => sms.mutate(!smsOn)}
+                    >
+                      {smsOn ? 'Switch off' : 'Switch on'}
+                    </Button>
+                  </>
+                )}
+                {smsProblem && <Failed inline title={smsProblem} />}
               </CardBody>
             </Card>
           </section>

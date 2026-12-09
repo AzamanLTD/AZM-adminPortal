@@ -48,6 +48,8 @@ export interface AdminSettings {
   /** Ride (AZM-backend#475): absent on an older server. */
   rideArrivalMinMinutes?: number | null;
   rideSettleDelayMinutes?: number | null;
+  /** Ride (AZM-backend#479): station counter tickets by SMS; absent on an older server. */
+  rideCounterSmsEnabled?: boolean | null;
   [key: string]: unknown;
 }
 

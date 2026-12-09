@@ -82,3 +82,18 @@ export function checkRideTimings(form, current) {
 export const rideTimingsForm = (v) => /** @type {Record<RideTimingKey, string>} */ (Object.fromEntries(
   RIDE_TIMINGS.map((t) => [t.key, v[t.key] == null ? '' : String(v[t.key])]),
 ));
+
+/**
+ * Station counter tickets by SMS (AzamanLTD/AZM-backend#479).
+ * rideCounterSmsEnabled: GET sends a boolean (absent on an older server);
+ * PUT takes a real boolean and refuses anything else with 400. Off by
+ * default. When on, a counter sale may queue the ticket as an SMS through
+ * the operator's own connected SMS sender; nothing is sent while it is off.
+ * @param {unknown} body
+ * @returns {boolean | null} null when the server does not report it.
+ */
+export function readCounterSms(body) {
+  const s = body && typeof body === 'object' ? /** @type {any} */ (body).settings : null;
+  const v = s && typeof s === 'object' ? s.rideCounterSmsEnabled : undefined;
+  return typeof v === 'boolean' ? v : null;
+}
