@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RIDE_TIMINGS, checkRideTimings, readRideTimings, rideTimingsForm } from './rideTimings';
+import { RIDE_TIMINGS, checkRideTimings, readCounterSms, readRideTimings, rideTimingsForm } from './rideTimings';
 import { adminSettingsUpdateSchema } from './settingsContracts';
 
 describe('the ride payout timings', () => {
@@ -68,5 +68,21 @@ describe('the strict update schema', () => {
     ]) {
       expect(() => adminSettingsUpdateSchema.parse(body)).toThrow();
     }
+  });
+});
+
+describe('the station counter SMS switch', () => {
+  it('reads a real boolean and nothing else', () => {
+    expect(readCounterSms({ settings: { rideCounterSmsEnabled: true } })).toBe(true);
+    expect(readCounterSms({ settings: { rideCounterSmsEnabled: false } })).toBe(false);
+    expect(readCounterSms({ settings: {} })).toBeNull();
+    expect(readCounterSms({ settings: { rideCounterSmsEnabled: 'true' } })).toBeNull();
+    expect(readCounterSms(null)).toBeNull();
+  });
+
+  it('the update schema takes only true or false', () => {
+    expect(adminSettingsUpdateSchema.safeParse({ rideCounterSmsEnabled: true }).success).toBe(true);
+    expect(adminSettingsUpdateSchema.safeParse({ rideCounterSmsEnabled: 'yes' }).success).toBe(false);
+    expect(adminSettingsUpdateSchema.safeParse({ rideCounterSmsEnabled: 1 }).success).toBe(false);
   });
 });

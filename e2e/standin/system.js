@@ -183,6 +183,8 @@ export function systemStandIn(q, who = {}) {
     smartEscrowFeePct: 0.005, escrowDraftExpiryHours: 24, escrowFundedExpiryDays: 30,
     // Ride payout timings, whole minutes (AzamanLTD/AZM-backend#475).
     rideArrivalMinMinutes: 10, rideSettleDelayMinutes: 60,
+    // Station counter tickets by SMS (AzamanLTD/AZM-backend#479), off by default.
+    rideCounterSmsEnabled: false,
   };
   const twoFa = { enabled: false, secret: null };
   const qrPicture = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="white"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM9 9h3v3H9zM15 15h2v2h-2zM9 1h2v2H9zM1 9h2v2H1z" fill="black"/></svg>')}`;
@@ -459,6 +461,8 @@ export function systemStandIn(q, who = {}) {
       for (const f of ride) {
         if (!Number.isInteger(b[f]) || b[f] < 0 || b[f] > RIDE_MAX[f]) return invalid(`${f} must be a whole number of minutes from 0 to ${RIDE_MAX[f]} (got ${b[f]}).`);
       }
+      if (b.rideCounterSmsEnabled !== undefined && typeof b.rideCounterSmsEnabled !== 'boolean') return invalid('rideCounterSmsEnabled must be true or false.');
+      if (b.rideCounterSmsEnabled !== undefined) ride.push('rideCounterSmsEnabled');
       if (ride.length && b.liveUsdToGhs === undefined) {
         for (const f of ride) gs[f] = b[f];
         return ok({ success: true, message: 'Settings updated. Changes apply to the next transaction immediately.', settings: Object.fromEntries(ride.map((f) => [f, b[f]])) });

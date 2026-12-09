@@ -93,4 +93,6 @@ export const adminSettingsUpdateSchema = z.object({
   // Ride: when an arrived trip pays out (whole minutes).
   rideArrivalMinMinutes: minutes(240).optional(),
   rideSettleDelayMinutes: minutes(1440).optional(),
+  // Ride: station counter tickets may be queued by SMS (AZM-backend#479).
+  rideCounterSmsEnabled: z.boolean().optional(),
 }).strict();
