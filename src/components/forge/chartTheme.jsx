@@ -13,7 +13,7 @@ export const SERIES = {
 export function ChartTooltip({ active, payload, label, format = v => v }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="f-card px-3 py-2" style={{ background: 'var(--surface-raise)', boxShadow: 'var(--shadow-float)' }}>
+    <div className="f-card px-3 py-2" style={{ background: 'var(--surface-raise)', boxShadow: 'none' }}>
       <div className="f-eyebrow mb-1">{label}</div>
       {payload.map(p => (
         <div key={p.dataKey} className="flex items-center gap-3 text-sm">

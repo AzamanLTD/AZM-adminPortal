@@ -103,7 +103,7 @@ const AuthenticatedApp = () => {
 
 function Toasts() {
   const { theme } = useTheme();
-  return <Toaster position="top-center" theme={theme === 'dark' ? 'dark' : 'light'} toastOptions={{ className: 'sentry-toast', style: { background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)', color: 'var(--f-text)', backdropFilter: 'blur(12px)', boxShadow: '0 4px 20px rgba(17,17,17,0.08)' } }} />;
+  return <Toaster position="top-center" theme={theme === 'dark' ? 'dark' : 'light'} toastOptions={{ className: 'sentry-toast', style: { background: 'var(--f-surface-raised)', border: '1px solid var(--f-line)', color: 'var(--f-text)', boxShadow: 'var(--shadow-float)' } }} />;
 }
 
 function App() { return <AuthProvider><QueryClientProvider client={queryClientInstance}><ThemeProvider><Router><AuthenticatedApp /></Router><Toasts /></ThemeProvider></QueryClientProvider></AuthProvider> }
