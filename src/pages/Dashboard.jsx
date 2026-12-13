@@ -194,8 +194,8 @@ export default function Dashboard() {
                             <CartesianGrid {...GRID} />
                             <XAxis dataKey="label" {...AXIS} minTickGap={12} />
                             <YAxis {...AXIS} width={52} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })}k` : String(v))} />
-                            <Tooltip content={<RevenueTip />} cursor={{ fill: 'var(--accent-soft)' }} />
-                            <Bar dataKey="profit" name="Revenue" fill="var(--accent)" radius={[3, 3, 0, 0]} maxBarSize={22} />
+                            <Tooltip content={<RevenueTip />} cursor={{ fill: 'var(--line)' }} />
+                            <Bar dataKey="profit" name="Revenue" fill="var(--text-2)" radius={[3, 3, 0, 0]} maxBarSize={22} />
                           </BarChart>
                         </ResponsiveContainer>
                         {p && (
