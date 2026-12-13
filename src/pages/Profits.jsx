@@ -97,7 +97,7 @@ export default function Profits() {
                           content={(/** @type {any} */ p) => <ChartTooltip {...p} format={usdc} />}
                           cursor={{ fill: 'var(--line)' }}
                         />
-                        <Bar dataKey="Revenue" fill="var(--accent)" radius={[3, 3, 0, 0]} maxBarSize={18} />
+                        <Bar dataKey="Revenue" fill="var(--text-2)" radius={[3, 3, 0, 0]} maxBarSize={18} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -140,7 +140,7 @@ export default function Profits() {
                             </div>
                           </div>
                           <div className="w-full h-2" style={{ background: 'var(--surface-sunk)', borderRadius: 'var(--r1)' }}>
-                            <div className="h-2" style={{ width: `${width}%`, background: 'var(--accent)', borderRadius: 'var(--r1)' }} />
+                            <div className="h-2" style={{ width: `${width}%`, background: 'var(--text-2)', borderRadius: 'var(--r1)' }} />
                           </div>
                         </div>
                       );
