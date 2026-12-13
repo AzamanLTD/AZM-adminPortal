@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { BarChart3, CalendarDays, Receipt, Undo2 } from 'lucide-react';
+import { BarChart3, CalendarDays, Receipt, Undo2 } from '@/components/icons';
 import { AXIS, Card, CardBody, CardHead, CardTitle, ChartTooltip, GRID, Segmented } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import { useProfitBreakdown } from '@/lib/useAdminData';

@@ -6,7 +6,7 @@
  */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Users, Wifi, ShieldCheck, ListChecks, Building2, History } from 'lucide-react';
+import { RefreshCw, Users, Wifi, ShieldCheck, ListChecks, Building2, History } from '@/components/icons';
 import { getControlPlaneActivity, getControlPlaneSummary } from '@/lib/controlPlaneApi';
 import { readWorkforceSummary, readActivityPage } from '@/lib/readers/system';
 import { Button, Card, CardBody, Skel, TableSkeleton } from '@/components/forge';

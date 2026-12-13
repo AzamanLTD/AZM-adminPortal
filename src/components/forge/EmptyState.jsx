@@ -1,4 +1,4 @@
-import { Inbox } from 'lucide-react';
+import { Inbox } from '@/components/icons';
 import { Button } from './Button';
 
 /**

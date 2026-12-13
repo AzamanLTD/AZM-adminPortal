@@ -13,7 +13,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronLeft, ChevronRight, History, Image as ImageIcon, Lock, RefreshCw, RotateCcw, Store, Unlock, Activity } from 'lucide-react';
+import { ChevronLeft, ChevronRight, History, Image as ImageIcon, Lock, RefreshCw, RotateCcw, Store, Unlock, Activity } from '@/components/icons';
 import { storefronts as sfApi } from '@/lib/api';
 import { Button, Card, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Skel, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';

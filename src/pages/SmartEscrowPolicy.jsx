@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, Clock3, History, Percent, RotateCcw, Save, Timer } from 'lucide-react';
+import { AlertTriangle, Clock3, History, Percent, RotateCcw, Save, Timer } from '@/components/icons';
 import { Button, Card, CardBody, Field, Input, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import api from '@/lib/api';

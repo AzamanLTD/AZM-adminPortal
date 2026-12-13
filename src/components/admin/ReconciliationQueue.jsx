@@ -5,7 +5,7 @@
 // of your own, or the server answers 403 "Staff profile is required.").
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, LockKeyhole, UnlockKeyhole, Scale } from 'lucide-react';
+import { CheckCircle2, LockKeyhole, UnlockKeyhole, Scale } from '@/components/icons';
 import { toast } from 'sonner';
 import { controlPlaneApi } from '@/lib/controlPlaneApi';
 import { useAuth } from '@/lib/AuthContext';

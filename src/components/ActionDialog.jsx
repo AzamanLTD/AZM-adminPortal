@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Button } from '@/components/forge';
 import { Input } from '@/components/forge';
 import { Textarea } from '@/components/forge';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '@/components/icons';
 
 /**
  * Reusable modal dialog for admin actions that previously used window.prompt().

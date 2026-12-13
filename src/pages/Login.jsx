@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useAuth } from '@/lib/AuthContext';
-import { Eye, EyeOff, AlertCircle, Check } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle, Check } from '@/components/icons';
 import { Button, Card, CardBody, Field, Input } from '@/components/forge';
 
 // What the portal is for, said on the brand panel.

@@ -7,7 +7,7 @@
 // nothing, whatever the button's state on screen.
 import { useEffect, useId, useState } from 'react';
 import { useGate } from '@/lib/inFlight';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '@/components/icons';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Textarea } from '@/components/forge';
 
 /**

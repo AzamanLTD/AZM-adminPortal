@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useCallback, useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion';
 import { createPortal } from 'react-dom';
 import { toastV, spring } from '@/lib/motion';
-import { X, Check, AlertTriangle, Info } from 'lucide-react';
+import { X, Check, AlertTriangle, Info } from '@/components/icons';
 
 const ToastCtx = createContext(null);
 let _id = 0;

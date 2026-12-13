@@ -9,7 +9,7 @@
 // show it would let the document act inside the portal. It opens in a tab of
 // its own, cut off from this one (rel="noopener noreferrer").
 import { useState } from 'react';
-import { ExternalLink, FileText, ImageOff, ShieldOff } from 'lucide-react';
+import { ExternalLink, FileText, ImageOff, ShieldOff } from '@/components/icons';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/forge';
 import { docFileName, isPdf } from '@/lib/readers/compliance';
 import { safeUrl } from '@/lib/safeUrl';

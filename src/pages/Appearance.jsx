@@ -10,7 +10,7 @@
  * waiting and failed keep their own colours whatever is chosen.
  */
 import { useEffect, useState } from 'react';
-import { Check, Info, RotateCcw } from 'lucide-react';
+import { Check, Info, RotateCcw } from '@/components/icons';
 
 import { useTheme } from '@/lib/theme';
 import { cleanHex } from '@/lib/look/color';

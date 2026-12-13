@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 const VARIANT = {
@@ -21,8 +21,8 @@ const SIZE = { sm:'f-btn--sm', md:'', lg:'f-btn--lg' };
  * @typedef {import('react').ButtonHTMLAttributes<HTMLButtonElement> & {
  *   variant?: 'primary'|'secondary'|'outline'|'ghost'|'danger'|'destructive',
  *   size?: 'sm'|'md'|'lg',
- *   icon?: import('lucide-react').LucideIcon,
- *   iconRight?: import('lucide-react').LucideIcon,
+ *   icon?: import('@/components/icons').AppIcon,
+ *   iconRight?: import('@/components/icons').AppIcon,
  *   loading?: boolean,
  *   block?: boolean,
  * }} ButtonProps

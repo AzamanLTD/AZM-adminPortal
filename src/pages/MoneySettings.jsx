@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, History, KeyRound, ListChecks, RefreshCw, UserCog, X } from 'lucide-react';
+import { CheckCircle2, History, KeyRound, ListChecks, RefreshCw, UserCog, X } from '@/components/icons';
 import { Button, Card, CardBody, CardHead, CardTitle, Field, Input, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import { useAuth } from '@/lib/AuthContext';

@@ -3,7 +3,7 @@
 // The server refuses (409) a group that is no longer frozen; that refusal is
 // said as the server says it.
 import { useState } from 'react';
-import { Play, RotateCcw } from 'lucide-react';
+import { Play, RotateCcw } from '@/components/icons';
 import { toast } from 'sonner';
 import { useResolveSusu } from '@/lib/useAdminData';
 import { readSusuResolve, money } from '@/lib/readers/system';

@@ -2,7 +2,7 @@
 // Forge Dialog — built on Radix Dialog with forge tokens
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { usePaneActive } from '@/lib/paneActive';
-import { X } from 'lucide-react';
+import { X } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 export function Dialog({ open, onOpenChange, children }) {

@@ -30,7 +30,7 @@ import { toast } from 'sonner';
 import {
   Lock, Hourglass, UserCheck, Search, CheckCircle2, RefreshCw, ChevronDown, ChevronUp, ArrowRight,
   Scale, ShieldAlert, AlertTriangle, ChevronLeft, ChevronRight,
-} from 'lucide-react';
+} from '@/components/icons';
 import { PageHead, StatCard, Empty, refusedBy } from '@/components/kit';
 import { Button, Card, Tag, Segmented, Input, Textarea } from '@/components/forge';
 import { financialApi } from '@/lib/financialApi';

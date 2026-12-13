@@ -3,7 +3,7 @@
 // history across every Susu. Only Susu groups opens it.
 // GET /api/admin/susu/members/:userId (read by readSusuMember).
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, TrendingDown, Hand, FileText, Eye, Link2Off } from 'lucide-react';
+import { AlertTriangle, TrendingDown, Hand, FileText, Eye, Link2Off } from '@/components/icons';
 import api from '@/lib/api';
 import { readSusuMember, money } from '@/lib/readers/system';
 import { safeUrl } from '@/lib/safeUrl';

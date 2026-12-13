@@ -19,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Ban, Building2, ChevronRight, Construction, Globe, MapPin, Package, RefreshCw, ShieldCheck, Star, TrendingUp, Users,
-} from 'lucide-react';
+} from '@/components/icons';
 import { businesses as bizApi } from '@/lib/api';
 import { Button, Card, STATUS, Segmented, Skel, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';

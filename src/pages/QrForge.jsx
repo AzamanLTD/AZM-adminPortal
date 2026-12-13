@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   QrCode, Download, Link2, Check, Printer, Monitor, Shirt, ImageIcon, ExternalLink, Clock,
   BarChart3, Activity, Users, Plus, Copy, Eye, EyeOff, Trash2, ScanLine, CalendarDays,
-} from 'lucide-react';
+} from '@/components/icons';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import {

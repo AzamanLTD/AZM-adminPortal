@@ -16,7 +16,7 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Ban, Clock, Copy, Gauge, HandCoins, ShieldCheck, UserCog } from 'lucide-react';
+import { Ban, Clock, Copy, Gauge, HandCoins, ShieldCheck, UserCog } from '@/components/icons';
 import api from '@/lib/api';
 import { Button, Input, STATUS, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Skel, Tag } from '@/components/forge';
 import { Failed } from '@/components/kit';

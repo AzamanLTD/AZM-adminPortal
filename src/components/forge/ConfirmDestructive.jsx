@@ -1,6 +1,6 @@
 import { Modal } from './Modal';
 import { Button } from './Button';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '@/components/icons';
 import { useGate } from '@/lib/inFlight';
 
 // A destructive step, confirmed once and sent once: while `loading`, or while

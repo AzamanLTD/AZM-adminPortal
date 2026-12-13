@@ -1,5 +1,5 @@
 import { useState, useMemo, useDeferredValue, useRef } from 'react';
-import { ChevronUp, ChevronDown } from 'lucide-react';
+import { ChevronUp, ChevronDown } from '@/components/icons';
 import { useKey, KeyScope } from '@/lib/keys';
 import { EmptyState } from './EmptyState';
 import { TableSkeleton } from './Skeleton';

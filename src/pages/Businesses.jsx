@@ -17,7 +17,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { keepWhilePaging } from '@/lib/readers/ops.hooks';
 import { toast } from 'sonner';
-import { Ban, Building2, CheckCircle2, ChevronLeft, ChevronRight, Clock, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { Ban, Building2, CheckCircle2, ChevronLeft, ChevronRight, Clock, RefreshCw, Search, ShieldCheck } from '@/components/icons';
 import { businesses as bizApi } from '@/lib/api';
 import { Button, Card, Input, Segmented, TableSkeleton, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';

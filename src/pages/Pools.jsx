@@ -17,7 +17,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowUpDown, Banknote, Coins, Flame, Landmark, PiggyBank, RefreshCw, ShoppingCart, Sigma } from 'lucide-react';
+import { AlertTriangle, ArrowUpDown, Banknote, Coins, Flame, Landmark, PiggyBank, RefreshCw, ShoppingCart, Sigma } from '@/components/icons';
 import {
   Button, Card, CardBody, CardHead, CardTitle, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader,
   DialogTitle, Field, Input,

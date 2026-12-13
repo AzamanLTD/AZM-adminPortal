@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   PiggyBank, RefreshCw, Snowflake, Users, CalendarClock, Eye, Hourglass,
-} from 'lucide-react';
+} from '@/components/icons';
 import api from '@/lib/api';
 import { readSusuList, readSusuDetail, money, alertState, SUSU_STATUSES } from '@/lib/readers/system';
 import {

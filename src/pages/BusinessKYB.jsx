@@ -12,7 +12,7 @@ import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Building2, CheckCircle2, ChevronRight, Clock, FileCheck, FileX, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { Building2, CheckCircle2, ChevronRight, Clock, FileCheck, FileX, RefreshCw, ShieldCheck, XCircle } from '@/components/icons';
 import { businessKyb, businesses } from '@/lib/api';
 import { Button, Card, CardBody, Segmented, Skel, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';

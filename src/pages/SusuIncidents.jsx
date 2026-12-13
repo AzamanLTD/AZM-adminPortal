@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Siren, RefreshCw, CheckCircle, Snowflake, ShieldAlert, ArrowDownToLine, BellRing } from 'lucide-react';
+import { Siren, RefreshCw, CheckCircle, Snowflake, ShieldAlert, ArrowDownToLine, BellRing } from '@/components/icons';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { useAcknowledgeIncident } from '@/lib/useAdminData';

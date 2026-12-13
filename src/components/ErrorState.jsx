@@ -1,4 +1,4 @@
-import { AlertCircle, RotateCcw } from 'lucide-react';
+import { AlertCircle, RotateCcw } from '@/components/icons';
 import { Button } from '@/components/forge';
 
 /**

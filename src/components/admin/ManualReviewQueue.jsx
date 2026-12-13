@@ -12,7 +12,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowUpRight, PlayCircle, ShieldAlert, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, PlayCircle, ShieldAlert, XCircle } from '@/components/icons';
 import {
   Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
   Field, Textarea,
@@ -46,7 +46,7 @@ const RIGHT = 'withdrawals.approve';
  * }} Rights
  */
 
-const ACTION_BUTTON = /** @type {Record<ResolveAction, { label: string, icon: import('lucide-react').LucideIcon, variant: 'secondary' | 'danger' }>} */ ({
+const ACTION_BUTTON = /** @type {Record<ResolveAction, { label: string, icon: import('@/components/icons').AppIcon, variant: 'secondary' | 'danger' }>} */ ({
   RESUME: { label: 'Resume', icon: PlayCircle, variant: 'secondary' },
   REJECT: { label: 'Reject and refund', icon: XCircle, variant: 'danger' },
   ESCALATE: { label: 'Escalate', icon: ArrowUpRight, variant: 'secondary' },

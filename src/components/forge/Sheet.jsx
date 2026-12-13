@@ -2,7 +2,7 @@
 // Forge Sheet — side drawer built on Radix Dialog
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { usePaneActive } from '@/lib/paneActive';
-import { X } from 'lucide-react';
+import { X } from '@/components/icons';
 
 const sideClasses = {
   right: 'fixed top-0 right-0 h-full w-full max-w-sm z-50 rounded-l-az-lg border-l border-line bg-surface-raised shadow-float',
