@@ -27,7 +27,7 @@ import { toast } from 'sonner';
 import {
   Swords, Clock, Coins, Activity, RefreshCw, ChevronDown, ChevronUp, MessageSquare, Scale,
   ShieldAlert, CheckCircle2, XCircle, AlertTriangle, Paperclip, Send,
-} from 'lucide-react';
+} from '@/components/icons';
 import { PageHead, StatCard, Empty, refusedBy } from '@/components/kit';
 import {
   Button, Card, CardBody, Tag, Segmented, Input, Textarea,

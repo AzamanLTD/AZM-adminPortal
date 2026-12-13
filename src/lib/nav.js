@@ -27,7 +27,7 @@ import {
   Percent, PiggyBank, QrCode, Scale, ScrollText, Server, Settings, ShieldCheck,
   Siren, SlidersHorizontal, Store, Swords, TrendingUp, UserCheck, UserCog, Users,
   Wallet, Workflow,
-} from 'lucide-react';
+} from '@/components/icons';
 
 export const DOMAINS = [
   {

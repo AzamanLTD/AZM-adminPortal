@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { Bot, Gift, Wallet, Receipt, Gauge, Zap, RefreshCw, TrendingUp } from 'lucide-react';
+import { Bot, Gift, Wallet, Receipt, Gauge, Zap, RefreshCw, TrendingUp } from '@/components/icons';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { readCfoInsights, readDiscountCandidates, readCfoAnalysis, money } from '@/lib/readers/system';

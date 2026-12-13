@@ -11,7 +11,7 @@
  */
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Users, Wifi, ShieldAlert, Landmark, AlertTriangle, TrendingUp, ChevronRight, Lock } from 'lucide-react';
+import { RefreshCw, Users, Wifi, ShieldAlert, Landmark, AlertTriangle, TrendingUp, ChevronRight, Lock } from '@/components/icons';
 import { useNavigate } from 'react-router-dom';
 import { getExecutiveSummary } from '@/lib/controlPlaneExecutiveApi';
 import { readExecutiveSummary, money } from '@/lib/readers/system';

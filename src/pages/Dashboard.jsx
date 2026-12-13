@@ -20,7 +20,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import {
   Swords, Users, Banknote, Coins, TrendingUp, Lock, Wallet, ShieldCheck, FileCheck, RefreshCw,
   ChevronRight, Utensils, Activity, CheckCircle2, ScanSearch,
-} from 'lucide-react';
+} from '@/components/icons';
 import { PageHead, StatCard, Empty, refusedBy } from '@/components/kit';
 import { Button, Card, CardBody, Segmented, Tag, AXIS, GRID } from '@/components/forge';
 import { useStats, useSystemHealth, useProfitBreakdown, useDineInOverview } from '@/lib/useAdminData';

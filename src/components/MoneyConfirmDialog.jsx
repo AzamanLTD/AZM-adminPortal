@@ -2,7 +2,7 @@
 // exact amounts, and that it cannot be undone (the words come from
 // lib/moneyConfirm). The confirm button is off while the decision is on its
 // way, and the dialog cannot be closed under it.
-import { AlertTriangle, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ShieldAlert } from '@/components/icons';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/forge';
 
 /**

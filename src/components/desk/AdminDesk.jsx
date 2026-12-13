@@ -4,7 +4,7 @@
  */
 import { useCallback, useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Palette, Settings, UserCog } from 'lucide-react';
+import { Palette, Settings, UserCog } from '@/components/icons';
 
 import { resolveNav } from '@/lib/nav';
 import { pageRefusal } from '@/lib/rights';

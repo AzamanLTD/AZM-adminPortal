@@ -1,7 +1,7 @@
 // src/components/forge/SlaTimer.jsx
 // Shared SLA timer — single 30s interval for all rows, not one per row.
 import { useState, useEffect, useRef } from 'react';
-import { Clock } from 'lucide-react';
+import { Clock } from '@/components/icons';
 import { getSLA } from '@/lib/disputes';
 
 const SLA_STYLES = {

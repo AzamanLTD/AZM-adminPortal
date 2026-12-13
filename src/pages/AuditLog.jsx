@@ -15,7 +15,7 @@
  */
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { FileText, Download, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Filter, X } from 'lucide-react';
+import { FileText, Download, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Filter, X } from '@/components/icons';
 import { PageHead, Empty } from '@/components/kit';
 import { Button, Card, CardBody, Tag, Segmented, Input } from '@/components/forge';
 import { useAuditPage } from '@/lib/readers/ops.hooks';

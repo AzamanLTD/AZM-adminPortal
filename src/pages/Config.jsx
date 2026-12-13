@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Smartphone, Zap, RefreshCw, Shield, Wallet, BellRing, Percent, Play, CheckCircle2, AlertTriangle, ImageOff, Landmark } from 'lucide-react';
+import { Smartphone, Zap, RefreshCw, Shield, Wallet, BellRing, Percent, Play, CheckCircle2, AlertTriangle, ImageOff, Landmark } from '@/components/icons';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { financialApi } from '@/lib/financialApi';

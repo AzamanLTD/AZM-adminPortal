@@ -12,7 +12,7 @@
  * the server's answer did not carry) says that it was not sent: it is never a
  * blank figure.
  */
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus } from '@/components/icons';
 
 const TONES = new Set(['go', 'hold', 'stop']);
 

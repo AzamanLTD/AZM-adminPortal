@@ -22,7 +22,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Bell, CheckCheck, ChevronDown, ChevronUp, ChevronRight, Wallet, Swords, Lock, PiggyBank,
   ShieldCheck, Store, Home, Circle, RefreshCw, CloudOff,
-} from 'lucide-react';
+} from '@/components/icons';
 import { PageHead, Empty } from '@/components/kit';
 import { Button, Card, Tag, Segmented } from '@/components/forge';
 import {

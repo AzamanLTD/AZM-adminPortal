@@ -15,7 +15,7 @@
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen } from '@/components/icons';
 
 import { sectionHref } from '@/lib/nav';
 

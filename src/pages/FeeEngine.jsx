@@ -16,7 +16,7 @@ import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowDown, ArrowUp, BarChart3, Calculator, History, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BarChart3, Calculator, History, Plus, RotateCcw, Save, Trash2 } from '@/components/icons';
 import { Button, Card, CardBody, CardHead, CardTitle, ConfirmDestructive, Field, Input, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import api from '@/lib/api';

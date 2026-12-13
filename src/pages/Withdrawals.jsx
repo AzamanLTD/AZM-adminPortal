@@ -25,7 +25,7 @@ import { toast } from 'sonner';
 import {
   AlertTriangle, CheckCircle2, CheckSquare, ChevronRight, Clock3, Coins, Inbox, RefreshCw, ShieldAlert, ShieldCheck,
   Snowflake, Square, Wallet, XCircle,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
   Field, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, STATUS, Tag, Textarea,

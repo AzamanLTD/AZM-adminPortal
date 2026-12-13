@@ -19,7 +19,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Calendar, Edit2, Layers, Plus, Power, Search, Target, Zap } from 'lucide-react';
+import { Calendar, Edit2, Layers, Plus, Power, Search, Target, Zap } from '@/components/icons';
 import {
   Button, Card, CardBody, CardHead, CardTitle, ConfirmDestructive, Dialog, DialogContent, DialogDescription,
   DialogFooter, DialogHeader, DialogTitle, Field, Input, Segmented, Tag,

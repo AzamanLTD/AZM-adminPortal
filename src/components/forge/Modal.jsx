@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { X } from 'lucide-react';
+import { X } from '@/components/icons';
 import { modalV, scrimV } from '@/lib/motion';
 import { KeyScope } from '@/lib/keys';
 import { cn } from '@/lib/utils';

@@ -19,7 +19,7 @@ import { toast } from 'sonner';
 import {
   BadgeCheck, ChevronLeft, ChevronRight, CreditCard, FileSearch, RefreshCw, Search, ShieldCheck, ShieldX,
   Store, UserCheck, Users as UsersIcon, UserX,
-} from 'lucide-react';
+} from '@/components/icons';
 import api from '@/lib/api';
 import { Button, Card, Input, Segmented, Skel, Tag, TableSkeleton } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';

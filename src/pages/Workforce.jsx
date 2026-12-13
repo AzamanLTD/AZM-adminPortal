@@ -6,7 +6,7 @@
  */
 import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, RefreshCw, ShieldCheck, UserCheck, UserX, Users, Building2, ListChecks, KeyRound, Wifi } from 'lucide-react';
+import { Plus, RefreshCw, ShieldCheck, UserCheck, UserX, Users, Building2, ListChecks, KeyRound, Wifi } from '@/components/icons';
 import { toast } from 'sonner';
 import { controlPlaneApi } from '@/lib/controlPlaneApi';
 import { useAuth } from '@/lib/AuthContext';

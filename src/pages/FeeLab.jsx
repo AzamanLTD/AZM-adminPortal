@@ -5,7 +5,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import {
     AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, FlaskConical, Landmark, RotateCcw, Save, Send, Trash2,
     TrendingUp, Upload, Wand2, XCircle,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
     AXIS, Button, Card, CardBody, CardHead, CardTitle, ChartTooltip, Dialog, DialogContent, DialogDescription,
     DialogFooter, DialogHeader, DialogTitle, Field, GRID, Input, Segmented, Tag, Textarea,

@@ -2,7 +2,7 @@
 // operations, QR codes, System config, Audit log, Staff and access, Control
 // plane and its Executive view). Nothing else imports this folder.
 import { useCallback, useState } from 'react';
-import { ShieldOff } from 'lucide-react';
+import { ShieldOff } from '@/components/icons';
 import api from '@/lib/api';
 import { readSusuList, refusalOf } from '@/lib/readers/system';
 import { sayCode } from '@/lib/codeWords';
