@@ -125,4 +125,12 @@ describe('the frozen amount on the rule tab', () => {
     expect(html).toContain('The frozen amount is not known');
     expect(html).not.toMatch(/\$0\.00/);
   });
+  it('an unknown frozen amount is a quiet note, not an amber alarm; a zero freeze stays red', () => {
+    const { frozenAmountUsdc: _gone, ...older } = TRADE;
+    const unknown = draw({ mayResolve: true, mayInject: false, trade: older }).html;
+    expect(unknown).toMatch(/i-banner--cool[^>]*>(?:(?!<\/div><\/div>).)*The frozen amount is not known/s);
+    expect(unknown).not.toContain('i-banner--hold');
+    const zero = draw({ mayResolve: true, mayInject: false, trade: { ...TRADE, frozenAmountUsdc: '0.00000000' } }).html;
+    expect(zero).toMatch(/i-banner--stop[^>]*>(?:(?!<\/div><\/div>).)*Nothing is frozen/s);
+  });
 });
