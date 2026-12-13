@@ -133,7 +133,7 @@ function FrozenNotice({ frozen }) {
     return <Notice tone="stop" icon={AlertTriangle}>Nothing is frozen for this dispute. The server refuses a ruling on it, so none is offered here.</Notice>;
   }
   return (
-    <Notice tone="hold" icon={AlertTriangle}>
+    <Notice tone="cool" icon={AlertTriangle}>
       {frozen.kind === 'none' ? 'The frozen amount is not known: the server sent none for this trade, and may refuse a ruling on it.'
         : frozen.kind === 'unreadable' ? 'The frozen amount is not known: what the server sent for it is not an amount.'
           : 'The frozen amount is not known: this server does not send it.'} The confirmation names each party&apos;s share.
@@ -364,7 +364,7 @@ export function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff
         onConfirm={sendRuling}
       >
         {ruling === 'SPLIT' && isExtremeSplit(buyerPct) && (
-          <p style={{ margin: 0, color: 'var(--hold)' }}>This split is outside 5–95%: it is sent as an override the server records.</p>
+          <p style={{ margin: 0, color: 'var(--text-2)' }}>This split is outside 5–95%: it is sent as an override the server records.</p>
         )}
         <p style={{ margin: 0, color: 'var(--text-2)' }}>{`Reason the parties are told: ${reason.trim()}`}</p>
       </MoneyConfirmDialog>
@@ -402,7 +402,7 @@ export default function WarRoom() {
 
       <div className="i-stat-row">
         <StatCard testId="war-disputes" label="In dispute" icon={Swords} loading={disputes.loading} refused={refusedBy(disputes.error)} failed={disputes.failed}
-          value={count(total)} tone={total ? 'stop' : 'neutral'}
+          value={count(total)} tone="neutral"
           hint={disputes.value && total !== null && total > items.length ? `Showing the newest ${items.length}` : 'Trades waiting for a ruling'} />
         <StatCard testId="war-older" label="Began over 4 h ago" icon={Clock} loading={disputes.loading} refused={refusedBy(disputes.error)} failed={disputes.failed}
           value={count(older)} tone={older ? 'hold' : 'neutral'} hint="Counted from when the trade began" />
