@@ -505,9 +505,20 @@ export const opsReads = {
   generalAuditLog: (params) => request(`/api/admin/audit-log/general${opsQuery(params)}`),
 };
 
+// ── Store rewards, admin side (backend routes/storeRewardsRoutes.js, platform.settings) ──
+export const storeRewardsAdmin = {
+  limits: () => request('/api/store-rewards/admin/limits'),
+  // body: a partial set of limits; the server validates each and answers the limits as saved.
+  updateLimits: (body) => request('/api/store-rewards/admin/limits', { method: 'PUT', body: JSON.stringify(body) }),
+  draws: (businessProfileId) => request(`/api/store-rewards/admin/draws${businessProfileId ? `?businessProfileId=${encodeURIComponent(businessProfileId)}` : ''}`),
+  // body: { businessProfileId, weekKey? }
+  runDraw: (body) => request('/api/store-rewards/admin/draws', { method: 'POST', body: JSON.stringify(body) }),
+  revokeGrant: (grantId, reason) => request(`/api/store-rewards/admin/grants/${encodeURIComponent(grantId)}/revoke`, { method: 'POST', body: JSON.stringify({ reason }) }),
+};
+
 export default {
   auth, admin, settings, feeProfiles, trades, users, kyc, withdrawals,
   payouts, vendors, tradeAccounts, warRoom, susuIncidents, susuAdmin,
   proofOfResidency, versionGate, auditLog, aiOps, twoFactor,
-  businessKyb, escrow, businesses, paymentHealth, storefronts, qr,
+  businessKyb, escrow, businesses, paymentHealth, storefronts, qr, storeRewardsAdmin,
 };

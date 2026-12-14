@@ -23,7 +23,7 @@
 
 import {
   Banknote, Bell, Bot, Building2, Database, FileCheck, FlaskConical,
-  Gauge, House, Landmark, Layers, LayoutDashboard, Lock, MapPin, Network, Palette,
+  Gauge, Gift, House, Landmark, Layers, LayoutDashboard, Lock, MapPin, Network, Palette,
   Percent, PiggyBank, QrCode, Scale, ScrollText, Server, Settings, ShieldCheck,
   Siren, SlidersHorizontal, Store, Swords, TrendingUp, UserCheck, UserCog, Users,
   Wallet, Workflow,
@@ -109,6 +109,9 @@ export const DOMAINS = [
       ] },
       { id: 'storefronts', label: 'Storefronts', icon: Store, items: [
         { to: '/storefronts', label: 'Storefronts', icon: Store },
+      ] },
+      { id: 'store-rewards', label: 'Store rewards', icon: Gift, items: [
+        { to: '/store-rewards', label: 'Store rewards', icon: Gift },
       ] },
       { id: 'qr', label: 'QR codes', icon: QrCode, items: [
         { to: '/qr-forge', label: 'QR codes', icon: QrCode },

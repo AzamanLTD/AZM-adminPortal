@@ -32,7 +32,7 @@ describe('the map', () => {
     expect(sectionIds('operations')).toEqual(['disputes', 'susu', 'control-plane', 'ai-ops']);
     expect(sectionIds('compliance')).toEqual(['business-kyb', 'users', 'residency']);
     expect(sectionIds('money')).toEqual(['revenue', 'withdrawals', 'pools', 'fees', 'rules']);
-    expect(sectionIds('merchants')).toEqual(['businesses', 'storefronts', 'qr']);
+    expect(sectionIds('merchants')).toEqual(['businesses', 'storefronts', 'store-rewards', 'qr']);
     expect(sectionIds('settings')).toEqual(['platform', 'team', 'look']);
   });
 
@@ -94,6 +94,7 @@ describe('where an address is on the map', () => {
     expect(at('/escrow-disputes')).toEqual(['operations', 'disputes', '/escrow-disputes']);
     expect(at('/fee-profiles')).toEqual(['money', 'fees', '/fee-profiles']);
     expect(at('/smart-escrow')).toEqual(['money', 'rules', '/smart-escrow']);
+    expect(at('/store-rewards')).toEqual(['merchants', 'store-rewards', '/store-rewards']);
     expect(at('/appearance')).toEqual(['settings', 'look', '/appearance']);
   });
 
