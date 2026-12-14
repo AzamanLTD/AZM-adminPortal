@@ -12,7 +12,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ToggleLeft, Percent } from 'lucide-react';
+import { ToggleLeft, Percent } from '@/components/icons';
 import api from '@/lib/api';
 import { financialApi } from '@/lib/financialApi';
 import { useAuth } from '@/lib/AuthContext';

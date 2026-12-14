@@ -134,6 +134,7 @@ import {
   SwordsIcon as HSwords,
   TargetIcon as HTarget,
   TimerIcon as HTimer,
+  ToggleLeftIcon as HToggleLeft,
   Delete02Icon as HTrash2,
   TrendingDownIcon as HTrendingDown,
   TrendingUpIcon as HTrendingUp,
@@ -307,6 +308,7 @@ export const Sun = make(HSun, 'Sun');
 export const Swords = make(HSwords, 'Swords');
 export const Target = make(HTarget, 'Target');
 export const Timer = make(HTimer, 'Timer');
+export const ToggleLeft = make(HToggleLeft, 'ToggleLeft');
 export const Trash2 = make(HTrash2, 'Trash2');
 export const TrendingDown = make(HTrendingDown, 'TrendingDown');
 export const TrendingUp = make(HTrendingUp, 'TrendingUp');
