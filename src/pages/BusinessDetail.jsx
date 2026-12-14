@@ -7,6 +7,7 @@
  *   GET  /api/admin/marketplace-businesses/:id        users.view   the full profile (by the uuid from that row)
  *   POST /api/admin/businesses/:bizId/suspend         business.manage   { reason }
  *   POST /api/admin/businesses/:bizId/unsuspend       business.manage
+ *   PATCH /api/admin/businesses/:bizId/till           business.manage   { cashAllowed }: the admin's cash-at-the-till switch
  *   GET  /api/admin/businesses/:bizId/{orders,employees,hotel/…,restaurant/…,transit/…}
  *        the operations tabs: the server has none of these yet (404), and the
  *        tabs say so.
@@ -24,6 +25,7 @@ import { businesses as bizApi } from '@/lib/api';
 import { Button, Card, STATUS, Segmented, Skel, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
+import { AdminTillCash } from '@/components/compliance/AdminTillCash';
 import { useRights } from '@/components/compliance/useRights';
 import {
   CATEGORY_LABELS, CONTACTS_HIDDEN, day, failureText, findBusinessRow, ghs, isMissingRoute, moment, ownerContacts, readBusinessProfile,
@@ -369,6 +371,9 @@ export default function BusinessDetail() {
                 .filter(([, n]) => n != null).map(([l, n]) => `${n} ${l}`).join(' · ')}
             </p>
           </section>
+
+          <AdminTillCash bizId={row.bizId} name={p.businessName} cashAllowed={p.adminCashAllowed}
+            may={may} why={rights.why('business.manage')} onRefused={(e) => rights.heard('business.manage', e)} />
         </>
       )}
 

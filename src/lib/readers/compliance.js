@@ -11,6 +11,7 @@
 // =============================================================================
 
 import { mayOffer } from '../rights';
+import { readAdminCashAllowed } from '../tillSwitches';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' ? v : null);
@@ -533,6 +534,9 @@ export function readBusinessProfile(body) {
     suspendReason: str(b.suspendReason),
     isPausedByOwner: b.isPausedByOwner === true,
     storefrontDisabled: b.storefrontDisabled === true,
+    // The admin's per-business cash-at-the-till switch (businessMeta.adminTill;
+    // absent means allowed). null when the server did not send businessMeta.
+    adminCashAllowed: readAdminCashAllowed(b),
     isPubliclyDiscoverable: bool(b.isPubliclyDiscoverable),
     totalEscrows: int(b.totalEscrows),
     completedEscrows: int(b.completedEscrows),
