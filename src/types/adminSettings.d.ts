@@ -45,6 +45,9 @@ export interface AdminSettings {
   smartEscrowFeePct: number;
   escrowDraftExpiryHours: number;
   escrowFundedExpiryDays: number;
+  /** Ride (AZM-backend#475): absent on an older server. */
+  rideArrivalMinMinutes?: number | null;
+  rideSettleDelayMinutes?: number | null;
   [key: string]: unknown;
 }
 
@@ -92,4 +95,6 @@ export interface AdminSettingsUpdate {
   nativeGhsPurchaseEnabled?: boolean;
   stayFolioEnabled?: boolean;
   smartEscrowFeePctGhs?: number | null;
+  rideArrivalMinMinutes?: number;
+  rideSettleDelayMinutes?: number;
 }
