@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, Flag, RotateCcw, Save, Timer } from 'lucide-react';
+import { AlertTriangle, Flag, RotateCcw, Save, Timer } from '@/components/icons';
 import { Button, Card, CardBody, Field, Input, Tag } from '@/components/forge';
 import { Failed, PageHead, StatCard } from '@/components/kit';
 import api from '@/lib/api';

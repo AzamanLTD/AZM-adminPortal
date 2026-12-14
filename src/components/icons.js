@@ -53,6 +53,7 @@ import {
   FileTextIcon as HFileText,
   FileXIcon as HFileX,
   FilterIcon as HFilter,
+  Flag01Icon as HFlag,
   FlameIcon as HFlame,
   FuelStationIcon as HFuel,
   FlaskConicalIcon as HFlaskConical,
@@ -227,6 +228,7 @@ export const FileSearch = make(HFileSearch, 'FileSearch');
 export const FileText = make(HFileText, 'FileText');
 export const FileX = make(HFileX, 'FileX');
 export const Filter = make(HFilter, 'Filter');
+export const Flag = make(HFlag, 'Flag');
 export const Flame = make(HFlame, 'Flame');
 export const Fuel = make(HFuel, 'Fuel');
 export const FlaskConical = make(HFlaskConical, 'FlaskConical');
