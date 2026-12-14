@@ -1,0 +1,78 @@
+/* ── Overview: the landing page, a control room ─────────────────────────────
+   Two tones only: the page ground and the surface of its cards. Colour is for
+   status and sits in a Tag. No glow, no shadow at rest, no looping motion.
+   The layout answers to the width of its own pane (container queries), since
+   the desk can hold this page beside others. */
+.ov { container-type: inline-size; container-name: ov; display: grid; gap: 24px; min-width: 0; }
+
+/* "Needs a human now": one strip across the top, a chip per waiting queue. */
+.ov-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 10px 12px 10px 16px; border: 1px solid var(--line); border-radius: var(--r4);
+  background: var(--surface-sunk); min-width: 0;
+}
+.ov-strip__lead { display: flex; align-items: center; gap: 8px; font: 600 14px/1.3 var(--font); color: var(--text); margin-right: 4px; }
+.ov-strip__chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; flex: 1; }
+.ov-chip {
+  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px;
+  border: 1px solid var(--line-firm); border-radius: var(--rp); background: var(--surface);
+  color: var(--text); font: 500 13px/1 var(--font); cursor: pointer; white-space: nowrap;
+  transition: background-color var(--t-hover) var(--ease);
+}
+.ov-chip__n { font-variant-numeric: tabular-nums; font-weight: 600; }
+.ov-chip--muted { color: var(--text-3); border-style: dashed; }
+.ov-chip:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .ov-chip:hover { background: var(--surface-sunk); } }
+
+/* The grid of panels. One column in a narrow pane, twelve in a wide one. */
+.ov-grid { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.ov-grid > * { min-width: 0; }
+@container ov (min-width: 880px) {
+  .ov-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .ov-span-8 { grid-column: span 8; }
+  .ov-span-7 { grid-column: span 7; }
+  .ov-span-6 { grid-column: span 6; }
+  .ov-span-5 { grid-column: span 5; }
+  .ov-span-4 { grid-column: span 4; }
+  .ov-span-12 { grid-column: span 12; }
+}
+
+/* A panel: a head with a name, and a card that fills the rest. */
+.ov-panel { display: grid; grid-template-rows: auto 1fr; gap: 12px; min-width: 0; }
+.ov-panel__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 12px; }
+.ov-top { align-self: start; }
+.ov-panel__lede { margin: 2px 0 0; font: 400 13px/1.4 var(--font); color: var(--text-3); }
+
+/* A figure and its name, in a row of them. */
+.ov-figs { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r4); overflow: hidden; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
+.ov-fig { background: var(--surface); padding: 14px 16px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ov-fig__label { font: 500 13px/1.3 var(--font); color: var(--text-3); }
+.ov-fig__value { font: 600 22px/1.2 var(--font); letter-spacing: -0.01em; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ov-fig__value[data-unknown] { color: var(--text-3); }
+.ov-fig__note { font: 400 12px/1.4 var(--font); color: var(--text-3); }
+
+/* Platform health rows: a label, its words, and when. */
+.ov-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.ov-state__words { font: 600 15px/1.3 var(--font); color: var(--text); }
+
+/* The five verticals. */
+.ov-verticals { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
+.ov-vt { display: grid; align-content: start; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r4); background: var(--surface); min-width: 0; }
+.ov-vt__head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* A squircle well: a rounder corner than the cards, the same on every tile. */
+.ov-well { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 32%; background: var(--surface-sunk); color: var(--text-2); }
+.ov-vt__name { font: 600 15px/1.25 var(--font); color: var(--text); }
+.ov-vt__what { font: 400 12px/1.3 var(--font); color: var(--text-3); }
+.ov-vt__rows { display: grid; gap: 6px; margin: 0; }
+.ov-vt__rows > div { display: flex; justify-content: space-between; gap: 8px; font: 400 13px/1.4 var(--font); }
+.ov-vt__rows dt { color: var(--text-3); }
+.ov-vt__rows dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; font-weight: 500; }
+.ov-vt__rows dd[data-unknown] { color: var(--text-3); font-weight: 400; }
+.ov-vt__foot { font: 400 12px/1.4 var(--font); color: var(--text-3); }
+
+/* A row of the audit list. */
+.ov-audit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ov-audit:first-child { border-top: 0; padding-top: 0; }
+.ov-audit__what { font: 500 14px/1.35 var(--font); color: var(--text); overflow-wrap: anywhere; }
+.ov-audit__who { grid-column: 1; font: 400 13px/1.35 var(--font); color: var(--text-3); overflow-wrap: anywhere; }
+.ov-audit__when { grid-row: 1; grid-column: 2; font: 400 13px/1.35 var(--font); color: var(--text-3); white-space: nowrap; }
