@@ -94,6 +94,11 @@ function Item({ title, meta, end }) {
  * @param {any} [props.summary]   the row from the list of people
  * @param {() => void} props.onClose
  */
+/** "5 good · 2 bad"; a count the server did not send is a dash, never 0; null when no review figures came at all. */
+export function reviewsText(user) {
+  return user.positiveReviews != null ? `${user.positiveReviews} good · ${user.negativeReviews ?? '—'} bad` : null;
+}
+
 export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   const qc = useQueryClient();
   const rights = useRights();
@@ -273,7 +278,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
               </Block>
               <Block title="Trading" facts>
                 <Fact label="Trades completed" value={record.user.tradesCompleted} />
-                <Fact label="Reviews" value={record.user.positiveReviews != null ? `${record.user.positiveReviews} good · ${record.user.negativeReviews ?? 0} bad` : null} />
+                <Fact label="Reviews" value={reviewsText(record.user)} />
                 {(who.role === 'VENDOR' || who.role === 'ADMIN') && <>
                   <Fact label="Vendor level" value={words(record.user.vendorLevel)} />
                   <Fact label="Volume" value={usdc(record.user.totalVolumeUsdc)} />

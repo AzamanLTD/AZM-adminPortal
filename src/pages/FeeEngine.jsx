@@ -89,6 +89,17 @@ const LABELS = {
   fiatWithdrawalFeePct: 'Fallback cash-out fee', cryptoWithdrawalFeePct: 'Crypto gas fee setting', baseExitFeePct: 'Base exit fee',
 };
 
+/** What a box holds as a number; null when it is blank or not a number (never 0). */
+export function typedNumber(text) {
+  return String(text ?? '').trim() === '' || !Number.isFinite(Number(text)) ? null : Number(text);
+}
+
+/** The share of the fee Azaman keeps when the vendor's share is `vendorShare` percent; a dash while the box is blank. */
+export function azamanKeeps(vendorShare) {
+  const share = typedNumber(vendorShare);
+  return share === null ? '—' : `${Number((100 - share).toFixed(2))}%`;
+}
+
 export default function FeeEngine() {
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -181,8 +192,7 @@ export default function FeeEngine() {
   /** @param {string} key @param {string} v */
   const set = (key, v) => { setForm((f) => ({ .../** @type {Record<string, string>} */ (f), [key]: v })); setProblem(null); };
   const draft = checked && checked.ok ? /** @type {{ values: Record<string, number> }} */ (checked).values : {};
-  const under = Number(form.vendorShareUnder1k) || 0;
-  const over = Number(form.vendorShareOver1k) || 0;
+
 
   return (
     <div>
@@ -209,9 +219,9 @@ export default function FeeEngine() {
             <CardBody className="i-rows" style={ROWS_BODY}>
               <ReadOnlyRow label="Trade fee, other methods" value={fractionPct(saved.p2pFeePct)} note="Per-method rates and this default are published from the Fee Lab." />
               <SettingRow label={LABELS.vendorShareUnder1k} unit="%" value={form.vendorShareUnder1k} onChange={(v) => set('vendorShareUnder1k', v)}
-                note={`Trades under ${usdc(Number(form.tierThreshold) || 0)}: Azaman keeps ${Number((100 - under).toFixed(2))}% of the fee.`} />
+                note={`Trades under ${typedNumber(form.tierThreshold) === null ? '—' : usdc(typedNumber(form.tierThreshold))}: Azaman keeps ${azamanKeeps(form.vendorShareUnder1k)} of the fee.`} />
               <SettingRow label={LABELS.vendorShareOver1k} unit="%" value={form.vendorShareOver1k} onChange={(v) => set('vendorShareOver1k', v)}
-                note={`Trades at or over the threshold: Azaman keeps ${Number((100 - over).toFixed(2))}% of the fee.`} />
+                note={`Trades at or over the threshold: Azaman keeps ${azamanKeeps(form.vendorShareOver1k)} of the fee.`} />
               <SettingRow label={LABELS.tierThreshold} unit="USD" value={form.tierThreshold} onChange={(v) => set('tierThreshold', v)} note="The trade size where the second split starts." />
               <SettingRow label={LABELS.vendorMinCollateral} unit="USD" value={form.vendorMinCollateral} onChange={(v) => set('vendorMinCollateral', v)} note="What a vendor must hold in their trading pool to post an ad. Not a fee." />
             </CardBody>
