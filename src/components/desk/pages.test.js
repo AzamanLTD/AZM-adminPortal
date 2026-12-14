@@ -18,7 +18,7 @@ describe('which page an address belongs to', () => {
     const routed = ['/', '/control-plane', '/control-plane/executive', '/control-plane/workforce', '/profits', '/pools',
       '/fee-engine', '/money-settings', '/fee-lab', '/fee-profiles', '/smart-escrow', '/war-room', '/escrow-disputes',
       '/susu', '/susu-incidents', '/residency-queue', '/business-kyb', '/storefronts', '/businesses', '/notifications',
-      '/users', '/withdrawals', '/audit-log', '/config', '/ai-ops', '/qr-forge', '/appearance'];
+      '/users', '/withdrawals', '/audit-log', '/config', '/ai-ops', '/qr-forge', '/store-rewards', '/appearance'];
     const listed = DOMAINS.flatMap((d) => d.groups.flatMap((g) => g.items.map((i) => i.to)));
     expect([...listed].sort()).toEqual([...routed].sort());
   });

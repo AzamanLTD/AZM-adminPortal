@@ -39,6 +39,7 @@ const EscrowDisputes = lazy(() => import('@/pages/EscrowDisputes'));
 const Businesses = lazy(() => import('@/pages/Businesses'));
 const Storefronts = lazy(() => import('@/pages/Storefronts'));
 const BusinessDetail = lazy(() => import('@/pages/BusinessDetail'));
+const StoreRewards = lazy(() => import('@/pages/StoreRewards'));
 const Appearance = lazy(() => import('@/pages/Appearance'));
 
 function RouteLoader() {
@@ -90,6 +91,7 @@ const AdminPages = memo(function AdminPages({ location }) {
         <Route path="/config" element={<Page><Config /></Page>} />
         <Route path="/ai-ops" element={<Page><AiOps /></Page>} />
         <Route path="/qr-forge" element={<Page><QrForge /></Page>} />
+        <Route path="/store-rewards" element={<Page><StoreRewards /></Page>} />
         <Route path="/appearance" element={<Page><Appearance /></Page>} />
         <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
