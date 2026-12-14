@@ -34,7 +34,7 @@ export const DOMAINS = [
     id: 'home', label: 'Home', icon: House, verticals: null,
     groups: [
       { id: 'today', label: 'Today', icon: LayoutDashboard, items: [
-        { to: '/', label: 'Command center', icon: LayoutDashboard },
+        { to: '/', label: 'Overview', icon: LayoutDashboard },
       ] },
       { id: 'executive', label: 'Executive view', icon: Gauge, items: [
         { to: '/control-plane/executive', label: 'Executive view', icon: Gauge },

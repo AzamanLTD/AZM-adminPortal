@@ -9,8 +9,10 @@ import Login from '@/pages/Login';
 import { Toaster } from 'sonner';
 import { ThemeProvider, useTheme } from '@/lib/theme';
 import { useAdminRealtime } from '@/hooks/useAdminRealtime';
+import { classicOverviewOn } from '@/lib/overview';
 
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
+const Overview = lazy(() => import('@/pages/Overview'));
 const ControlPlane = lazy(() => import('@/pages/ControlPlane'));
 const ExecutiveControlPlane = lazy(() => import('@/pages/ExecutiveControlPlane'));
 const Workforce = lazy(() => import('@/pages/Workforce'));
@@ -48,6 +50,11 @@ function Page({ children }) {
   return <ErrorBoundary><Suspense fallback={<RouteLoader />}>{children}</Suspense></ErrorBoundary>;
 }
 
+/** The landing page: the Overview, or the old Command center while the rollback switch is on (lib/overview.js). */
+function Landing() {
+  return classicOverviewOn() ? <Dashboard /> : <Overview />;
+}
+
 /**
  * Every page of the portal, for one address. The desk draws this once for
  * each open sheet, each with that sheet's own address (components/desk), so
@@ -56,7 +63,7 @@ function Page({ children }) {
 const AdminPages = memo(function AdminPages({ location }) {
   return (
     <Routes location={location}>
-        <Route path="/" element={<Page><Dashboard /></Page>} />
+        <Route path="/" element={<Page><Landing /></Page>} />
         <Route path="/control-plane" element={<Page><ControlPlane /></Page>} />
         <Route path="/control-plane/executive" element={<Page><ExecutiveControlPlane /></Page>} />
         <Route path="/control-plane/workforce" element={<Page><Workforce /></Page>} />

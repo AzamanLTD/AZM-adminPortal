@@ -14,12 +14,14 @@ import {
   BadgeCheckIcon as HBadgeCheck,
   BanIcon as HBan,
   BanknoteIcon as HBanknote,
+  BedIcon as HBed,
   ChartBarLineIcon as HBarChart3,
   BellIcon as HBell,
   BellRingIcon as HBellRing,
   BotIcon as HBot,
   Building03Icon as HBuilding2,
   CalculatorIcon as HCalculator,
+  Car01Icon as HCar,
   CalendarIcon as HCalendar,
   CalendarClockIcon as HCalendarClock,
   CalendarDaysIcon as HCalendarDays,
@@ -52,6 +54,7 @@ import {
   FileXIcon as HFileX,
   FilterIcon as HFilter,
   FlameIcon as HFlame,
+  FuelStationIcon as HFuel,
   FlaskConicalIcon as HFlaskConical,
   GaugeIcon as HGauge,
   GiftIcon as HGift,
@@ -117,6 +120,7 @@ import {
   ShieldOffIcon as HShieldOff,
   ShieldXIcon as HShieldX,
   ShirtIcon as HShirt,
+  ShoppingBag01Icon as HShoppingBag,
   ShoppingCartIcon as HShoppingCart,
   SigmaIcon as HSigma,
   SirenIcon as HSiren,
@@ -183,6 +187,7 @@ export const ArrowUpRight = make(HArrowUpRight, 'ArrowUpRight');
 export const BadgeCheck = make(HBadgeCheck, 'BadgeCheck');
 export const Ban = make(HBan, 'Ban');
 export const Banknote = make(HBanknote, 'Banknote');
+export const Bed = make(HBed, 'Bed');
 export const BarChart3 = make(HBarChart3, 'BarChart3');
 export const Bell = make(HBell, 'Bell');
 export const BellRing = make(HBellRing, 'BellRing');
@@ -202,6 +207,7 @@ export const ChevronLeft = make(HChevronLeft, 'ChevronLeft');
 export const ChevronRight = make(HChevronRight, 'ChevronRight');
 export const ChevronUp = make(HChevronUp, 'ChevronUp');
 export const Circle = make(HCircle, 'Circle');
+export const Car = make(HCar, 'Car');
 export const Clock = make(HClock, 'Clock');
 export const Clock3 = make(HClock3, 'Clock3');
 export const CloudOff = make(HCloudOff, 'CloudOff');
@@ -221,6 +227,7 @@ export const FileText = make(HFileText, 'FileText');
 export const FileX = make(HFileX, 'FileX');
 export const Filter = make(HFilter, 'Filter');
 export const Flame = make(HFlame, 'Flame');
+export const Fuel = make(HFuel, 'Fuel');
 export const FlaskConical = make(HFlaskConical, 'FlaskConical');
 export const Gauge = make(HGauge, 'Gauge');
 export const Gift = make(HGift, 'Gift');
@@ -286,6 +293,7 @@ export const ShieldCheck = make(HShieldCheck, 'ShieldCheck');
 export const ShieldOff = make(HShieldOff, 'ShieldOff');
 export const ShieldX = make(HShieldX, 'ShieldX');
 export const Shirt = make(HShirt, 'Shirt');
+export const ShoppingBag = make(HShoppingBag, 'ShoppingBag');
 export const ShoppingCart = make(HShoppingCart, 'ShoppingCart');
 export const Sigma = make(HSigma, 'Sigma');
 export const Siren = make(HSiren, 'Siren');
