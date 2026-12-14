@@ -92,5 +92,6 @@ export const adminSettingsUpdateSchema = z.object({
   // escrow fee as a fraction, or null to follow smartEscrowFeePct.
   sharedBillsEnabled: z.boolean().optional(),
   nativeGhsPurchaseEnabled: z.boolean().optional(),
+  stayFolioEnabled: z.boolean().optional(),
   smartEscrowFeePctGhs: percentage.nullable().optional(),
 }).strict();

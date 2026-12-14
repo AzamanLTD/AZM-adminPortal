@@ -7,7 +7,7 @@ import { adminSettingsUpdateSchema } from './settingsContracts';
 
 describe('the money switches offered', () => {
   it('are the two the settings route writes, each saying what on and off do', () => {
-    expect(MONEY_SWITCHES.map((s) => s.key)).toEqual(['sharedBillsEnabled', 'nativeGhsPurchaseEnabled']);
+    expect(MONEY_SWITCHES.map((s) => s.key)).toEqual(['sharedBillsEnabled', 'nativeGhsPurchaseEnabled', 'stayFolioEnabled']);
     for (const s of MONEY_SWITCHES) {
       expect(s.label).toBeTruthy();
       expect(s.whenOn.length).toBeGreaterThan(40);
@@ -25,6 +25,8 @@ describe('the money switches offered', () => {
 
   it('every field it sends passes the strict update schema', () => {
     expect(() => adminSettingsUpdateSchema.parse({ sharedBillsEnabled: true })).not.toThrow();
+    expect(() => adminSettingsUpdateSchema.parse({ stayFolioEnabled: false })).not.toThrow();
+    expect(() => adminSettingsUpdateSchema.parse({ stayFolioEnabled: 1 })).toThrow();
     expect(() => adminSettingsUpdateSchema.parse({ nativeGhsPurchaseEnabled: false })).not.toThrow();
     expect(() => adminSettingsUpdateSchema.parse({ smartEscrowFeePctGhs: 0.015 })).not.toThrow();
     expect(() => adminSettingsUpdateSchema.parse({ smartEscrowFeePctGhs: null })).not.toThrow();
@@ -36,8 +38,8 @@ describe('the money switches offered', () => {
 
 describe('reading GET /api/admin/settings', () => {
   it('reads the switches and both fees as the server sent them', () => {
-    const r = readMoneySwitches({ success: true, settings: { sharedBillsEnabled: true, nativeGhsPurchaseEnabled: false, smartEscrowFeePct: 0.02, smartEscrowFeePctGhs: 0.015 } });
-    expect(r).toEqual({ switches: { sharedBillsEnabled: true, nativeGhsPurchaseEnabled: false }, escrowFeePct: 0.02, escrowFeePctGhs: 0.015, ghsFeeReported: true });
+    const r = readMoneySwitches({ success: true, settings: { sharedBillsEnabled: true, nativeGhsPurchaseEnabled: false, stayFolioEnabled: true, smartEscrowFeePct: 0.02, smartEscrowFeePctGhs: 0.015 } });
+    expect(r).toEqual({ switches: { sharedBillsEnabled: true, nativeGhsPurchaseEnabled: false, stayFolioEnabled: true }, escrowFeePct: 0.02, escrowFeePctGhs: 0.015, ghsFeeReported: true });
   });
 
   it('a switch the server did not send is not reported, never off', () => {

@@ -71,7 +71,7 @@ function drawConfirm(change, opts = {}) {
 }
 
 const STATE = {
-  switches: { sharedBillsEnabled: false, nativeGhsPurchaseEnabled: true },
+  switches: { sharedBillsEnabled: false, nativeGhsPurchaseEnabled: true, stayFolioEnabled: false },
   escrowFeePct: 0.02, escrowFeePctGhs: null, ghsFeeReported: true,
 };
 
@@ -88,8 +88,10 @@ describe('the section shows what the server sent', () => {
     expect(html).toContain('Cedi store purchases');
     expect(html).toMatch(/data-switch="sharedBillsEnabled".*?Off/);
     expect(html).toMatch(/data-switch="nativeGhsPurchaseEnabled".*?On/);
+    expect(html).toContain('Room bills for hotel stays');
+    expect(html).toMatch(/data-switch="stayFolioEnabled".*?Off/);
     expect(html).toContain('Same as the USDC escrow fee (2%)');
-    expect(h.buttons.map((b) => b.label)).toEqual(['Turn on', 'Turn off', 'Save the cedi escrow fee']);
+    expect(h.buttons.map((b) => b.label)).toEqual(['Turn on', 'Turn off', 'Turn on', 'Save the cedi escrow fee']);
   });
 
   it('a switch an older server does not report offers nothing and says why', () => {

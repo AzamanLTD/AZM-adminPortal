@@ -12,7 +12,7 @@
 
 /**
  * @typedef {{
- *   key: 'sharedBillsEnabled' | 'nativeGhsPurchaseEnabled',
+ *   key: 'sharedBillsEnabled' | 'nativeGhsPurchaseEnabled' | 'stayFolioEnabled',
  *   label: string,
  *   whenOn: string,
  *   whenOff: string,
@@ -35,6 +35,13 @@ export const MONEY_SWITCHES = Object.freeze([
     whenOn: 'Customers can pay for store orders from their cedi wallet. The cedis are held in a cedi escrow until the order is released, refunded or disputed, and the store is paid in cedis.',
     whenOff: 'No new cedi escrow can be created or funded. Cedi escrows already funded can still be released, refunded or disputed, so no held cedis are stranded.',
     needs: null,
+  }),
+  Object.freeze({
+    key: /** @type {const} */ ('stayFolioEnabled'),
+    label: 'Room bills for hotel stays',
+    whenOn: 'A checked-in hotel stay runs one bill in cedis. The hotel adds charges to it, a restaurant table can be charged to the room, and the guest orders room service on it from the app. At checkout the guests pay it in the app, together or split, or in cash at the desk. Checkout waits until it is paid.',
+    whenOff: 'No new room bill is opened and nothing can be charged to a room. A room bill opened while the switch was on still has to be paid before checkout, so nothing a guest owes is written off.',
+    needs: 'The server must include backend change AzamanLTD/AZM-backend#474 before this switch can be read or saved.',
   }),
 ]);
 
