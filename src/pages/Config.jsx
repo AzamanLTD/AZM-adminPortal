@@ -221,7 +221,7 @@ function Payouts() {
                   {lastRun.ran ? <CheckCircle2 size={16} strokeWidth={1.75} /> : <AlertTriangle size={16} strokeWidth={1.75} />}
                   <div className="i-banner__body">
                     {lastRun.ran
-                      ? `${lastRun.processed ?? 0} paid, ${lastRun.flagged ?? 0} flagged for review, ${lastRun.unknownOutcome ?? 0} waiting on the provider.`
+                      ? batchSummary(lastRun)
                       : lastRun.parked ? `Parked: nothing was paid (${lastRun.parkedReason || 'no reason given'}).` : (lastRun.message || 'The batch did not run.')}
                   </div>
                 </div>
@@ -394,6 +394,11 @@ function TwoFactor() {
       </Card>
     </section>
   );
+}
+
+/** What a batch run did, in words. A count the server did not send is a dash, never 0. */
+export function batchSummary(run) {
+  return `${run.processed ?? '—'} paid, ${run.flagged ?? '—'} flagged for review, ${run.unknownOutcome ?? '—'} waiting on the provider.`;
 }
 
 export default function Config() {

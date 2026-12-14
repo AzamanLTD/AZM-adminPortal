@@ -283,7 +283,7 @@ export default function BusinessDetail() {
           failed={row.totalEscrows == null} />
         <StatCard label="Escrow volume" icon={TrendingUp} value={usdc(row.totalVolumeUsdc)} hint="USDC, all time" failed={row.totalVolumeUsdc == null} />
         <StatCard label="Rating" icon={Star} loading={profileQ.isLoading} failed={profileQ.isError || (profileQ.isSuccess && !p)}
-          value={p ? (p.reviewCount ? `${(p.averageRating ?? 0).toFixed(2)} ★` : 'No reviews') : null}
+          value={p ? (p.reviewCount ? (p.averageRating == null ? '—' : `${p.averageRating.toFixed(2)} ★`) : 'No reviews') : null}
           hint={p?.reviewCount ? `${p.reviewCount} review${p.reviewCount === 1 ? '' : 's'}` : undefined} />
         <StatCard label="Followers" icon={Users} loading={profileQ.isLoading} failed={profileQ.isError || (profileQ.isSuccess && (!p || p.counts.followers == null))}
           value={p?.counts.followers != null ? p.counts.followers.toLocaleString('en-US') : null} />
