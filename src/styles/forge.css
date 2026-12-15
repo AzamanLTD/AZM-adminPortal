@@ -169,7 +169,8 @@ body {
 .f-tag--ok   { color: var(--go);   background: var(--go-bg); }
 .f-tag--warn { color: var(--hold); background: var(--hold-bg); }
 .f-tag--bad  { color: var(--stop); background: var(--stop-bg); }
-.f-tag--info { color: var(--cool); background: var(--cool-bg); }
+.f-tag--info { color: var(--text-2); background: var(--surface-sunk); }
+.f-tag--info > i { background: var(--cool); }
 
 /* ---------- Field ---------------------------------------------------------- */
 .f-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
