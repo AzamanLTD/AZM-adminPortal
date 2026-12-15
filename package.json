@@ -10,6 +10,7 @@
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc -p ./jsconfig.json",
     "preview": "vite preview",
+    "demo": "vite --mode demo --port 5192 --strictPort --open /e2e/demo.html",
     "test": "vitest run src e2e/real/lib",
     "test:real": "vitest run --config e2e/real/vitest.config.js"
   },
