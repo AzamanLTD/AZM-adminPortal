@@ -76,3 +76,36 @@
 .ov-audit__what { font: 500 14px/1.35 var(--font); color: var(--text); overflow-wrap: anywhere; }
 .ov-audit__who { grid-column: 1; font: 400 13px/1.35 var(--font); color: var(--text-3); overflow-wrap: anywhere; }
 .ov-audit__when { grid-row: 1; grid-column: 2; font: 400 13px/1.35 var(--font); color: var(--text-3); white-space: nowrap; }
+
+/* ── The forge head: a picture and one sentence, on the sunk tone ────────── */
+.fh {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px; min-width: 0;
+  padding: 16px 24px; border-radius: var(--r5); background: var(--surface-sunk);
+}
+.fh__text { display: grid; gap: 8px; min-width: 0; }
+.fh__kicker {
+  display: inline-flex; align-items: center; gap: 8px; justify-self: start; height: 24px; padding: 0 12px 0 10px;
+  border-radius: var(--rp); background: var(--accent-soft); color: var(--accent-ink); font: 600 12px/1 var(--font);
+}
+.fh__kicker > i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.fh__line { margin: 0; font: 600 18px/1.3 var(--font); color: var(--text); overflow-wrap: anywhere; }
+.fh__line[data-kind='waiting'] { color: var(--hold); }
+.fh__line[data-kind='unchecked'] { color: var(--text-2); font-weight: 500; }
+.fh-art { flex: none; width: clamp(120px, 18cqw, 200px); height: auto; overflow: visible; }
+@container ov (max-width: 560px) { .fh { padding: 12px 16px; } .fh-art { display: none; } }
+
+@keyframes fh-spark { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px); } }
+@keyframes fh-strike { 0%, 70%, 100% { transform: rotate(0); } 82% { transform: rotate(-9deg); } }
+.fh[data-tier='full'] .fh-spark { animation: fh-spark 2.8s var(--ease) infinite; }
+.fh[data-tier='full'] .fh-spark--1 { animation-delay: 0.7s; } .fh[data-tier='full'] .fh-spark--2 { animation-delay: 1.4s; }
+.fh[data-tier='full'] .fh-hammer { transform-origin: 176px 46px; animation: fh-strike 2.8s ease-in-out infinite; }
+.fh[data-tier='lite'] .fh-art *, .fh[data-tier='still'] .fh-art * { animation: none; }
+@media (prefers-reduced-motion: reduce) { .fh-art * { animation: none !important; } }
+
+/* A vertical's mark on its tile: the app's colour, a quiet thread. */
+.ov-vt[data-vertical] .ov-well { background: var(--v-soft); color: var(--v-ink); }
+
+/* Press feedback (Full and Lite; Still and reduced motion stay put). */
+.ov[data-tier='full'] .ov-chip:active { transform: scale(0.97); }
+.ov[data-tier='lite'] .ov-chip:active { opacity: 0.8; }
+@media (prefers-reduced-motion: reduce) { .ov .ov-chip:active { transform: none; } }

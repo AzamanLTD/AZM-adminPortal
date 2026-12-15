@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Azaman admin portal, demo</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; padding: 32px 20px 64px; max-width: 880px; margin-inline: auto; line-height: 1.45; }
+      h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 28px 0 10px; }
+      p { margin: 0 0 8px; opacity: .75; font-size: 14px; }
+      .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+      a.card { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid #8884; border-radius: 14px; color: inherit; text-decoration: none; }
+      a.card:hover, a.card:focus-visible { border-color: currentColor; outline: none; }
+      a.card b { font-size: 15px; } a.card span { font-size: 12px; opacity: .7; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; } .row a { padding: 6px 12px; border: 1px solid #8884; border-radius: 999px; color: inherit; font-size: 13px; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Admin portal, demo</h1>
+    <p>Made-up data from the stand-in servers; nothing is saved but in this browser.</p>
+
+    <h2>Open the control room</h2>
+    <div class="grid" id="pages">
+      <a class="card" href="./desk-harness.html?fresh=1"><b>Overview</b><span>Queues, money flow, the five verticals</span></a>
+      <a class="card" href="./desk-harness.html#/withdrawals"><b>Withdrawals</b><span>Review and pay out</span></a>
+      <a class="card" href="./desk-harness.html#/war-room"><b>War room</b><span>Trade disputes</span></a>
+      <a class="card" href="./desk-harness.html#/business-kyb"><b>Business checks</b><span>Verify businesses</span></a>
+      <a class="card" href="./desk-harness.html#/fee-lab"><b>Fee lab</b><span>Platform fees</span></a>
+      <a class="card" href="./desk-harness.html#/money-settings"><b>Money settings</b><span>Switches and limits</span></a>
+    </div>
+
+    <h2>Change how it looks</h2>
+    <div class="row" id="looks">
+      <a href="./desk-harness.html?look=atlantic">Atlantic blue</a>
+      <a href="./desk-harness.html?look=kakum">Kakum green</a>
+      <a href="./desk-harness.html?look=gold-coast">Gold Coast</a>
+      <a href="./desk-harness.html?theme=dark">Dark</a>
+    </div>
+
+    <h2>Other states</h2>
+    <div class="row" id="states">
+      <a href="./desk-harness.html?empty">Every queue empty</a>
+      <a href="./desk-harness.html?fail=stats,kyc">Some reads failing</a>
+      <a href="./desk-harness.html?perms=users.view">An admin with one right</a>
+    </div>
+
+    <h2>The business portal</h2>
+    <p>Run <code>npm run demo</code> in the business portal (port 5191), then open <a href="http://localhost:5191/e2e/demo.html">its demo page</a>.</p>
+  </body>
+</html>

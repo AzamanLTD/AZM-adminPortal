@@ -42,6 +42,8 @@ import { readStats, readHealth, readProfit, readDineIn, money, count, profitForP
 import { Ago, ReadFailed, Who } from '@/components/ops/OpsBits';
 import { getAdminSocket } from '@/lib/adminSocket';
 import { needsNow, queueLine, platformState, verticalFigures, VERTICALS } from '@/lib/overview';
+import ForgeHero from '@/components/overview/ForgeHero';
+import { useMotionTier } from '@/lib/motionTier';
 import {
   NeedsStrip, Panel, Figures, PlatformCard, QueueList, VerticalTile, AuditList,
 } from '@/components/overview/OverviewParts';
@@ -88,6 +90,7 @@ function useLiveFeed() {
 export default function Overview() {
   const navigate = useNavigate();
   const [range, setRange] = useState('30d');
+  const tier = useMotionTier();
 
   const stats = useRead(useStats(), readStats);
   const profit = useRead(useProfitBreakdown(range), readProfit);
@@ -148,12 +151,14 @@ export default function Overview() {
   ];
 
   return (
-    <div className="ov" data-testid="overview">
+    <div className="ov" data-testid="overview" data-tier={tier}>
       <PageHead
         title="Overview"
         lede="What needs a person, how the platform is running, and where the money moved."
         actions={<Button icon={RefreshCw} onClick={refreshAll}>Refresh</Button>}
       />
+
+      <ForgeHero summary={summary} tier={tier} />
 
       <NeedsStrip summary={summary} onOpen={open} />
 

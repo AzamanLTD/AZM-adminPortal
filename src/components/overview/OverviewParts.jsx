@@ -13,6 +13,8 @@ import {
 import { ReadFailed, Ago, Fact, sayEnum } from '@/components/ops/OpsBits';
 import { count, money } from '@/lib/readers/ops';
 import { liveFeedWords } from '@/lib/overview';
+import { useTheme } from '@/lib/theme';
+import { verticalTokens } from '@/components/forge/verticalIdentity';
 
 /** @param {{ n: number | null, more?: boolean }} p */
 const shownCount = ({ n, more }) => (n === null ? '—' : `${count(n)}${more ? '+' : ''}`);
@@ -200,9 +202,11 @@ export function QueueList({ lines, onOpen }) {
 export function VerticalTile({ vertical, data, onOpen }) {
   const Icon = vertical.icon;
   const read = data.read;
+  const { theme } = useTheme();
+  const verticalStyle = verticalTokens(vertical.key, theme === 'dark')?.vars;
   const state = !data.source ? 'not-reported' : read?.failed ? 'failed' : read?.loading ? 'loading' : 'ready';
   return (
-    <article className="ov-vt" data-testid={`ov-vt-${vertical.key}`} data-state={state}>
+    <article className="ov-vt" data-testid={`ov-vt-${vertical.key}`} data-state={state} data-vertical={vertical.key} style={verticalStyle}>
       <div className="ov-vt__head">
         <span className="ov-well"><Icon size={18} strokeWidth={1.75} aria-hidden /></span>
         <div style={{ minWidth: 0 }}>
