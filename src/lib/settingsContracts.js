@@ -88,4 +88,10 @@ export const adminSettingsUpdateSchema = z.object({
   smartEscrowFeePct: percentage.optional(),
   escrowDraftExpiryHours: nonNegative.optional(),
   escrowFundedExpiryDays: nonNegative.optional(),
+  // Money switches (lib/moneySwitches): real booleans only, and the cedi
+  // escrow fee as a fraction, or null to follow smartEscrowFeePct.
+  sharedBillsEnabled: z.boolean().optional(),
+  nativeGhsPurchaseEnabled: z.boolean().optional(),
+  stayFolioEnabled: z.boolean().optional(),
+  smartEscrowFeePctGhs: percentage.nullable().optional(),
 }).strict();
