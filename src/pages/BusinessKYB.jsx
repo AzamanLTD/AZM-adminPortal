@@ -8,6 +8,7 @@
  *   POST /api/admin/business-kyb/:bizId/reject             users.kyc_reject
  *   GET  /api/admin/businesses?kybStatus=&limit=1           the counts (its `total`)
  */
+import ShopAccounts from '@/components/compliance/ShopAccounts';
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -262,6 +263,7 @@ export default function BusinessKYB() {
         actions={<Button icon={RefreshCw} onClick={() => { queue.refetch(); counts.forEach((c) => c.refetch()); }}>Refresh</Button>}
       />
 
+      <ShopAccounts />
       <div className="i-stat-row">
         {COUNTS.map((c, i) => {
           const q = counts[i];
