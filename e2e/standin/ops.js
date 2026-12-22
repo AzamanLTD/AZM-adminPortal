@@ -10,7 +10,7 @@
 // middleware/requireEffectivePermission refuses it (403).
 //
 //   ?empty      every queue empty, every log empty (figures are true zeros)
-//   ?fail=<feed>[,<feed>]  that feed answers 500. Feeds: stats, health, profit,
+//   ?fail=<feed>[,<feed>]  that feed answers 500. Feeds: stats, health, operations, profit,
 //               dine-in, disputes, live-trades, resolutions, escrow-disputes,
 //               withdrawals, needs-review, kyc, kyb, vendors, residency,
 //               susu-alerts, audit, settings-audit
@@ -235,7 +235,7 @@ export function opsStandIn(q, who = {}) {
       pools: { masterCrypto: 120000, hotWallet: 8400.5, fiatPool: 310000, fiatPoolUnit: 'GHS', fiatPoolRegime: 'GHS_AUTHORITY', profitFees: 1520.75, totalSystemValue: 129921.25, totalSystemValueUnit: 'USDC', fiatPoolExcludedFromUsdcTotal: true },
       oracle: { liveUsdToGhs: 15.42, liveRetailRate: 15.6, liveCorporateRate: 15.3, rateSource: 'BINANCE_P2P', lastRateSync: minutesAgo(4), lastExternalSync: minutesAgo(4), lastAdminSetAt: null, lastEchoAt: null },
       engine: { status: 'ONLINE', lastTradeCompleted: empty ? null : hoursAgo(1), lastDeposit: empty ? null : minutesAgo(38), uptime: '3d 4h 12m', memoryUsage: '180.2 MB', nodeVersion: 'v20.11.0' },
-      recentActivity: { trades: [], deposits: [] }, timestamp: new Date().toISOString(), traceSummaryAvailable: true,
+      recentActivity: { trades: [], deposits: [] }, timestamp: new Date().toISOString(), traceSummaryAvailable: true, operationsAvailable: true,
     } }))) },
     // src/observability/traceSummary.getSummary (reports.view)
     { verb: 'GET', pattern: /^\/api\/admin\/system-health\/traces$/, feed: 'traces', answer: adminOnly(gate('reports.view', () => ok({ success: true, data: {
@@ -244,6 +244,19 @@ export function opsStandIn(q, who = {}) {
         shop: { Samples: 15, ClientErrors: 2, ServerErrors: 0, P95Millis: 131.5 },
         ride: { Samples: 9, ClientErrors: 0, ServerErrors: 1, P95Millis: 412.25 },
       },
+    } }))) },
+    // The agreed contract of the operations route (reports.view)
+    { verb: 'GET', pattern: /^\/api\/admin\/system-health\/operations$/, feed: 'operations', answer: adminOnly(gate('reports.view', () => ok({ success: true, data: {
+      generatedAt: new Date().toISOString(), windowSeconds: 300,
+      areas: empty ? {} : {
+        eat: { requests: 184, clientErrors: 6, serverErrors: 0, p95Millis: 142.5 },
+        ride: { requests: 61, clientErrors: 1, serverErrors: 0, p95Millis: 2310 },
+        payments: { requests: 24, clientErrors: 2, serverErrors: 3, p95Millis: 640 },
+        other: { requests: 92, clientErrors: 0, serverErrors: 0, p95Millis: 38 },
+      },
+      runtime: { uptimeSeconds: 274320, rssBytes: 268435456, heapUsedBytes: 142606336, cpuPercent: 4.2, eventLoopP95Millis: null },
+      history: empty ? [] : Array.from({ length: 30 }, (_, k) => ({ at: minutesAgo(29 - k), requests: 48 + ((k * 17) % 31), serverErrors: k > 26 ? 1 : 0 })),
+      alerts: empty ? [] : [{ area: 'payments', reason: 'errors' }, { area: 'ride', reason: 'latency' }],
     } }))) },
     // adminProfitBreakdownController.getProfitBreakdown (fees.manage)
     { verb: 'GET', pattern: /^\/api\/admin\/profit-breakdown$/, feed: 'profit', answer: adminOnly(gate('fees.manage', (m, b, url) => {

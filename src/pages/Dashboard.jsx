@@ -6,6 +6,7 @@
  *   GET /api/admin/stats                       admin            users, disputes, 24h volumes
  *   GET /api/admin/profit-breakdown?period=    fees.manage      revenue (USDC) by day
  *   GET /api/admin/system-health               reports.view     server, rate, pools
+ *   GET /api/admin/system-health/operations    reports.view     every 20 s in view, when the server offers it
  *   GET /api/admin/system-health/traces        reports.view     only when the admin loads the sample
  *   GET /api/admin/dine-in/overview            admin            dine-in tabs (USDC tabs only)
  *   GET /api/admin/disputes?page=1&limit=100   disputes.view    the newest disputes
@@ -31,6 +32,7 @@ import {
 } from '@/lib/readers/ops.hooks';
 import { readStats, readHealth, readProfit, readDineIn, money, count, failureOf, profitForPeriod } from '@/lib/readers/ops';
 import { ReadFailed, Ago, Fact, Who, sayEnum } from '@/components/ops/OpsBits';
+import { LiveOperations } from '@/components/ops/LiveOperations';
 import { ServicePerformance } from '@/components/ops/ServicePerformance';
 
 const TAB_TONE = { OPEN: 'ok', FINALIZED: 'warn' };
@@ -298,6 +300,7 @@ export default function Dashboard() {
         </section>
       </div>
 
+      <LiveOperations health={health} className="mt-8" />
       <ServicePerformance health={health} className="mt-8" />
 
       <section className="i-section" style={{ marginTop: 32 }} data-testid="dash-dine-in">
