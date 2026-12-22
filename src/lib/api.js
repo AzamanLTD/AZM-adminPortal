@@ -221,6 +221,7 @@ export const admin = {
   myPermissions: () => request('/api/admin/me/permissions'),
   stats: () => request('/api/admin/stats'),
   systemHealth: () => request('/api/admin/system-health'),
+  serviceTraces: () => request('/api/admin/system-health/traces'),
   profitBreakdown: (period = '30d') => request(`/api/admin/profit-breakdown?period=${encodeURIComponent(period)}`),
   dineInOverview: () => request('/api/admin/dine-in/overview'),
 };

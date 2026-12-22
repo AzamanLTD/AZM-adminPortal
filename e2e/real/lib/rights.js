@@ -6,7 +6,7 @@
 /** @type {Array<[RegExp, string]>} first match wins; paths without the query */
 const ROUTES = [
   [/^\/api\/admin\/stats$/, 'reports.view'],
-  [/^\/api\/admin\/system-health$/, 'reports.view'],
+  [/^\/api\/admin\/system-health(\/traces)?$/, 'reports.view'],
   [/^\/api\/admin\/profit-breakdown$/, 'fees.manage'],
   [/^\/api\/admin\/trades\/live$/, 'trades.view'],
   [/^\/api\/admin\/disputes(\/resolutions)?$/, 'disputes.view'],
