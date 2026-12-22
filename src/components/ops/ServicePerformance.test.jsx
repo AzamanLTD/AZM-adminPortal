@@ -99,6 +99,25 @@ describe('what the panel says', () => {
   it('shows a dash for a figure that was not sent', () => {
     expect(cells(panel({ value: readServiceTraces(body({ eat: { Samples: 3 } })) }))).toEqual(['Eat', '3', '—', '—', '—']);
   });
+  it('compares timed areas without reordering the data table or inventing missing measurements', () => {
+    const value = readServiceTraces(body({ shop: SHOP, stay: { ...SHOP, Samples: 1, P95Millis: 263 }, ride: { Samples: 5 } }));
+    const html = panel({ value });
+    const chart = html.split('</details>')[0];
+    expect(chart).toContain('Compare response times');
+    expect(chart.indexOf('Stay')).toBeLessThan(chart.indexOf('Shop'));
+    expect(chart).toContain('1 request<');
+    expect(chart).toContain('width:50%');
+    expect(chart).not.toContain('Ride');
+    expect(cells(html)[0]).toBe('Shop');
+    expect(cells(html)).toContain('Ride');
+  });
+  it('requires a comparison and handles two zero durations', () => {
+    const zero = { ...SHOP, P95Millis: 0 };
+    expect(panel({ value: readServiceTraces(body()) })).not.toContain('<details');
+    const html = panel({ value: readServiceTraces(body({ eat: zero, shop: zero })) });
+    expect(html).toContain('width:0%');
+    expect(html).not.toMatch(/NaN|Infinity/);
+  });
   it('does not call an empty sample zero traffic', () => {
     const html = panel({ value: readServiceTraces(body({})) });
     expect(html).toContain('No requests in this sample');
