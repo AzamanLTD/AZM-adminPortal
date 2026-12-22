@@ -12,6 +12,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { admin, opsReads } from '@/lib/api';
+import { usePaneActive } from '@/lib/paneActive';
 import * as R from './ops';
 import { readManualReviewQueue } from './manualReview';
 
@@ -99,6 +100,50 @@ export function useServiceTraces() {
     error: query.error,
     fetchedAt: query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toISOString() : null,
     load: query.refetch,
+  };
+}
+
+/** How often the operations figures are asked for while the page is in view. */
+export const OPERATIONS_POLL_MS = 20_000;
+
+/**
+ * GET /api/admin/system-health/operations, every 20 seconds. The query client
+ * holds the interval while the browser tab is hidden and asks again when it
+ * is shown. No retry of its own: the next turn is the retry. A refusal stops
+ * the polling, because asking again cannot change it.
+ *
+ * `seenAt` is when this browser first got this measurement (its generatedAt),
+ * so an old answer sent again does not look new, and the age does not depend
+ * on the server's clock matching this one.
+ */
+export const serviceOperationsQuery = {
+  queryKey: ['ops', 'service-operations'],
+  queryFn: async (/** @type {any} */ { client, queryKey }) => {
+    const value = await read(admin.serviceOperations, R.readServiceOperations, 'the live operations figures');
+    const before = client.getQueryData(queryKey);
+    return { ...value, seenAt: before?.generatedAt === value.generatedAt ? before.seenAt : Date.now() };
+  },
+  staleTime: 0,
+  retry: false,
+  refetchInterval: (/** @type {any} */ query) => (query.state.error?.statusCode === 403 ? false : OPERATIONS_POLL_MS),
+  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: true,
+};
+
+/** @param {{ paused?: boolean }} [options] paused by the admin; a folded page pauses too */
+export function useServiceOperations({ paused = false } = {}) {
+  const active = usePaneActive();
+  const query = useQuery({ ...serviceOperationsQuery, enabled: active && !paused });
+  return {
+    value: query.data,
+    // A query that failed with nothing to show goes back to "pending" on every
+    // new try; it stays failed here until an answer arrives.
+    failed: query.isError || (query.data === undefined && query.errorUpdateCount > 0),
+    /** @type {any} */
+    error: query.error,
+    fetching: query.isFetching,
+    offline: query.fetchStatus === 'paused',
+    refetch: query.refetch,
   };
 }
 

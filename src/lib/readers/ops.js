@@ -180,6 +180,8 @@ export function readHealth(body) {
     answeredAt: when(d.timestamp),
     // Sent (as true) only by a server that keeps a trace summary.
     traceSummaryAvailable: d.traceSummaryAvailable === true,
+    // Sent (as true) only by a server that measures its own operations.
+    operationsAvailable: d.operationsAvailable === true,
     uptime: str(d.engine.uptime),
     lastTradeCompleted: when(d.engine.lastTradeCompleted),
     lastDeposit: when(d.engine.lastDeposit),
@@ -238,6 +240,92 @@ export function readServiceTraces(body) {
   // Areas came, but none this page knows: not the same as an empty sample.
   if (rows.length === 0 && Object.keys(d.areas).length > 0) return null;
   return { lookbackMinutes, traceLimit, rows };
+}
+
+// ── GET /api/admin/system-health/operations (reports.view) ───────────────────
+// { success, data: { generatedAt, windowSeconds, areas: { eat: { requests,
+// clientErrors, serverErrors, p95Millis } }, runtime: { uptimeSeconds,
+// rssBytes, heapUsedBytes, cpuPercent, eventLoopP95Millis } (each may be null),
+// history: [{ at, requests, serverErrors }] by minute, oldest first,
+// alerts: [{ area, reason: 'errors' | 'latency' }] } }.
+
+const OPERATION_AREAS = [...SERVICE_AREAS, ['payments', 'Payments'], ['assistant', 'Assistant'], ['other', 'Other']];
+const ALERT_REASONS = ['errors', 'latency'];
+const MINUTE = 60_000;
+/** The most minutes drawn, whatever the server sends. */
+const HISTORY_MINUTES = 60;
+
+/** One entry for each minute from the first to the last; a minute not sent has unknown figures. */
+function readMinutes(list) {
+  const sent = new Map();
+  for (const p of list) {
+    if (!isObj(p) || !when(p.at)) continue;
+    sent.set(Math.floor(Date.parse(p.at) / MINUTE), { requests: tally(p.requests), serverErrors: tally(p.serverErrors) });
+  }
+  if (sent.size === 0) return [];
+  const last = Math.max(...sent.keys());
+  const first = Math.max(Math.min(...sent.keys()), last - HISTORY_MINUTES + 1);
+  return Array.from({ length: last - first + 1 }, (_, i) => ({
+    at: new Date((first + i) * MINUTE).toISOString(),
+    ...(sent.get(first + i) || { requests: null, serverErrors: null }),
+  }));
+}
+
+function readClientCounts(c) {
+  if (!isObj(c) || !tally(c.reports)) return null;
+  const frames = tally(c.frames);
+  const slow = tally(c.slowFrames);
+  return {
+    reports: c.reports,
+    frames,
+    slowFrames: frames !== null && slow !== null && slow <= frames ? slow : null,
+    opened: tally(c.assistantOpened),
+    suggested: tally(c.assistantSuggested),
+    accepted: tally(c.assistantAccepted),
+    failed: tally(c.assistantFailed),
+  };
+}
+
+export function readServiceOperations(body) {
+  const d = body?.success === true ? body.data : null;
+  // A missing alert list is not "no alerts", so it fails the whole answer.
+  if (!isObj(d) || !when(d.generatedAt) || !isObj(d.areas) || !Array.isArray(d.alerts) || !Array.isArray(d.history)) return null;
+  const windowSeconds = tally(d.windowSeconds);
+  if (!windowSeconds) return null;
+  const rows = OPERATION_AREAS.filter(([key]) => isObj(d.areas[key])).map(([key, label]) => {
+    const a = d.areas[key];
+    return {
+      key, label,
+      requests: tally(a.requests),
+      clientErrors: tally(a.clientErrors),
+      aborted: tally(a.aborted),
+      serverErrors: tally(a.serverErrors),
+      p95Millis: measured(a.p95Millis),
+    };
+  });
+  if (rows.length === 0 && Object.keys(d.areas).length > 0) return null;
+  const labels = new Map(OPERATION_AREAS.map(([key, label]) => [key, label]));
+  const known = d.alerts.filter((a) => isObj(a) && labels.has(a.area) && ALERT_REASONS.includes(a.reason));
+  const alerts = known
+    .filter((a, i) => known.findIndex((b) => b.area === a.area && b.reason === a.reason) === i)
+    .map((a) => ({ area: a.area, label: labels.get(a.area), reason: a.reason, row: rows.find((r) => r.key === a.area) || null }))
+    .sort((a, b) => ALERT_REASONS.indexOf(a.reason) - ALERT_REASONS.indexOf(b.reason));
+  const r = isObj(d.runtime) ? d.runtime : {};
+  return {
+    generatedAt: d.generatedAt,
+    windowSeconds, rows, alerts,
+    client: readClientCounts(d.client),
+    // Alerts this page cannot name are counted, never dropped in silence.
+    unreadAlerts: d.alerts.length - known.length,
+    history: readMinutes(d.history),
+    runtime: {
+      uptimeSeconds: measured(r.uptimeSeconds),
+      rssBytes: measured(r.rssBytes),
+      heapUsedBytes: measured(r.heapUsedBytes),
+      cpuPercent: measured(r.cpuPercent),
+      eventLoopP95Millis: measured(r.eventLoopP95Millis),
+    },
+  };
 }
 
 /** "131.5 ms"; "—" when unknown, and a tiny time is never rounded to 0. */
