@@ -235,7 +235,15 @@ export function opsStandIn(q, who = {}) {
       pools: { masterCrypto: 120000, hotWallet: 8400.5, fiatPool: 310000, fiatPoolUnit: 'GHS', fiatPoolRegime: 'GHS_AUTHORITY', profitFees: 1520.75, totalSystemValue: 129921.25, totalSystemValueUnit: 'USDC', fiatPoolExcludedFromUsdcTotal: true },
       oracle: { liveUsdToGhs: 15.42, liveRetailRate: 15.6, liveCorporateRate: 15.3, rateSource: 'BINANCE_P2P', lastRateSync: minutesAgo(4), lastExternalSync: minutesAgo(4), lastAdminSetAt: null, lastEchoAt: null },
       engine: { status: 'ONLINE', lastTradeCompleted: empty ? null : hoursAgo(1), lastDeposit: empty ? null : minutesAgo(38), uptime: '3d 4h 12m', memoryUsage: '180.2 MB', nodeVersion: 'v20.11.0' },
-      recentActivity: { trades: [], deposits: [] }, timestamp: new Date().toISOString(),
+      recentActivity: { trades: [], deposits: [] }, timestamp: new Date().toISOString(), traceSummaryAvailable: true,
+    } }))) },
+    // src/observability/traceSummary.getSummary (reports.view)
+    { verb: 'GET', pattern: /^\/api\/admin\/system-health\/traces$/, feed: 'traces', answer: adminOnly(gate('reports.view', () => ok({ success: true, data: {
+      sampled: true, lookbackMinutes: 15, traceLimit: 100,
+      areas: empty ? {} : {
+        shop: { Samples: 15, ClientErrors: 2, ServerErrors: 0, P95Millis: 131.5 },
+        ride: { Samples: 9, ClientErrors: 0, ServerErrors: 1, P95Millis: 412.25 },
+      },
     } }))) },
     // adminProfitBreakdownController.getProfitBreakdown (fees.manage)
     { verb: 'GET', pattern: /^\/api\/admin\/profit-breakdown$/, feed: 'profit', answer: adminOnly(gate('fees.manage', (m, b, url) => {

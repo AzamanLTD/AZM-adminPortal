@@ -7,11 +7,13 @@
  * A figure that did not load says so and is never shown as 0; money keeps the
  * currency the server sent it in and is never converted or added across
  * currencies. This page makes no request the Command center did not already
- * make, apart from the audit log (the same list the Audit log page reads).
+ * make, apart from the audit log (the same list the Audit log page reads) and
+ * the service performance sample, asked for on a press.
  *
  *   GET /api/admin/stats                       admin            users, 24h volumes
  *   GET /api/admin/profit-breakdown?period=    fees.manage      revenue (USDC) by day
  *   GET /api/admin/system-health               reports.view     server, rate, pools
+ *   GET /api/admin/system-health/traces        reports.view     only when the admin loads the sample
  *   GET /api/admin/dine-in/overview            admin            the Eat tile
  *   GET /api/admin/disputes?page=1&limit=100   disputes.view    newest disputes (and the count)
  *   GET /api/admin/escrow-disputes?status=X&limit=1   disputes.view
@@ -40,6 +42,7 @@ import {
 } from '@/lib/readers/ops.hooks';
 import { readStats, readHealth, readProfit, readDineIn, money, count, profitForPeriod } from '@/lib/readers/ops';
 import { Ago, ReadFailed, Who } from '@/components/ops/OpsBits';
+import { ServicePerformance } from '@/components/ops/ServicePerformance';
 import { getAdminSocket } from '@/lib/adminSocket';
 import { needsNow, queueLine, platformState, verticalFigures, VERTICALS } from '@/lib/overview';
 import ForgeHero from '@/components/overview/ForgeHero';
@@ -245,6 +248,8 @@ export default function Overview() {
             ))}
           </div>
         </Panel>
+
+        <ServicePerformance health={health} className="ov-span-12" />
 
         <Panel title="Recent audit events" span="ov-span-12" testId="ov-audit" lede="The newest changes made by admins and the system."
           action={<Button size="sm" variant="ghost" iconRight={ChevronRight} onClick={() => open('/audit-log')}>Audit log</Button>}>

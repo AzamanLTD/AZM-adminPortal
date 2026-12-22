@@ -178,6 +178,8 @@ export function readHealth(body) {
   const o = isObj(d.oracle) ? d.oracle : {};
   return {
     answeredAt: when(d.timestamp),
+    // Sent (as true) only by a server that keeps a trace summary.
+    traceSummaryAvailable: d.traceSummaryAvailable === true,
     uptime: str(d.engine.uptime),
     lastTradeCompleted: when(d.engine.lastTradeCompleted),
     lastDeposit: when(d.engine.lastDeposit),
@@ -200,6 +202,50 @@ export function readHealth(body) {
       lastSync: when(o.lastExternalSync) || when(o.lastRateSync),
     },
   };
+}
+
+// ── GET /api/admin/system-health/traces (reports.view) ───────────────────────
+// { success, data: { sampled: true, lookbackMinutes, traceLimit, areas: {
+// shop: { Samples, ClientErrors, ServerErrors, P95Millis } } } }. Only the
+// areas and figures named here are read; anything else in the answer is left out.
+
+const SERVICE_AREAS = [
+  ['eat', 'Eat'], ['shop', 'Shop'], ['stay', 'Stay'], ['ride', 'Ride'], ['fuel', 'Fuel'],
+  ['chat', 'Chat'], ['groups', 'Groups'], ['stories', 'Stories'], ['marketplace', 'Marketplace'],
+  ['storefront', 'Storefront'], ['orders', 'Orders'], ['work', 'Work'], ['till', 'Till'],
+  ['locations', 'Locations'], ['catalogue', 'Catalogue'],
+];
+const measured = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+const tally = (v) => (Number.isSafeInteger(v) ? measured(v) : null);
+
+export function readServiceTraces(body) {
+  const d = body?.success === true ? body.data : null;
+  // Without these the figures cannot be labelled as the sample they are.
+  if (!isObj(d) || d.sampled !== true || !isObj(d.areas)) return null;
+  const lookbackMinutes = tally(d.lookbackMinutes);
+  const traceLimit = tally(d.traceLimit);
+  if (!lookbackMinutes || !traceLimit) return null;
+  const rows = SERVICE_AREAS.filter(([key]) => isObj(d.areas[key])).map(([key, label]) => {
+    const a = d.areas[key];
+    return {
+      key, label,
+      samples: tally(a.Samples),
+      clientErrors: tally(a.ClientErrors),
+      serverErrors: tally(a.ServerErrors),
+      p95Millis: measured(a.P95Millis),
+    };
+  });
+  // Areas came, but none this page knows: not the same as an empty sample.
+  if (rows.length === 0 && Object.keys(d.areas).length > 0) return null;
+  return { lookbackMinutes, traceLimit, rows };
+}
+
+/** "131.5 ms"; "—" when unknown, and a tiny time is never rounded to 0. */
+export function millis(v) {
+  const n = measured(v);
+  if (n === null) return '—';
+  if (n > 0 && n < 0.1) return '<0.1 ms';
+  return `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })} ms`;
 }
 
 // ── GET /api/admin/profit-breakdown?period= (fees.manage) ────────────────────

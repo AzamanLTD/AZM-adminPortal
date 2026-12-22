@@ -11,7 +11,7 @@
 // =============================================================================
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { opsReads } from '@/lib/api';
+import { admin, opsReads } from '@/lib/api';
 import * as R from './ops';
 import { readManualReviewQueue } from './manualReview';
 
@@ -73,6 +73,32 @@ export function useRead(query, reader) {
     failed: query.isError || shapeFailed,
     error: query.error || (shapeFailed ? new ShapeError('') : null),
     refetch: query.refetch,
+  };
+}
+
+// ── Service performance ──────────────────────────────────────────────────────
+
+/**
+ * GET /api/admin/system-health/traces. Never asked by itself (no load on
+ * mount, focus, poll or socket event): only load() asks, once per press.
+ */
+export const serviceTracesQuery = {
+  queryKey: ['ops', 'service-traces'],
+  queryFn: () => read(admin.serviceTraces, R.readServiceTraces, 'the service performance sample'),
+  enabled: false,
+  retry: false,
+};
+
+export function useServiceTraces() {
+  const query = useQuery(serviceTracesQuery);
+  return {
+    value: query.data,
+    fetching: query.isFetching,
+    failed: query.isError,
+    /** @type {any} */
+    error: query.error,
+    fetchedAt: query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toISOString() : null,
+    load: query.refetch,
   };
 }
 
