@@ -61,22 +61,28 @@ const hasTime = (/** @type {Row | undefined} */ r) => Boolean(r && r.samples > 0
 
 /**
  * What rose between two samples. Rises in the share of HTTP 5xx come first
- * (largest first), then rises in P95 time (largest first). A figure missing
+ * (largest first), then P95 time, then HTTP 4xx share. A figure missing
  * from either sample is never compared; its area is named in `partial`.
  * @param {Row[]} before
  * @param {Row[]} now
  */
 export function compareSamples(before, now) {
   const labels = new Map([...before, ...now].map((r) => [r.key, r.label]));
-  const failures = [], times = [], partial = [];
+  const failures = [], times = [], refusals = [], partial = [];
   let compared = 0;
   for (const [key, label] of labels) {
     const a = before.find((r) => r.key === key);
     const b = now.find((r) => r.key === key);
     const failuresKnown = hasFailures(a) && hasFailures(b);
     const timeKnown = hasTime(a) && hasTime(b);
-    if (failuresKnown || timeKnown) compared += 1;
-    if (!failuresKnown || !timeKnown) partial.push(label);
+    const clientsKnown = [a, b].every((r) => r && r.samples > 0 && Number.isInteger(r.clientErrors)
+      && r.clientErrors >= 0 && r.clientErrors + (r.serverErrors ?? 0) <= r.samples);
+    if (clientsKnown) {
+      const by = b.clientErrors / b.samples - a.clientErrors / a.samples;
+      if (by > 0) refusals.push({ kind: 'client', label, a, b, by });
+    }
+    if (failuresKnown || timeKnown || clientsKnown) compared += 1;
+    if (!failuresKnown || !timeKnown || !clientsKnown) partial.push(label);
     if (failuresKnown) {
       const by = b.serverErrors / b.samples - a.serverErrors / a.samples;
       if (by > 0) failures.push({ kind: 'failures', label, a, b, by });
@@ -87,7 +93,7 @@ export function compareSamples(before, now) {
     }
   }
   const largestFirst = (x, y) => y.by - x.by;
-  return { rises: [...failures.sort(largestFirst), ...times.sort(largestFirst)], partial, compared };
+  return { rises: [...failures.sort(largestFirst), ...times.sort(largestFirst), ...refusals.sort(largestFirst)], partial, compared };
 }
 
 /**
@@ -147,11 +153,14 @@ export function ServicePerformancePanel({ read, history = [], className }) {
   );
 }
 
-const riseTitle = ({ kind, label }) => (kind === 'failures' ? `${label}: larger share of HTTP 5xx` : `${label}: slower P95 time`);
+const riseTitle = ({ kind, label }) => (kind === 'client' ? `${label}: larger share of HTTP 4xx` : kind === 'failures' ? `${label}: larger share of HTTP 5xx` : `${label}: slower P95 time`);
 
 const requests = (n) => `${count(n)} sampled ${n === 1 ? 'request' : 'requests'}`;
 
 function riseEvidence({ kind, a, b }) {
+  if (kind === 'client') {
+    return `HTTP 4xx went from ${count(a.clientErrors)} of ${requests(a.samples)} to ${count(b.clientErrors)} of ${requests(b.samples)}. These responses can include expected refusals.`;
+  }
   return kind === 'failures'
     ? `HTTP 5xx went from ${count(a.serverErrors)} of ${requests(a.samples)} to ${count(b.serverErrors)} of ${requests(b.samples)}.`
     : `P95 time went from ${millis(a.p95Millis)} (${requests(a.samples)}) to ${millis(b.p95Millis)} (${requests(b.samples)}).`;

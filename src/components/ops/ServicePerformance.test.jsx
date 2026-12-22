@@ -166,6 +166,18 @@ describe('what changed since an earlier sample', () => {
     expect(remember(kept, d)).toBe(kept);
     expect(remember(kept, loaded({}, 0))).toBe(kept);
   });
+  it('announces a rise in 4xx share without treating refusals as outages', () => {
+    const before = loaded({ eat: { ...row(20, 0, 100), ClientErrors: 2 } }, 20);
+    const now = loaded({ eat: { ...row(10, 0, 100), ClientErrors: 2 } }, 0);
+    const html = show(now, [before]);
+    expect(status(html)).toContain('Eat: larger share of HTTP 4xx');
+    expect(html).toContain('HTTP 4xx went from 2 of 20 sampled requests to 2 of 10 sampled requests.');
+    expect(html).toContain('expected refusals');
+    for (const ClientErrors of [1, null, 11]) {
+      const other = loaded({ eat: { ...row(10, 0, 100), ClientErrors } }, 0);
+      expect(compareSamples(before.sample.rows, other.sample.rows).rises).toEqual([]);
+    }
+  });
   it('puts a rise in the share of 5xx before a rise in time, by share and not by count', () => {
     const before = loaded({ eat: row(10, 0, 100), shop: row(50, 5, 100), ride: row(10, 0, 100) }, 20);
     const now = loaded({ eat: row(10, 2, 100), shop: row(80, 8, 100), ride: row(10, 0, 900) }, 0);
