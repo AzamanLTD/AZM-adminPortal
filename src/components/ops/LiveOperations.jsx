@@ -6,7 +6,8 @@
 // an alert; this panel shows the figures behind it and where to look.
 //
 // A figure the server did not send is "—", never 0. When answers stop, the
-// last figures stay, marked as old, and nothing says all is well.
+// last figures stay, marked from the first missed update, and nothing says
+// all is well.
 // =============================================================================
 import { useEffect, useState } from 'react';
 import { Button, Card, CardBody } from '@/components/forge';
@@ -71,12 +72,13 @@ export function LiveOperationsPanel({ read, paused = false, onPause = () => {}, 
   const refused = error?.statusCode === 403;
   const shown = refused ? undefined : value;
   const stale = Boolean(shown && Date.now() - shown.seenAt >= STALE_MS);
-  const state = shown ? (stale ? 'stale' : failed ? 'failing' : 'ready') : failed ? 'failed' : 'loading';
+  const state = shown ? (stale ? 'stale' : offline ? 'offline' : failed ? 'failing' : 'ready') : failed ? 'failed' : 'loading';
   // Said again only when the words change, so a routine refresh is silent.
+  const alerts = shown ? [...shown.alerts.map(alertTitle), ...(shown.unreadAlerts ? ['one or more alerts this page cannot name'] : [])].join('; ') : '';
+  // Once an update is missed, the last answer cannot speak for now.
   const said = !shown ? '' : stale ? 'Live operations figures are out of date'
-    : shown.alerts.length || shown.unreadAlerts
-      ? `Operations alerts: ${[...shown.alerts.map(alertTitle), ...(shown.unreadAlerts ? ['one or more alerts this page cannot name'] : [])].join('; ')}`
-      : 'No operations alerts';
+    : offline || failed ? `Live operations updates are interrupted${alerts && `. Last known operations alerts: ${alerts}`}`
+      : alerts ? `Operations alerts: ${alerts}` : 'No operations alerts';
   return (
     <Panel title="Live operations" span={className} testId="live-operations"
       lede={`Updates every ${OPERATIONS_POLL_MS / 1000} seconds while this page is in view.`}
@@ -123,17 +125,18 @@ function alertGuidance({ area, reason }, sampleAvailable) {
 function Operations({ value, stale, failed, offline, paused, sampleAvailable }) {
   const { rows, alerts, unreadAlerts, history, runtime, windowSeconds, seenAt } = value;
   const span = windowWords(windowSeconds);
+  const interrupted = failed || offline;
   const figure = (key, label, text, note) => ({ key: `ops-${key}`, label, value: text, note });
   return (
     <CardBody>
       <div className="i-stack ov-live">
-        {(stale || failed) && (
+        {(stale || interrupted) && (
           <div className="i-banner i-banner--hold" data-testid="live-operations-stale">
             <Clock size={16} strokeWidth={1.75} aria-hidden />
             <div className="i-banner__body">
-              <div className="i-banner__title">{stale ? 'These figures are out of date' : 'The last update failed'}</div>
+              <div className="i-banner__title">{stale ? 'These figures are out of date' : offline ? 'No connection' : 'The last update failed'}</div>
               <div>
-                They are from {clock(seenAt, true)}. {paused ? 'Updates are paused. Resume them before acting on these figures.'
+                {stale ? 'They' : 'These figures'} are from {clock(seenAt, true)}. {paused ? 'Updates are paused. Resume them before acting on these figures.'
                   : offline ? 'This browser is offline. Updates start again with the connection.'
                     : failed ? 'The server did not give a usable answer. This page keeps trying.'
                       : 'No newer measurement has arrived. This page keeps trying.'}
@@ -156,9 +159,9 @@ function Operations({ value, stale, failed, offline, paused, sampleAvailable }) 
           </ul>
         )}
         {unreadAlerts > 0 && <Notice icon={AlertTriangle}>The server sent {count(unreadAlerts)} {unreadAlerts === 1 ? 'alert' : 'alerts'} this page cannot name. Check the server directly.</Notice>}
-        {alerts.length === 0 && unreadAlerts === 0 && !stale && (
+        {alerts.length === 0 && unreadAlerts === 0 && !stale && !interrupted && (
           <p className="i-small" style={{ margin: 0, display: 'flex', gap: 8, alignItems: 'center' }}>
-            <Activity size={16} strokeWidth={1.75} aria-hidden />
+            <Activity size={16} strokeWidth={1.75} style={{ flex: 'none' }} aria-hidden />
             {rows.length === 0 ? `No requests were measured in the last ${span}, so there is nothing to raise an alert from.` : 'The server raised no alerts. This does not prove every service is healthy.'}
           </p>
         )}
@@ -190,7 +193,7 @@ function Operations({ value, stale, failed, offline, paused, sampleAvailable }) 
         {rows.length > 0 && <AreaTable rows={rows} span={span} />}
         {rows.length > 0 && (
           <details className="i-small">
-            <summary>How to read these figures</summary>
+            <summary style={SUMMARY}>How to read these figures</summary>
             <p>Interrupted requests ended before the response finished. P95 shows the time bucket containing the 95th percentile. The value is an upper bound. Times above 10 seconds have no upper bound here.</p>
             <p>An area needs at least 20 requests in the window for an alert. An alert appears when at least 5% return HTTP 5xx or more than 5% take a second or longer.</p>
           </details>
