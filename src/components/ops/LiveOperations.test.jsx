@@ -185,6 +185,21 @@ describe('what the panel says', () => {
     expect(html).toContain('live-operations-eat');
     expect(html).not.toContain('127.0.0.1');
   });
+  it('withdraws calm from the first missed update, and says so aloud', () => {
+    for (const over of [{ failed: true, error: new Error('x') }, { offline: true }]) {
+      const calm = panel({ value: parsed(), ...over });
+      expect(status(calm)).toBe('Live operations updates are interrupted');
+      expect(calm).not.toMatch(/raised no alerts|No operations alerts/);
+      expect(calm).toContain('These figures are from');
+      const alert = panel({ value: parsed({ alerts: [{ area: 'eat', reason: 'errors' }] }), ...over });
+      expect(status(alert)).toBe('Live operations updates are interrupted. Last known operations alerts: Eat: server errors');
+      expect(alert).toContain('Eat: server errors');
+    }
+    const offline = panel({ value: parsed(), offline: true });
+    expect(offline).toContain('No connection');
+    expect(offline).toContain('This browser is offline');
+    expect(offline).not.toContain('The last update failed');
+  });
   it('withdraws calm and guidance once the figures are old', () => {
     const old = (over) => ({ ...parsed(over), seenAt: NOW - STALE_MS });
     const calm = panel({ value: old() });
