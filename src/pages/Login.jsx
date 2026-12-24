@@ -1,8 +1,11 @@
 import { useId, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
-import { nextSignInStep } from '@/lib/signInStep';
+import { askedWords, nextSignInStep } from '@/lib/signInStep';
+import { askProvider, providerName } from '@/lib/providerSignIn';
 import { Eye, EyeOff, AlertCircle, Check } from '@/components/icons';
 import { Button, Card, CardBody, Field, Input } from '@/components/forge';
+import ProviderButtons from '@/components/ProviderButtons';
 
 // What the portal is for, said on the brand panel.
 const POINTS = [
@@ -27,30 +30,56 @@ function Brand({ small = false }) {
 }
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, loginWithProvider } = useAuth();
   const passwordId = useId();
   const [email,    setEmail]    = useState('');
   const [password, setPassword] = useState('');
   const [showPw,   setShowPw]   = useState(false);
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState('');
-  // The password was right and the server wants the authenticator code too.
-  const [asksCode, setAsksCode] = useState(false);
-  const [code,     setCode]     = useState('');
+  // What the server wants on top of the sign-in it was given: the
+  // authenticator code, the account's password (Google and Apple), or both.
+  const [asked,    setAsked]    = useState(/** @type {{ asksCode?: boolean, asksPassword?: boolean }} */ ({}));
+  const [proof,    setProof]    = useState({ code: '', password: '' });
+  // Google's or Apple's proof, sent again with what is asked; null for email.
+  const [attempt,  setAttempt]  = useState(/** @type {{ provider: string, idToken: string } | null} */ (null));
+  const [picking,  setPicking]  = useState(/** @type {string | null} */ (null));
+  const { asksCode, asksPassword } = asked;
+  const asking = Boolean(asksCode || asksPassword);
+
+  const enter = async (/** @type {{ provider: string, idToken: string } | null} */ by) => {
+    const totpToken = asksCode ? proof.code.trim() : undefined;
+    const result = by
+      ? await loginWithProvider({ ...by, ...(asksPassword && { password: proof.password }), ...(totpToken && { totpToken }) })
+      : await login(email, password, totpToken);
+    const { error: problem, ...next } = nextSignInStep(result, asked, by ? providerName(by.provider) : undefined);
+    setAsked(next);
+    setAttempt(next.asksCode || next.asksPassword ? by : null);
+    setError(problem);
+    setProof({ code: '', password: '' });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const result = await login(email, password, asksCode ? code.trim() : undefined);
-    const next = nextSignInStep(result);
-    setAsksCode(next.asksCode);
-    setError(next.error);
-    setCode('');
+    await enter(attempt);
     setLoading(false);
   };
 
-  const back = () => { setAsksCode(false); setCode(''); setError(''); };
+  const pick = async (/** @type {string} */ provider) => {
+    setError('');
+    setPicking(provider);
+    try {
+      const idToken = await askProvider(provider);
+      if (idToken) await enter({ provider, idToken });
+    } catch (err) {
+      setError(err.message);
+    }
+    setPicking(null);
+  };
+
+  const back = () => { setAsked({}); setAttempt(null); setProof({ code: '', password: '' }); setError(''); };
 
   return (
     <div className="min-h-screen flex" style={{ background: 'var(--bg)' }}>
@@ -93,24 +122,44 @@ export default function Login() {
           <Card>
             <CardBody>
               <h2 style={{ margin: '0 0 6px', font: '600 22px/1.25 var(--font)', letterSpacing: '-0.015em', color: 'var(--text)' }}>Sign in</h2>
-              <p className="i-muted" style={{ margin: '0 0 24px' }}>{asksCode ? 'Enter the code from your authenticator app.' : 'Admin access only'}</p>
+              <p className="i-muted" style={{ margin: '0 0 24px' }}>{askedWords(asked)}</p>
+
+              {!asking && <ProviderButtons busy={picking ?? (loading ? 'email' : null)} onPick={pick} />}
 
               <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 16 }}>
-                {asksCode ? (
-                  <Field label="Authenticator code">
-                    {({ id }) => (
-                      <Input
-                        id={id}
-                        required
-                        autoFocus
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        value={code}
-                        onChange={(e) => setCode(e.target.value)}
-                      />
-                    )}
-                  </Field>
-                ) : (<>
+                {asking ? (<>
+                  {asksPassword && (
+                    <Field label="Azaman password">
+                      {({ id }) => (
+                        <Input
+                          id={id}
+                          type="password"
+                          required
+                          autoFocus
+                          autoComplete="current-password"
+                          value={proof.password}
+                          onChange={(e) => setProof({ ...proof, password: e.target.value })}
+                        />
+                      )}
+                    </Field>
+                  )}
+                  {asksCode && (
+                    <Field label="Authenticator code" hint="No phone with you? Use one of your backup codes.">
+                      {({ id }) => (
+                        <Input
+                          id={id}
+                          required
+                          autoFocus={!asksPassword}
+                          autoComplete="one-time-code"
+                          autoCapitalize="characters"
+                          spellCheck={false}
+                          value={proof.code}
+                          onChange={(e) => setProof({ ...proof, code: e.target.value })}
+                        />
+                      )}
+                    </Field>
+                  )}
+                </>) : (<>
                   <Field label="Email">
                     {({ id }) => (
                       <Input
@@ -158,11 +207,16 @@ export default function Login() {
                   </div>
                 )}
 
-                <Button type="submit" variant="primary" block loading={loading} style={{ marginTop: 4 }}>
-                  {loading ? 'Signing in' : asksCode ? 'Continue' : 'Sign in'}
+                <Button type="submit" variant="primary" block loading={loading} disabled={Boolean(picking)} style={{ marginTop: 4 }}>
+                  {loading ? 'Signing in' : asking ? 'Continue' : 'Sign in'}
                 </Button>
-                {asksCode && <Button type="button" variant="ghost" block disabled={loading} onClick={back}>Back</Button>}
+                {asking && <Button type="button" variant="ghost" block disabled={loading} onClick={back}>Back</Button>}
               </form>
+              {!asking && (
+                <Link to="/reset-password" className="i-small" style={{ display: 'grid', placeItems: 'center', minHeight: 44, marginTop: 8 }}>
+                  Forgot your password?
+                </Link>
+              )}
             </CardBody>
           </Card>
 

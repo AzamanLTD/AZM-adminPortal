@@ -19,7 +19,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { usdcOn } from '@/lib/cryptoScope';
 import { safeUrl } from '@/lib/safeUrl';
 import {
-  readVersionGate, readPayoutSettings, readBatchResult, readRateSettings, readTwoFactorStatus, readTwoFactorSetup,
+  readVersionGate, readPayoutSettings, readBatchResult, readRateSettings, readTwoFactorStatus, readTwoFactorSetup, readBackupCodes,
   holdsRight, money,
 } from '@/lib/readers/system';
 import {
@@ -30,6 +30,7 @@ import { whyNot } from '@/lib/rights';
 import { useGate, sendOnce } from '@/lib/inFlight';
 import { SectionHead, fmtDateTime, failMessage, useRefusals, Refused, words } from '@/components/system/parts';
 import MoneySwitches from '@/components/system/MoneySwitches';
+import BackupCodes, { BACKUP_CODES_KEY, CodesOnce } from '@/components/system/BackupCodes';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
@@ -348,7 +349,12 @@ function TwoFactor() {
   const [setup, setSetup] = useState(/** @type {{ secret: string, qrCode: string } | null} */ (null));
   const [code, setCode] = useState('');
   const [offCode, setOffCode] = useState('');
-  const done = () => qc.invalidateQueries({ queryKey: ['config', '2fa-status'] });
+  // The backup codes just made, on screen until the admin has kept them.
+  const [codes, setCodes] = useState(/** @type {string[] | null} */ (null));
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ['config', '2fa-status'] });
+    qc.invalidateQueries({ queryKey: BACKUP_CODES_KEY });
+  };
 
   const start = useMutation({
     mutationFn: async () => {
@@ -361,12 +367,12 @@ function TwoFactor() {
   });
   const verify = useMutation({
     mutationFn: (/** @type {string} */ token) => api.twoFactor.verify(token),
-    onSuccess: () => { setSetup(null); setCode(''); done(); toast.success('Two-step sign-in is on.'); },
+    onSuccess: (r) => { setSetup(null); setCode(''); setCodes(readBackupCodes(r)); done(); toast.success('Two-step sign-in is on.'); },
     onError: (e) => toast.error(e.message || 'That code was not accepted.'),
   });
   const disable = useMutation({
     mutationFn: (/** @type {string} */ token) => api.twoFactor.disable(token),
-    onSuccess: () => { setOffCode(''); done(); toast.success('Two-step sign-in is off.'); },
+    onSuccess: () => { setOffCode(''); setCodes(null); done(); toast.success('Two-step sign-in is off.'); },
     onError: (e) => toast.error(e.message || 'That code was not accepted.'),
   });
 
@@ -376,14 +382,15 @@ function TwoFactor() {
         actions={q.data && <Tag tone={q.data.enabled ? 'ok' : 'warn'}>{q.data.enabled ? 'On' : 'Off'}</Tag>} />
       <Card>
         <CardBody className="i-stack">
-          {q.isLoading ? <Skel h={60} /> : q.isError ? <SectionFailed error={q.error} what="Your two-step status" onRetry={() => q.refetch()} /> : q.data?.enabled ? (
+          {codes ? <CodesOnce codes={codes} onKept={() => setCodes(null)} /> : q.isLoading ? <Skel h={60} /> : q.isError ? <SectionFailed error={q.error} what="Your two-step status" onRetry={() => q.refetch()} /> : q.data?.enabled ? (<>
+            <BackupCodes onMade={setCodes} />
             <div className="flex flex-wrap items-end gap-2">
               <Field label="A current code, to turn it off" className="min-w-[220px] flex-1 sm:max-w-[320px]">
                 {({ id }) => <Input id={id} inputMode="numeric" maxLength={6} value={offCode} placeholder="123456" onChange={(e) => setOffCode(e.target.value.replace(/\D/g, ''))} />}
               </Field>
               <Button variant="danger" loading={disable.isPending} disabled={offCode.length !== 6} onClick={() => disable.mutate(offCode)}>Turn it off</Button>
             </div>
-          ) : setup ? (
+          </>) : setup ? (
             <>
               <p className="i-text" style={{ margin: 0 }}>Scan this with your authenticator app, then type the six-digit code it shows.</p>
               {safeUrl(setup.qrCode, { image: true })

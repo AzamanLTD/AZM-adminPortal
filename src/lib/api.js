@@ -198,21 +198,46 @@ async function request(path, options = {}) {
 export { request as apiRequest };
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
+const opened = (data) => {
+  if (data.accessToken) {
+    setAccessToken(data.accessToken);
+    connectAdminSocket(data.accessToken);
+  }
+  return data;
+};
+
 export const auth = {
   // `totpToken` goes with it when the server answers SSO_TOTP_REQUIRED.
-  login: async (email, password, totpToken) => {
-    const data = await request('/api/auth/admin-session/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password, totpToken }),
-    });
-    if (data.accessToken) {
-      setAccessToken(data.accessToken);
-      connectAdminSocket(data.accessToken);
-    }
-    return data;
-  },
+  login: async (email, password, totpToken) => opened(await request('/api/auth/admin-session/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, totpToken }),
+  })),
+  // Google or Apple, for accounts that already are admins: { provider, idToken,
+  // password?, totpToken? }. The last two when the server asks for them.
+  loginWithProvider: async (proof) => opened(await request('/api/auth/admin-session/sso', {
+    method: 'POST',
+    body: JSON.stringify(proof),
+  })),
   restore: refreshSession,
   logout: logoutAdminSession,
+};
+
+// A new password without signing in. The answer to `ask` is the same whether or
+// not there is an account, so the page repeats it and claims nothing more.
+const RESET = '/api/auth/password-reset';
+export const passwordReset = {
+  /** What the server can send now. One without the route can send neither. */
+  options: async () => {
+    try {
+      const answer = await request(`${RESET}/options?place=admin`);
+      return { email: answer.email === true, text: answer.text === true };
+    } catch (error) {
+      if (error.statusCode === 404) return { email: false, text: false };
+      throw error;
+    }
+  },
+  ask: (body) => request(RESET, { method: 'POST', body: JSON.stringify({ ...body, place: 'admin' }) }),
+  confirm: (body) => request(`${RESET}/confirm`, { method: 'POST', body: JSON.stringify(body) }),
 };
 
 // ── Admin Stats & Health ──────────────────────────────────────────────────────
@@ -491,8 +516,11 @@ export const twoFactor = {
   // reads the same column (isTwoFactorEnabled) and answers { enabled, hasSecret }.
   status: () => request('/api/admin/2fa/status'),
   setup: () => request('/api/security/2fa/setup', { method: 'POST' }),
-  verify: (token) => request('/api/security/2fa/verify', { method: 'POST', body: JSON.stringify({ token }) }),
+  // Asks for the first backup codes with it. An older server ignores that.
+  verify: (token) => request('/api/security/2fa/verify', { method: 'POST', body: JSON.stringify({ token, withBackupCodes: true }) }),
   disable: (token) => request('/api/security/2fa/disable', { method: 'POST', body: JSON.stringify({ token }) }),
+  backupCodes: () => request('/api/security/2fa/backup-codes'),
+  makeBackupCodes: (token) => request('/api/security/2fa/backup-codes', { method: 'POST', body: JSON.stringify({ token }) }),
 };
 
 export const paymentHealth = { get: () => request('/api/admin/payment-providers/health') };
@@ -586,6 +614,6 @@ export const expiryWindows = {
 export default {
   auth, admin, settings, feeProfiles, trades, users, kyc, withdrawals,
   payouts, vendors, tradeAccounts, warRoom, susuIncidents, susuAdmin,
-  proofOfResidency, versionGate, auditLog, aiOps, twoFactor,
+  proofOfResidency, versionGate, auditLog, aiOps, twoFactor, passwordReset,
   businessKyb, escrow, businesses, paymentHealth, storefronts, qr, storeRewardsAdmin, expiryWindows,
 };

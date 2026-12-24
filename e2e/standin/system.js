@@ -8,7 +8,7 @@
 // faults), from deterministic data that lives as long as the page:
 //   routes/adminSusuRoutes.js, adminWarRoomRoutes.js, aiRoutes.js, qrRoutes.js,
 //   adminRoutes.js (version gate, payouts, settings, 2FA status),
-//   securityRoutes.js (2FA setup/verify/disable), adminControlPlane*.js,
+//   securityRoutes.js (2FA setup/verify/disable, backup codes), adminControlPlane*.js,
 //   adminReconciliationRoutes.js; adminRoutes.js (Azaman team).
 //
 // Faults kept as the server has them:
@@ -222,7 +222,11 @@ export function systemStandIn(q, who = {}) {
     // Ride payout timings, whole minutes (AzamanLTD/AZM-backend#475).
     rideArrivalMinMinutes: 10, rideSettleDelayMinutes: 60,
   };
-  const twoFa = { enabled: false, secret: null };
+  const twoFa = { enabled: false, secret: null, codesLeft: 0, sets: 0 };
+  const makeCodes = () => {
+    Object.assign(twoFa, { codesLeft: 10, sets: twoFa.sets + 1 });
+    return Array.from({ length: 10 }, (_, i) => `SET${twoFa.sets}${i}-DEMO${i}`);
+  };
   const qrPicture = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="white"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM9 9h3v3H9zM15 15h2v2h-2zM9 1h2v2H9zM1 9h2v2H1z" fill="black"/></svg>')}`;
 
   // ── Control plane ────────────────────────────────────────────────────────
@@ -542,14 +546,20 @@ export function systemStandIn(q, who = {}) {
       if (!twoFa.secret) return invalid('2FA not set up. Call setup endpoint first.');
       if (b.token === '000000') return invalid('Invalid 2FA token');
       twoFa.enabled = true;
-      return ok({ success: true, message: '2FA verified and enabled successfully' });
+      return ok({ success: true, message: '2FA verified and enabled successfully', ...(b.withBackupCodes === true && { backupCodes: makeCodes() }) });
     } },
     { verb: 'POST', pattern: /^\/api\/security\/2fa\/disable$/, feed: null, answer: (m, b) => {
       if (!b?.token) return invalid('Token is required to disable 2FA.');
       if (!twoFa.enabled) return invalid('2FA is not currently enabled.');
       if (b.token === '000000') return invalid('Invalid 2FA token. Cannot disable.');
-      Object.assign(twoFa, { enabled: false, secret: null });
+      Object.assign(twoFa, { enabled: false, secret: null, codesLeft: 0 });
       return ok({ success: true, message: '2FA disabled successfully' });
+    } },
+    { verb: 'GET', pattern: /^\/api\/security\/2fa\/backup-codes$/, feed: 'backup-codes', answer: () => ok({ success: true, authenticatorOn: twoFa.enabled, left: twoFa.codesLeft, total: 10, madeAt: null }) },
+    { verb: 'POST', pattern: /^\/api\/security\/2fa\/backup-codes$/, feed: null, answer: (m, b) => {
+      if (!twoFa.enabled) return json(409, { success: false, code: 'AUTHENTICATOR_OFF', message: 'Turn your authenticator on first.' });
+      if (!b?.token || b.token === '000000') return invalid('That code is not right.');
+      return json(201, { success: true, backupCodes: makeCodes() });
     } },
 
     // ── Control plane ───────────────────────────────────────────────────────
