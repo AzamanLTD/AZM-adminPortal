@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   num, money,
   readSusuList, readSusuDetail, readSusuMember, readSusuResolve, readWarRoomAlerts, alertState, alertFreezesSusu,
@@ -10,6 +10,9 @@ import {
   holdsRight, refusalOf,
 } from './system';
 
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
+
 describe('num and money', () => {
   it('reads numbers and numeric strings, nothing else', () => {
     expect(num(12.5)).toBe(12.5);
@@ -20,6 +23,7 @@ describe('num and money', () => {
     expect(num(Number.NaN)).toBeNull();
   });
   it('prints money in its own currency and never a missing amount as 0', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     expect(money(1250, 'GHS')).toBe('GH₵ 1,250.00');
     expect(money(12.5, 'USDC')).toBe('$12.50');
     expect(money(-3, 'USDC')).toBe('−$3.00');

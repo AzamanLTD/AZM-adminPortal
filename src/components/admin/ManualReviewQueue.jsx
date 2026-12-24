@@ -20,7 +20,8 @@ import {
 import { Empty, Failed, refusedBy } from '@/components/kit';
 import { financialApi } from '@/lib/financialApi';
 import { useGate, sendOnce } from '@/lib/inFlight';
-import { formatMoney } from '@/lib/readers/finance';
+import { formatHeld, formatMoney } from '@/lib/readers/finance';
+import { hidesCurrency } from '@/lib/cryptoScope';
 import { sayCode } from '@/lib/codeWords';
 import {
   checkReason, readResolveOutcome, resolveFailure, resolvePlan, REASON_MAX, REASON_MIN,
@@ -59,6 +60,12 @@ const ORDER = ['RESUME', 'ESCALATE', 'REJECT'];
 const who = (row) => row.user?.username || row.user?.email || (row.user?.id != null ? `User #${row.user.id}` : 'Unknown account');
 /** @param {ManualReviewRow} row */
 const money = (row) => (row.amount ? formatMoney(row.amount.value, row.amount.currency) : 'Amount not readable');
+/** The amount in the currency it is held in, for the confirmation. @param {ManualReviewRow} row */
+const held = (row) => (row.amount ? formatHeld(row.amount.value, row.amount.currency) : 'Amount not readable');
+/** @param {ManualReviewRow} row */
+const howPaid = (row) => `${row.method ? sayCode(row.method) : 'Method not stated'}${row.network ? ` · ${sayCode(row.network)}` : ''}`;
+/** The rail on the list: one that is not in cedis is named in full only in the confirmation. @param {ManualReviewRow} row */
+const railOf = (row) => (hidesCurrency(row.amount?.currency) && row.method === 'CRYPTO' ? 'Outside wallet' : howPaid(row));
 /** @param {string | null} at */
 const whenText = (at) => (at ? new Date(at).toLocaleString() : 'time not sent');
 
@@ -139,7 +146,7 @@ function ParkedRow({ row: r, may, onAsk }) {
           <span className="i-num i-strong">{money(r)}</span>
         </span>
         <span className="i-row__meta flex flex-wrap" style={{ gap: '2px 12px' }}>
-          <span>{r.method ? sayCode(r.method) : 'Method not stated'}{r.network ? ` · ${sayCode(r.network)}` : ''}</span>
+          <span>{railOf(r)}</span>
           {r.destination && <span className="i-code">{r.destination}</span>}
           <span>{`Requested ${whenText(r.createdAt)}`}</span>
         </span>
@@ -229,7 +236,7 @@ export function ResolveDialog({ row, action, rights, onClose, initialReason = ''
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{plan.title}</DialogTitle>
-          <DialogDescription>{`${who(row)} · ${money(row)} · ${row.method ? sayCode(row.method) : 'method not stated'}`}</DialogDescription>
+          <DialogDescription>{`${who(row)} · ${held(row)} · ${howPaid(row)}`}</DialogDescription>
         </DialogHeader>
         <ul className="i-text grid gap-2" style={{ margin: 0, paddingLeft: 18 }} data-testid="resolve-plan">
           {plan.steps.map((s) => <li key={s}>{s}</li>)}

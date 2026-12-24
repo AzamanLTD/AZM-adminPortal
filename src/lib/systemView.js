@@ -10,6 +10,7 @@
 //   - one thing is one line to act on, not one waiting item.
 // =============================================================================
 import { sayCode } from '@/lib/codeWords';
+import { usdcOn } from '@/lib/cryptoScope';
 import { count } from '@/lib/readers/ops';
 
 /** The page where each queue is handled. */
@@ -68,8 +69,14 @@ const JOBS = Object.freeze({
   'storefront-stake-unstake': 'Store stake returns',
   'stories-expire': 'Remove old stories',
 });
+/** What the crypto jobs are called while USDC is out of the portal (lib/cryptoScope): they still run, so they are still listed. */
+const JOBS_IN_CEDIS = Object.freeze({
+  'azm-auction': 'Auctions',
+  'onchain-sweep': 'Move received deposits',
+  'custody-recovery': 'Recover held deposits',
+});
 /** @param {string} name */
-export const jobWords = (name) => JOBS[name] || sayCode(String(name).replace(/-/g, '_'));
+export const jobWords = (name) => (!usdcOn() && JOBS_IN_CEDIS[name]) || JOBS[name] || sayCode(String(name).replace(/-/g, '_'));
 
 /** @param {number | null} n @param {string} one @param {string} [many] */
 export const plural = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;

@@ -5,6 +5,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, TrendingDown, Hand, FileText, Eye, Link2Off } from '@/components/icons';
 import api from '@/lib/api';
+import { usdcOn } from '@/lib/cryptoScope';
 import { readSusuMember, money } from '@/lib/readers/system';
 import { safeUrl } from '@/lib/safeUrl';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Tag, Skel } from '@/components/forge';
@@ -146,8 +147,8 @@ export default function MemberDetailDialog({ userId, open, onOpenChange }) {
                 <div className="i-rows">
                   {h.seizures.map((s) => (
                     <Row key={s.id}
-                      title={<span className="i-num">{money(s.seizedUsdc, 'USDC')} seized</span>}
-                      meta={<span className="i-num">Short {money(s.shortfallUsdc, 'USDC')}</span>}
+                      title={usdcOn() ? <span className="i-num">{money(s.seizedUsdc, 'USDC')} seized</span> : 'Money seized'}
+                      meta={usdcOn() ? <span className="i-num">Short {money(s.shortfallUsdc, 'USDC')}</span> : 'The server does not send the amount in cedis yet.'}
                       end={fmtDate(s.at)} />
                   ))}
                 </div>

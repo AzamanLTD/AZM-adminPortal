@@ -19,6 +19,7 @@ import { keepWhilePaging } from '@/lib/readers/ops.hooks';
 import { toast } from 'sonner';
 import { Ban, Building2, CheckCircle2, ChevronLeft, ChevronRight, Clock, RefreshCw, Search, ShieldCheck } from '@/components/icons';
 import { businesses as bizApi } from '@/lib/api';
+import { usdcOn } from '@/lib/cryptoScope';
 import { Button, Card, Input, Segmented, TableSkeleton, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
@@ -164,7 +165,7 @@ export default function Businesses() {
                 <thead>
                   <tr>
                     <th>Business</th><th>Owner</th><th>KYB</th><th data-numeric>Escrows</th>
-                    <th data-numeric>Escrow volume</th><th>Standing</th><th aria-label="Actions" />
+                    {usdcOn() && <th data-numeric>Escrow volume</th>}<th>Standing</th><th aria-label="Actions" />
                   </tr>
                 </thead>
                 <tbody>
@@ -177,7 +178,7 @@ export default function Businesses() {
                       <td className="py-2.5"><OwnerCell row={b} mayViewUsers={mayViewUsers} /></td>
                       <td><Tag status={b.kybStatus || undefined} /></td>
                       <td data-numeric className="whitespace-nowrap">{b.completedEscrows ?? '—'} / {b.totalEscrows ?? '—'}</td>
-                      <td data-numeric>{usdc(b.totalVolumeUsdc) ?? '—'}</td>
+                      {usdcOn() && <td data-numeric>{usdc(b.totalVolumeUsdc) ?? '—'}</td>}
                       <td title={b.suspendReason || undefined}>
                         {b.isSuspended ? <Tag tone="bad">Suspended</Tag> : <Tag tone="ok">Active</Tag>}
                       </td>

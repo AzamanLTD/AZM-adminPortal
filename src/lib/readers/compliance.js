@@ -10,6 +10,7 @@
 // a row of zeros. Prisma Decimals reach the client as JSON numbers.
 // =============================================================================
 
+import { NOT_IN_CEDIS, hidesCurrency } from '../cryptoScope';
 import { mayOffer } from '../rights';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -38,10 +39,14 @@ function each(list, read) {
 
 // ── Money ────────────────────────────────────────────────────────────────────
 
-/** USDC as dollars: $12.50. Null (not $0.00) when there is no figure. */
+/**
+ * USDC as dollars: $12.50. Null (not $0.00) when there is no figure, and
+ * "Not in cedis" while USDC is out of the portal (lib/cryptoScope).
+ */
 export function usdc(v) {
   const n = num(v);
   if (n == null) return null;
+  if (hidesCurrency('USDC')) return NOT_IN_CEDIS;
   const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `${n < 0 ? '-' : ''}$${s}`;
 }
@@ -53,6 +58,12 @@ export function ghs(v) {
   const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `${n < 0 ? '-' : ''}GH₵ ${s}`;
 }
+
+/**
+ * One price: the cedi one whenever the server sent it, else the USDC one.
+ * @param {unknown} cedis @param {unknown} dollars
+ */
+export const price = (cedis, dollars) => ghs(cedis) ?? usdc(dollars);
 
 /** A count that may be only the first page: "50+" when the server said there is more. */
 export function countLabel(n, more = false) {

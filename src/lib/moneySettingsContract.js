@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { usdcOn } from './cryptoScope';
 import { rightsOf } from './rights';
 
 /**
@@ -151,6 +152,12 @@ export function refusalIsPreSave(code) {
     );
 }
 
+/** Settings about converting cedis to or from USDC. @param {string} key */
+const isConversionSetting = (key) => /USDC/.test(key) || key === 'quoteTtl.bucket_convert';
+
+/** A setting's words, without USDC while it is out of the portal (lib/cryptoScope). @param {any} meta */
+const wordsOf = (meta) => (usdcOn() ? meta : { ...meta, description: meta.cediDescription ?? meta.description, explanation: meta.cediExplanation ?? meta.explanation });
+
 export const MONEY_SETTING_META = {
     'quoteTtl.payment_topup': {
         group: 'Quote lifetime',
@@ -196,6 +203,7 @@ export const MONEY_SETTING_META = {
         group: 'Headline',
         label: 'Balance headline mode',
         description: 'Owner decision D1 (protected): the headline is the authoritative native-GHS balance only. Any USDC figure is an estimate displayed beneath it, never spendable GHS and never folded into the headline.',
+        cediDescription: 'Owner decision D1 (protected): the headline is the cedi balance only.',
         ownerDecision: OWNER_RESOLVED_VALUE,
     },
 };
@@ -209,6 +217,7 @@ export const READ_ONLY_FLAGS = [
         key: 'nativeGhsSettlementEnabled',
         label: 'Native GHS settlement',
         explanation: 'Settles GHS legs from the native GHS book instead of crossing through USDC.',
+        cediExplanation: 'Settles cedi payments straight from the cedi book.',
     },
     {
         key: 'nativeGhsWithdrawalEnabled',
@@ -481,9 +490,10 @@ export function buildMoneySettingsModel({ admin, snapshot, mode, error }) {
     const canWrite = canWriteMoneySettings(admin);
     const canView = canViewMoneySettings(admin);
     const unavailable = Boolean(error) || !snapshot;
-    const settings = (snapshot?.settings || []).map((entry) => {
+    const shown = (snapshot?.settings || []).filter((/** @type {any} */ entry) => usdcOn() || !isConversionSetting(entry.key));
+    const settings = shown.map((entry) => {
         const { editable, reason } = editableState(entry.key);
-        const meta = MONEY_SETTING_META[entry.key] || {};
+        const meta = wordsOf(MONEY_SETTING_META[entry.key] || {});
         return {
             key: entry.key,
             label: meta.label || entry.key,
@@ -512,7 +522,7 @@ export function buildMoneySettingsModel({ admin, snapshot, mode, error }) {
         settings,
         groups: [...new Set(settings.map((s) => s.group))],
         flags: READ_ONLY_FLAGS.map((flag) => ({
-            ...flag,
+            ...wordsOf(flag),
             value: snapshot?.flags ? snapshot.flags[flag.key] ?? null : null,
         })),
         flagWritesAllowed: false,

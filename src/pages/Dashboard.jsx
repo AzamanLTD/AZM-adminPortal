@@ -15,6 +15,10 @@
  *   GET /api/admin/payouts/needs-review?page=1&limit=1 withdrawals.review
  *   GET /api/admin/kyc/pending?page=1&limit=1  users.view
  *   GET /api/admin/business-kyb?status=PENDING&limit=50 users.view
+ *
+ * While USDC is out of the portal (lib/cryptoScope) the figures the server
+ * sends only in USDC are left out, and trade disputes show only while one is
+ * waiting or the queue was not checked.
  */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -32,8 +36,12 @@ import {
 } from '@/lib/readers/ops.hooks';
 import { readStats, readHealth, readProfit, readDineIn, money, count, failureOf, profitForPeriod } from '@/lib/readers/ops';
 import { ReadFailed, Ago, Fact, Who, sayEnum } from '@/components/ops/OpsBits';
+import { usdcOn } from '@/lib/cryptoScope';
 import { LiveOperations } from '@/components/ops/LiveOperations';
 import { ServicePerformance } from '@/components/ops/ServicePerformance';
+
+/** Two sections side by side, or one alone at full width. */
+const pairedGrid = (two) => (two ? 'grid grid-cols-1 xl:grid-cols-3 gap-6' : 'grid grid-cols-1 gap-6');
 
 const TAB_TONE = { OPEN: 'ok', FINALIZED: 'warn' };
 
@@ -127,8 +135,12 @@ export default function Dashboard() {
   const profitRefused = refusedBy(profit.error, 'fees.manage');
   const statsRefused = refusedBy(stats.error, 'reports.view');
 
+  const usdc = usdcOn();
+  // A trade dispute that waits, or could not be counted, is never hidden.
+  const showTrades = usdc || stats.failed || (!!s && s.activeDisputes !== 0);
+
   const queues = [
-    { key: 'disputes', icon: Swords, label: 'Trade disputes', to: '/war-room', read: stats, figure: (v) => (v.activeDisputes === null ? null : { n: v.activeDisputes }) },
+    ...(showTrades ? [{ key: 'disputes', icon: Swords, label: 'Trade disputes', to: '/war-room', read: stats, figure: (v) => (v.activeDisputes === null ? null : { n: v.activeDisputes }) }] : []),
     { key: 'escrow', icon: Lock, label: 'Escrow disputes not yet ruled', to: '/escrow-disputes', read: escrow, figure: (v) => ({ n: v.PENDING + v.ASSIGNED + v.UNDER_REVIEW }) },
     { key: 'withdrawals', icon: Wallet, label: 'Withdrawals waiting', to: '/withdrawals', read: withdrawals, figure: (v) => ({ n: v }) },
     { key: 'review', icon: ScanSearch, label: 'Payouts needing a manual review', to: '/withdrawals', read: review, figure: (v) => ({ n: v }) },
@@ -156,29 +168,29 @@ export default function Dashboard() {
       />
 
       <div className="i-stat-row" data-testid="dash-figures">
-        <StatCard testId="stat-disputes" label="Trade disputes open" icon={Swords} refused={statsRefused}
+        {showTrades && <StatCard testId="stat-disputes" label="Trade disputes open" icon={Swords} refused={statsRefused}
           loading={stats.loading} failed={stats.failed || (s && s.activeDisputes === null)}
           value={s ? count(s.activeDisputes) : null} tone={s && s.activeDisputes > 0 ? 'stop' : 'neutral'}
-          hint="Trades in dispute right now" />
+          hint="Trades in dispute right now" />}
         <StatCard testId="stat-users" label="Users" icon={Users} refused={statsRefused}
           loading={stats.loading} failed={stats.failed || (s && s.totalUsers === null)}
           value={s ? count(s.totalUsers) : null} hint="Every registered account" />
-        <StatCard testId="stat-fiat-24h" label="Fiat volume, 24 h" icon={Banknote} refused={statsRefused}
+        <StatCard testId="stat-fiat-24h" label={usdc ? 'Fiat volume, 24 h' : 'Cedi volume, 24 h'} icon={Banknote} refused={statsRefused}
           loading={stats.loading} failed={stats.failed || (s && s.fiatVolume24h === null)}
           value={s ? money(s.fiatVolume24h, s.fiatCurrency) : null}
           hint={s && s.totalFiatVolume !== null ? `Completed trades · all time ${money(s.totalFiatVolume, s.fiatCurrency)}` : 'Completed trades'} />
-        <StatCard testId="stat-crypto-24h" label="Crypto volume, 24 h" icon={Coins} refused={statsRefused}
+        {usdc && <StatCard testId="stat-crypto-24h" label="Crypto volume, 24 h" icon={Coins} refused={statsRefused}
           loading={stats.loading} failed={stats.failed || (s && s.cryptoVolume24h === null)}
           value={s ? money(s.cryptoVolume24h, s.cryptoCurrency) : null}
-          hint="Completed trades, as the server totals them" />
-        <StatCard testId="stat-revenue" label={`Revenue, ${PERIODS.find((x) => x.value === range)?.label}`} icon={TrendingUp}
+          hint="Completed trades, as the server totals them" />}
+        {usdc && <StatCard testId="stat-revenue" label={`Revenue, ${PERIODS.find((x) => x.value === range)?.label}`} icon={TrendingUp}
           loading={shownProfit.loading} failed={shownProfit.failed} refused={profitRefused}
           value={p ? money(p.totalProfit, 'USDC') : null}
-          hint={p && p.totalTransactions !== null ? `${count(p.totalTransactions)} charges, after reversals` : 'After reversals'} />
+          hint={p && p.totalTransactions !== null ? `${count(p.totalTransactions)} charges, after reversals` : 'After reversals'} />}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6" style={{ marginTop: 32 }}>
-        <section className="i-section xl:col-span-2" style={PAIRED} data-testid="dash-revenue">
+      <div className={pairedGrid(usdc)} style={{ marginTop: 32 }}>
+        {usdc && <section className="i-section xl:col-span-2" style={PAIRED} data-testid="dash-revenue">
           <div className="i-section__head">
             <div>
               <h2 className="i-h2">Revenue by day</h2>
@@ -213,7 +225,7 @@ export default function Dashboard() {
                     )}
             </CardBody>
           </Card>
-        </section>
+        </section>}
 
         <section className="i-section" style={PAIRED} data-testid="dash-queues">
           <div className="i-section__head">
@@ -235,8 +247,8 @@ export default function Dashboard() {
         </section>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6" style={{ marginTop: 32 }}>
-        <section className="i-section xl:col-span-2" style={PAIRED} data-testid="dash-recent-disputes">
+      <div className={pairedGrid(showTrades)} style={{ marginTop: 32 }}>
+        {showTrades && <section className="i-section xl:col-span-2" style={PAIRED} data-testid="dash-recent-disputes">
           <div className="i-section__head">
             <div>
               <h2 className="i-h2">Newest trade disputes</h2>
@@ -267,7 +279,7 @@ export default function Dashboard() {
                     </div>
                   )}
           </Card>
-        </section>
+        </section>}
 
         <section className="i-section" style={PAIRED} data-testid="dash-health">
           <div className="i-section__head">
@@ -286,12 +298,12 @@ export default function Dashboard() {
                     return (
                       <dl className="i-kv">
                         <Fact label="Server answered"><Ago iso={h.answeredAt} />{h.uptime ? ` · up ${h.uptime}` : ''}</Fact>
-                        <Fact label="Last trade completed"><Ago iso={h.lastTradeCompleted} /></Fact>
+                        {usdc && <Fact label="Last trade completed"><Ago iso={h.lastTradeCompleted} /></Fact>}
                         <Fact label="Last deposit"><Ago iso={h.lastDeposit} /></Fact>
-                        <Fact label="Retail rate"><span className="i-num">{h.rate.retailGhsPerUsdc !== null ? `1 USDC = ${money(h.rate.retailGhsPerUsdc, 'GHS')}` : 'Not set'}</span>{h.rate.source ? ` · ${sayEnum(h.rate.source)}` : ''}</Fact>
-                        <Fact label="Profit fees pool"><span className="i-num">{money(h.pools.profitFees, 'USDC')}</span></Fact>
-                        <Fact label="Hot wallet"><span className="i-num">{money(h.pools.hotWallet, 'USDC')}</span></Fact>
-                        <Fact label="Fiat pool"><span className="i-num">{h.pools.fiatPoolUnit ? money(h.pools.fiatPool, h.pools.fiatPoolUnit) : '—'}</span></Fact>
+                        {usdc && <Fact label="Retail rate"><span className="i-num">{h.rate.retailGhsPerUsdc !== null ? `1 USDC = ${money(h.rate.retailGhsPerUsdc, 'GHS')}` : 'Not set'}</span>{h.rate.source ? ` · ${sayEnum(h.rate.source)}` : ''}</Fact>}
+                        {usdc && <Fact label="Profit fees pool"><span className="i-num">{money(h.pools.profitFees, 'USDC')}</span></Fact>}
+                        {usdc && <Fact label="Hot wallet"><span className="i-num">{money(h.pools.hotWallet, 'USDC')}</span></Fact>}
+                        <Fact label={usdc ? 'Fiat pool' : 'Cedi pool'}><span className="i-num">{(usdc ? h.pools.fiatPoolUnit : h.pools.fiatPoolUnit === 'GHS') ? money(h.pools.fiatPool, h.pools.fiatPoolUnit) : '—'}</span></Fact>
                       </dl>
                     );
                   })()}
@@ -307,7 +319,7 @@ export default function Dashboard() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Dine-in</h2>
-            <p className="i-section__lede">Restaurant tabs from open to closed. Totals count tabs kept in USDC only: the server does not sum tabs kept in cedis.</p>
+            <p className="i-section__lede">Restaurant tabs from open to closed. {usdc ? 'Totals count tabs kept in USDC only: the server does not sum tabs kept in cedis.' : 'The server does not send a cedi total for them yet.'}</p>
           </div>
         </div>
         {dineIn.loading ? <div className="i-skel" style={{ height: 120 }} />
@@ -320,8 +332,8 @@ export default function Dashboard() {
                     <StatCard label="Open tabs" value={count(d.openTabs)} icon={Utensils} failed={d.openTabs === null} />
                     <StatCard label="Waiting to be paid" value={count(d.finalizedTabs)} failed={d.finalizedTabs === null} hint="Finalized tabs" />
                     <StatCard label="Closed today" value={count(d.closedToday)} failed={d.closedToday === null} />
-                    <StatCard label="Closed in 24 h (USDC tabs)" value={money(d.volumeUsdc, 'USDC')} failed={d.volumeUsdc === null}
-                      hint={d.tipsUsdc !== null ? `Tips ${money(d.tipsUsdc, 'USDC')}` : undefined} />
+                    {usdc && <StatCard label="Closed in 24 h (USDC tabs)" value={money(d.volumeUsdc, 'USDC')} failed={d.volumeUsdc === null}
+                      hint={d.tipsUsdc !== null ? `Tips ${money(d.tipsUsdc, 'USDC')}` : undefined} />}
                   </div>
                   <Card>
                     {d.recent.length === 0 ? <Empty icon={Utensils} title="No dine-in tabs yet" body="Tabs opened at a restaurant's tables appear here." />

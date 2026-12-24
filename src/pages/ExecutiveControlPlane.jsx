@@ -2,7 +2,8 @@
  * Executive view: a read-only snapshot across the workforce, escrow disputes,
  * money exceptions and platform revenue.
  * Route: GET /api/admin/control-plane/executive-summary (staff.view);
- * read by src/lib/readers/system.js. Money there is USDC.
+ * read by src/lib/readers/system.js. Money there is USDC, so the two money
+ * figures are left out while USDC is out of the portal (lib/cryptoScope).
  *
  * Revenue is read where the Revenue page reads it, GET /api/admin/
  * profit-breakdown?period=24h and 7d (fees.manage): fees net of refunds. The
@@ -15,6 +16,7 @@ import { RefreshCw, Users, Wifi, ShieldAlert, Landmark, AlertTriangle, TrendingU
 import { useNavigate } from 'react-router-dom';
 import { getExecutiveSummary } from '@/lib/controlPlaneExecutiveApi';
 import { readExecutiveSummary, money } from '@/lib/readers/system';
+import { usdcOn } from '@/lib/cryptoScope';
 import { readRevenue } from '@/lib/readers/finance';
 import { useProfitBreakdown } from '@/lib/useAdminData';
 import { Button, Card, CardBody, Skel } from '@/components/forge';
@@ -66,7 +68,9 @@ export default function ExecutiveControlPlane() {
     <div className="space-y-6">
       <PageHead
         title="Executive view"
-        lede="A read-only snapshot across the workforce, escrow disputes, money exceptions and platform profit."
+        lede={usdcOn()
+          ? 'A read-only snapshot across the workforce, escrow disputes, money exceptions and platform profit.'
+          : 'A read-only snapshot across the workforce, escrow disputes and money exceptions.'}
         actions={<Button icon={RefreshCw} loading={q.isFetching && !q.isLoading} onClick={() => q.refetch()}>Refresh</Button>}
       />
 
@@ -79,11 +83,11 @@ export default function ExecutiveControlPlane() {
         <StatCard label="Online now" icon={Wifi} value={e?.workforce.onlineStaff?.toLocaleString()} {...sf} />
         <StatCard label="Open escrow disputes" icon={ShieldAlert} value={e?.disputes.open?.toLocaleString()} tone={e?.disputes.open ? 'hold' : 'neutral'} hint="Pending, assigned or under review" {...sf} />
         <StatCard label="Money exceptions" icon={AlertTriangle} value={e?.exceptions.exceptionCount?.toLocaleString()} tone={e?.exceptions.exceptionCount ? 'stop' : 'neutral'} hint="Transactions pending, failed or frozen" {...sf} />
-        <StatCard label="Revenue, last 24 hours" icon={TrendingUp}
+        {usdcOn() && <StatCard label="Revenue, last 24 hours" icon={TrendingUp}
           value={dayOk ? money(dayOk.totalUsdc, 'USDC') : null}
           hint={weekOk ? `${money(weekOk.totalUsdc, 'USDC')} over 7 days · fees net of refunds` : week.isError ? 'The 7-day figure could not be loaded.' : 'Fees net of refunds'}
-          loading={day.isPending && !day.isError} failed={day.isError || (!!day.data && !dayOk)} refused={refusedBy(day.error, 'fees.manage')} />
-        <StatCard label="Fee treasury" icon={Landmark} value={e ? money(e.treasury.balanceUsdc, 'USDC') : null} hint={e ? `Updated ${fmtDateTime(e.treasury.updatedAt)}` : undefined} {...sf} />
+          loading={day.isPending && !day.isError} failed={day.isError || (!!day.data && !dayOk)} refused={refusedBy(day.error, 'fees.manage')} />}
+        {usdcOn() && <StatCard label="Fee treasury" icon={Landmark} value={e ? money(e.treasury.balanceUsdc, 'USDC') : null} hint={e ? `Updated ${fmtDateTime(e.treasury.updatedAt)}` : undefined} {...sf} />}
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

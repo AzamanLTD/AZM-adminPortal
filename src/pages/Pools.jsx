@@ -13,6 +13,10 @@
  * only records a hardware-wallet movement made elsewhere. Both need
  * fees.manage (routes/warRoomRoutes.js), so they are offered only to an admin
  * known to hold it (lib/rights).
+ *
+ * While USDC is out of the portal (lib/cryptoScope) the page is the cedi
+ * pool, its alert floor and the engine. The other pools, the rates and both
+ * treasury entries are USDC only, and come back with the switch.
  */
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,6 +35,7 @@ import {
   coldStorageBody, corporatePurchaseBody, formatMoney, holdsRight, poolsTotalHint, readColdStorage, readCorporatePurchase,
   readPayoutSettings, readSystemHealth, refusalOf,
 } from '@/lib/readers/finance';
+import { usdcOn } from '@/lib/cryptoScope';
 
 const EMPTY_BUY = { usdcAmount: '', fiatSentTotal: '', discountRate: '', actualMarketRate: '' };
 const EMPTY_COLD = { amountUsdc: '', direction: 'TO_COLD', notes: '' };
@@ -85,33 +90,51 @@ export default function Pools() {
   const fiat = h?.fiatPool;
   const floor = payout.data?.pool;
   const fiatLow = fiat?.value != null && floor?.alertThreshold != null && floor.currency === fiat.unit && fiat.value < floor.alertThreshold;
+  const usdc = usdcOn();
+  // The pool in cedis, or a dash: a pool the server still keeps in another
+  // unit is not a cedi figure.
+  const cediPool = fiat?.value != null && fiat.unit === 'GHS' ? formatMoney(fiat.value, 'GHS') : '—';
+  const lowWords = usdc || fiat?.unit === 'GHS'
+    ? `The ${usdc ? 'fiat' : 'cedi'} pool is below its alert floor of ${formatMoney(floor?.alertThreshold, fiat?.unit === 'GHS' ? 'GHS' : 'USDC')}. Top up the mobile-money float before payouts stall.`
+    : 'The payout pool is below its alert floor. Top up the mobile-money float before payouts stall.';
 
   return (
     <div>
       <PageHead
         title="Pools"
-        lede="What each system pool holds now, each in its own currency, and the treasury entries made by hand."
+        lede={usdc ? 'What each system pool holds now, each in its own currency, and the treasury entries made by hand.'
+          : 'The cedis held for mobile-money payouts, and when the engine last did something.'}
         actions={<Button icon={RefreshCw} loading={health.isFetching && !loading} onClick={() => health.refetch()}>Refresh</Button>}
       />
 
       <section className="i-section">
         <div className="i-stat-row">
-          <StatCard label="Master crypto" value={h ? formatMoney(h.masterCryptoUsdc, 'USDC') : null} hint="USDC, cold and corporate" icon={Landmark} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.masterCryptoUsdc == null)} />
-          <StatCard label="Hot wallet" value={h ? formatMoney(h.hotWalletUsdc, 'USDC') : null} hint="USDC, on-chain payouts" icon={Flame} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.hotWalletUsdc == null)} />
-          <StatCard
+          {!usdc && (
+            <StatCard
+              label="Cedi pool"
+              value={h ? cediPool : null}
+              hint={fiat ? (fiat.value == null ? 'The server could not establish the pool state.'
+                : fiat.unit === 'GHS' ? 'Held for mobile-money payouts' : 'This server does not keep the pool in cedis yet.') : undefined}
+              tone={fiatLow ? 'stop' : 'neutral'}
+              icon={Banknote} loading={loading} refused={refusedBy(health.error)} failed={failed}
+            />
+          )}
+          {usdc && <StatCard label="Master crypto" value={h ? formatMoney(h.masterCryptoUsdc, 'USDC') : null} hint="USDC, cold and corporate" icon={Landmark} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.masterCryptoUsdc == null)} />}
+          {usdc && <StatCard label="Hot wallet" value={h ? formatMoney(h.hotWalletUsdc, 'USDC') : null} hint="USDC, on-chain payouts" icon={Flame} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.hotWalletUsdc == null)} />}
+          {usdc && <StatCard
             label="Fiat pool"
             value={fiat?.value != null ? formatMoney(fiat.value, fiat.unit === 'GHS' ? 'GHS' : 'USDC') : 'Not known'}
             hint={fiat ? (fiat.value == null ? 'The server could not establish the pool state.' : fiat.regime === 'GHS_AUTHORITY' ? 'GHS, mobile-money payouts' : 'Legacy pool, in USDC') : undefined}
             tone={fiatLow ? 'stop' : 'neutral'}
             icon={Banknote} loading={loading} refused={refusedBy(health.error)} failed={failed}
-          />
-          <StatCard label="Profit and fees" value={h ? formatMoney(h.profitFeesUsdc, 'USDC') : null} hint="USDC" icon={PiggyBank} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.profitFeesUsdc == null)} />
-          <StatCard
+          />}
+          {usdc && <StatCard label="Profit and fees" value={h ? formatMoney(h.profitFeesUsdc, 'USDC') : null} hint="USDC" icon={PiggyBank} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.profitFeesUsdc == null)} />}
+          {usdc && <StatCard
             label="System total"
             value={h ? formatMoney(h.totalUsdc, 'USDC') : null}
             hint={h ? poolsTotalHint(h) : undefined}
             icon={Sigma} loading={loading} refused={refusedBy(health.error)} failed={failed || (h != null && h.totalUsdc == null)}
-          />
+          />}
         </div>
       </section>
 
@@ -129,30 +152,30 @@ export default function Pools() {
             <section className="i-section">
               <div className="i-banner i-banner--stop" role="status">
                 <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
-                <div className="i-banner__body">{`The fiat pool is below its alert floor of ${formatMoney(floor.alertThreshold, fiat.unit === 'GHS' ? 'GHS' : 'USDC')}. Top up the mobile-money float before payouts stall.`}</div>
+                <div className="i-banner__body">{lowWords}</div>
               </div>
             </section>
           )}
           {payout.isError && (
             <section className="i-section">
-              <Failed inline title={`The fiat pool's alert floor could not be read: ${refusalOf(payout.error).message}`} onRetry={() => payout.refetch()} />
+              <Failed inline title={`The ${usdc ? 'fiat' : 'cedi'} pool's alert floor could not be read: ${refusalOf(payout.error).message}`} onRetry={() => payout.refetch()} />
             </section>
           )}
 
           <section className="i-section">
             <div className="i-section__head">
               <div>
-                <h2 className="i-h2">Rates and engine</h2>
-                <p className="i-section__lede">The cedi rates the app quotes and when the engine last did something.</p>
+                <h2 className="i-h2">{usdc ? 'Rates and engine' : 'Engine'}</h2>
+                <p className="i-section__lede">{usdc ? 'The cedi rates the app quotes and when the engine last did something.' : 'Whether the money engine answers, and when it last did something.'}</p>
               </div>
             </div>
             <Card>
               <CardBody>
                 {loading || !h ? <div className="i-skel" style={{ height: 72 }} /> : (
                   <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4" style={{ margin: 0 }}>
-                    <Fact label="Retail rate (sell USDC)" value={h.oracle.retail != null ? `1 USDC = ${formatMoney(h.oracle.retail, 'GHS')}` : 'Not set'} />
-                    <Fact label="Corporate rate (buy USDC)" value={h.oracle.corporate != null ? `1 USDC = ${formatMoney(h.oracle.corporate, 'GHS')}` : 'Not set'} />
-                    <Fact label="Rate source" value={words(h.oracle.source) || 'Unknown'} note={h.oracle.lastExternalSync ? `Last market reading ${ago(h.oracle.lastExternalSync)}` : 'No market reading recorded'} />
+                    {usdc && <Fact label="Retail rate (sell USDC)" value={h.oracle.retail != null ? `1 USDC = ${formatMoney(h.oracle.retail, 'GHS')}` : 'Not set'} />}
+                    {usdc && <Fact label="Corporate rate (buy USDC)" value={h.oracle.corporate != null ? `1 USDC = ${formatMoney(h.oracle.corporate, 'GHS')}` : 'Not set'} />}
+                    {usdc && <Fact label="Rate source" value={words(h.oracle.source) || 'Unknown'} note={h.oracle.lastExternalSync ? `Last market reading ${ago(h.oracle.lastExternalSync)}` : 'No market reading recorded'} />}
                     <Fact label="Engine" value={words(h.engine.status) || 'Unknown'} note={`Last trade ${ago(h.engine.lastTrade)} · last deposit ${ago(h.engine.lastDeposit)}`} />
                   </dl>
                 )}
@@ -160,7 +183,7 @@ export default function Pools() {
             </Card>
           </section>
 
-          <section className="i-section">
+          {usdc && <section className="i-section">
             <div className="i-section__head">
               <div>
                 <h2 className="i-h2">Treasury entries</h2>
@@ -175,7 +198,7 @@ export default function Pools() {
                 <ColdStorage />
               </div>
             )}
-          </section>
+          </section>}
         </>
       )}
     </div>

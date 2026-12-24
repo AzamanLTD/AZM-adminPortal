@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NeedsStrip, Figures, PlatformCard, QueueList, VerticalTile, AuditList } from './OverviewParts';
 import { needsNow, queueLine, verticalFigures, VERTICALS } from '@/lib/overview';
 import { Utensils, Fuel } from '@/components/icons';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 const html = (n) => renderToStaticMarkup(n);
 const spec = (key, read, figure = (v) => ({ n: v })) => ({ key, label: `Queue ${key}`, to: `/${key}`, read, figure });
@@ -49,6 +52,7 @@ describe('Figures', () => {
 describe('Platform card', () => {
   const answer = { answeredAt: null, uptime: null, lastTradeCompleted: null, lastDeposit: null, rate: { retailGhsPerUsdc: null, source: null, lastSync: null } };
   it('is live only with an answer, and keeps unknown times as dashes', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const out = html(<PlatformCard read={{ value: answer }} state="answering" liveFeed={null} />);
     expect(out).toContain('The server is answering');
     expect(out).toContain('Not set');
@@ -80,6 +84,7 @@ describe('Queue list', () => {
 describe('Vertical tile', () => {
   const fig = verticalFigures({ value: { openTabs: 4, finalizedTabs: 1, closedToday: 9 } });
   it('shows Eat from the dine-in answer', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const out = html(<VerticalTile vertical={{ ...VERTICALS[0], icon: Utensils }} data={fig.eat} onOpen={noop} />);
     expect(out).toContain('data-state="ready"');
     expect(out).toContain('>4<');

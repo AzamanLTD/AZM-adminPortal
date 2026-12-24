@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { financialApi } from '@/lib/financialApi';
 import { useAuth } from '@/lib/AuthContext';
+import { usdcOn } from '@/lib/cryptoScope';
 import { safeUrl } from '@/lib/safeUrl';
 import {
   readVersionGate, readPayoutSettings, readBatchResult, readRateSettings, readTwoFactorStatus, readTwoFactorSetup,
@@ -172,13 +173,17 @@ function Payouts() {
   });
 
   const pool = q.data?.pool;
+  // The two limits are kept in USDC: while it is off they are not shown, and a
+  // save sends them back exactly as the server gave them.
+  const usdc = usdcOn();
+  const limitsStored = !!s && s.autoPayoutThresholdUsdc != null && s.autoPayoutMaxAmountUsdc != null;
   return (
     <section className="i-section">
       <SectionHead title="Automatic payouts" lede="The worker pays pending fiat withdrawals on its own when the pool holds enough, up to a ceiling per withdrawal." />
       <div className="i-stat-row">
         <StatCard label="Payout pool" icon={Wallet}
           value={pool ? (pool.balance == null ? 'Not known' : money(pool.balance, pool.currency)) : null}
-          hint={pool?.balance == null && pool ? 'The liquidity authority could not say' : `In ${pool?.currency || 'its own currency'}`}
+          hint={pool?.balance == null && pool ? 'The liquidity authority could not say' : usdc || pool?.currency === 'GHS' ? `In ${pool?.currency || 'its own currency'}` : undefined}
           loading={q.isLoading} failed={q.isError} refused={refusedBy(q.error, 'withdrawals.review')} />
         <StatCard label="Pool alert below" icon={BellRing}
           value={pool ? money(pool.alertThreshold, pool.alertThresholdCurrency) : null}
@@ -193,12 +198,16 @@ function Payouts() {
           {q.isLoading ? <Skel h={110} /> : q.isError ? <SectionFailed error={q.error} what="The payout settings" onRetry={() => q.refetch()} /> : (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Pay only when the pool holds at least (USDC)">
-                  {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.threshold} onChange={(e) => setForm((f) => ({ ...f, threshold: e.target.value }))} />}
-                </Field>
-                <Field label="Largest withdrawal paid automatically (USDC)">
-                  {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.max} onChange={(e) => setForm((f) => ({ ...f, max: e.target.value }))} />}
-                </Field>
+                {usdc && (
+                  <Field label="Pay only when the pool holds at least (USDC)">
+                    {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.threshold} onChange={(e) => setForm((f) => ({ ...f, threshold: e.target.value }))} />}
+                  </Field>
+                )}
+                {usdc && (
+                  <Field label="Largest withdrawal paid automatically (USDC)">
+                    {({ id }) => <Input id={id} type="number" min="0" step="0.01" value={form.max} onChange={(e) => setForm((f) => ({ ...f, max: e.target.value }))} />}
+                  </Field>
+                )}
                 <Field label="Check every (hours)" hint="At least 10 seconds" error={form.hours !== '' && !(intervalMs >= 10_000) ? 'Too short: the server needs at least 10 seconds.' : undefined}>
                   {({ id, invalid }) => <Input id={id} invalid={invalid} type="number" min="0.003" step="0.1" value={form.hours} onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value }))} />}
                 </Field>
@@ -211,6 +220,13 @@ function Payouts() {
                   )}
                 </Field>
               </div>
+              {!usdc && (
+                <p className="i-small m-0" data-testid="payout-limits-note">
+                  {limitsStored
+                    ? 'The worker also keeps a floor for the pool and a ceiling per withdrawal. The server does not hold them in cedis yet, so they are not shown here; saving leaves them as they are.'
+                    : 'The server has no floor or ceiling stored for automatic payouts, so these settings cannot be saved from here yet.'}
+                </p>
+              )}
               {writeRefusal ? <Refused message={writeRefusal} /> : (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button loading={save.isPending} disabled={!valid || !changed} onClick={() => save.mutate()}>Save payout settings</Button>
@@ -408,11 +424,11 @@ export default function Config() {
     <div>
       <PageHead
         title="System config"
-        lede="The app's minimum version, automatic payouts, the cedi rate, the money switches, the Susu fee, and your own two-step sign-in."
+        lede={`The app's minimum version, automatic payouts, ${usdcOn() ? 'the cedi rate, ' : ''}the money switches, the Susu fee, and your own two-step sign-in.`}
       />
       <VersionGate />
       <Payouts />
-      <Rates />
+      {usdcOn() && <Rates />}
       <MoneySwitches />
       <SusuFee />
       <TwoFactor />

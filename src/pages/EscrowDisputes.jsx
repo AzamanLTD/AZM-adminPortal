@@ -1,7 +1,7 @@
 /**
  * Escrow Disputes (/escrow-disputes): smart-escrow disputes raised by
- * customers, and the rulings that move their funds (USDC). Answers are read
- * in src/lib/readers/ops.js.
+ * customers, and the rulings that move their funds, in the currency each
+ * escrow holds (cedis, or USDC). Answers are read in src/lib/readers/ops.js.
  *
  *   GET  /api/admin/escrow-disputes?status=&page=&limit=   disputes.view
  *        → { disputes, pagination: { page, limit, total, totalPages } }
@@ -12,8 +12,8 @@
  *        { assignedToId } (must be an ADMIN user)
  *
  * Every ruling moves money and cannot be undone, so each one (a release, a
- * refund, any split) is confirmed first with who gets what, in USDC, to the
- * cent and beyond (lib/moneyConfirm), and goes out once.
+ * refund, any split) is confirmed first with who gets what, exactly, in the
+ * currency held (lib/moneyConfirm), and goes out once.
  *
  * Two admins can rule on the same dispute at once. The server then answers
  * the second with the first one's result, so the page reads the answer
@@ -21,6 +21,8 @@
  * dispute was already ruled, never that their own ruling went through.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { usdcOn } from '@/lib/cryptoScope';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
 import { useGate, sendOnce } from '@/lib/inFlight';
@@ -36,7 +38,7 @@ import { Button, Card, Tag, Segmented, Input, Textarea } from '@/components/forg
 import { financialApi } from '@/lib/financialApi';
 import { useAuth } from '@/lib/AuthContext';
 import { useEscrowDisputeList, useEscrowStatusCounts } from '@/lib/readers/ops.hooks';
-import { money, count, adminMay, escrowRulingBody, isExtremeSplit, toNumber } from '@/lib/readers/ops';
+import { money, moneyHeld, count, adminMay, escrowRulingBody, isExtremeSplit, toNumber } from '@/lib/readers/ops';
 import { ReadFailed, Ago, Fact, Notice, Who, RulingChoice, sayEnum } from '@/components/ops/OpsBits';
 
 const PAGE_SIZE = 25;
@@ -63,12 +65,12 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
   const [payerPct, setPayerPct] = useState(50);
   const [confirm, setConfirm] = useState(false);
   const e = d.escrow;
-  const amount = e?.amountUsdc ?? null;
+  const held = e?.held ?? null;
   const refresh = () => qc.invalidateQueries({ queryKey: ['escrow-disputes'] });
 
   const gate = useGate();
   const planned = escrowRulingBody({ ruling, notes, payerPct });
-  const plan = escrowRulingPlan({ ruling, payerPct, amountUsdc: amount, feeUsdc: e?.feeUsdc ?? null, payer: e?.payer, payee: e?.payee });
+  const plan = escrowRulingPlan({ ruling, payerPct, held, payer: e?.payer, payee: e?.payee });
   const resolve = useMutation({
     /** @param {{ ruling: string, rulingNotes: string, payerPct: number, payeePct: number }} b */
     mutationFn: (b) => financialApi.escrow.resolve(d.id, b.ruling, b.rulingNotes, b.payerPct, b.payeePct),
@@ -103,7 +105,7 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
     onError: (err) => toast.error(/** @type {any} */ (err)?.statusCode === 403 ? `Refused: ${err.message}` : err.message || 'Not assigned.'),
   });
 
-  // Every ruling is confirmed first: who gets what, in USDC.
+  // Every ruling is confirmed first: who gets what, in the currency held.
   const issue = () => {
     if (planned.error || !plan.ok) return;
     setConfirm(true);
@@ -118,7 +120,7 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <Tag tone={tone}>{label}</Tag>
-            <span className="i-num" style={{ font: '600 15px/1.3 var(--font)', color: 'var(--text)' }}>{money(amount, 'USDC')}</span>
+            <span className="i-num" style={{ font: '600 15px/1.3 var(--font)', color: 'var(--text)' }}>{money(held?.amount, held?.currency)}</span>
             {e?.ticketName && <span style={{ font: '500 14px/1.3 var(--font)', color: 'var(--text-2)' }}>{e.ticketName}</span>}
             <span className="i-small">raised <Ago iso={d.createdAt} /></span>
           </div>
@@ -136,8 +138,8 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
         <div style={{ borderTop: '1px solid var(--line)', padding: 16 }} className="grid gap-5 lg:grid-cols-2">
           <div className="grid gap-4 content-start">
             <dl className="i-kv">
-              <Fact label="Held in escrow"><span className="i-num">{money(amount, 'USDC')}</span></Fact>
-              <Fact label="Escrow fee"><span className="i-num">{money(e?.feeUsdc, 'USDC')}</span></Fact>
+              <Fact label="Held in escrow"><span className="i-num">{moneyHeld(held?.amount, held?.currency)}</span></Fact>
+              <Fact label="Escrow fee"><span className="i-num">{moneyHeld(held?.fee, held?.currency)}</span></Fact>
               <Fact label="Payer (buyer)"><Who party={e?.payer} /></Fact>
               <Fact label="Payee (seller)"><Who party={e?.payee} /></Fact>
               <Fact label="Funded">{e?.fundedAt ? new Date(e.fundedAt).toLocaleString() : '—'}</Fact>
@@ -283,6 +285,13 @@ export default function EscrowDisputes() {
           </div>
         )}
       </section>
+
+      {!usdcOn() && (
+        // The war room is off the menu while it has nothing waiting: this is the way to it.
+        <p className="i-small" style={{ marginTop: 24 }} data-testid="escrow-to-war-room">
+          Looking for a trade between two customers? <Link to="/war-room" className="i-link">Open the war room</Link>
+        </p>
+      )}
     </div>
   );
 }

@@ -12,9 +12,10 @@ import {
 } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { feeLab as feeLabClient } from '@/lib/api';
+import { usdcOn } from '@/lib/cryptoScope';
 import {
     ROLES, UNITS,
-    bpsToPercent, buildPublishRequest, changesAreLive, compareScenario, deleteScenario, diffValues, examplesFor,
+    bpsToPercent, buildPublishRequest, cediCatalog, changesAreLive, compareScenario, deleteScenario, diffValues, examplesFor,
     formatUsdc, formatValue, liveValues, loadScenarios, makeScenario, mergeValues, parseScenario,
     percentToBps, publishErrorCopy, ruleFor, saveScenario, applyScenario, validateParamValue, volumeFor,
 } from '@/lib/feeLabModel';
@@ -34,6 +35,10 @@ import { bookedUsdc, readFeeLab, readFeeLabHistory, readFeeLabPublish, refusalOf
  *
  * Nothing here invents data: volumes and booked revenue come from the server;
  * a fee the app does not charge yet has no volume until you assume one.
+ *
+ * Every volume and projection here is in USDC. While USDC is out of the portal
+ * (lib/cryptoScope) the page is the fee settings alone: the percentages and
+ * rules charged on cedi payments, the guarded publish and its history.
  */
 
 const PERIODS = [{ value: '7d', label: '7 days' }, { value: '30d', label: '30 days' }, { value: '90d', label: '90 days' }];
@@ -89,7 +94,8 @@ export default function FeeLab() {
     });
 
     const data = overview.data;
-    const catalog = useMemo(() => data?.catalog || [], [data]);
+    const usdc = usdcOn();
+    const catalog = useMemo(() => (usdc ? data?.catalog || [] : cediCatalog(data?.catalog || [])), [data, usdc]);
     const live = useMemo(() => liveValues(catalog), [catalog]);
     const values = useMemo(() => mergeValues(live, draft), [live, draft]);
     const growthPct = Number.isFinite(Number(growthText)) ? Number(growthText) : 0;
@@ -136,11 +142,13 @@ export default function FeeLab() {
     const head = (
         <PageHead
             title="Fee lab"
-            lede="Every place Azaman charges, what it earned, and what a change would earn; publishing changes the live app."
-            actions={<Segmented ariaLabel="Period" options={PERIODS} value={period} onChange={(/** @type {string} */ v) => setPeriod(v)} />}
+            lede={usdc
+                ? 'Every place Azaman charges, what it earned, and what a change would earn; publishing changes the live app.'
+                : 'Every place Azaman charges, and the rate or rule each one uses. Publishing changes the live app.'}
+            actions={usdc ? <Segmented ariaLabel="Period" options={PERIODS} value={period} onChange={(/** @type {string} */ v) => setPeriod(v)} /> : undefined}
         />
     );
-    const stats = (
+    const stats = usdc && (
         <div className="i-stat-row">
             <StatCard label={`Booked, last ${data?.periodDays ?? '…'} days`} value={booked != null ? formatUsdc(booked) : null} icon={Landmark} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
             <StatCard label={`Today's settings, ${per}`} value={cmp ? formatUsdc(cmp.currentUsdc) : null} hint={notCounted} icon={TrendingUp} loading={loading} refused={refusedBy(overview.error)} failed={failed} />
@@ -161,7 +169,8 @@ export default function FeeLab() {
         return (
             <div>
                 {head}
-                <section className="i-section">{stats}</section>
+                {usdc && <section className="i-section">{stats}</section>}
+                {!usdc && loading && <section className="i-section"><div className="i-skel" style={{ height: 240 }} aria-label="Loading the fees" /></section>}
                 {failed && (
                     <section className="i-section">
                         <Failed
@@ -175,7 +184,7 @@ export default function FeeLab() {
         );
     }
 
-    const flows = data.flows || [];
+    const flows = (data.flows || []).filter((/** @type {any} */ f) => usdc || catalog.some((/** @type {any} */ p) => p.flow === f.id));
     const shownFlows = flowFilter === 'ALL' ? flows : flows.filter((/** @type {any} */ f) => f.id === flowFilter);
     const chartData = (cmp?.flows || []).map((f) => ({
         flow: /** @type {Record<string, string>} */ (FLOW_SHORT)[f.flow] || (flows.find((/** @type {any} */ x) => x.id === f.flow) || { label: f.flow }).label,
@@ -188,7 +197,7 @@ export default function FeeLab() {
             {head}
             <section className="i-section">
                 {stats}
-                {cmp && cmp.unknown.length > 0 && (
+                {usdc && cmp && cmp.unknown.length > 0 && (
                     <Failed
                         inline
                         title={`Not in the totals: ${cmp.unknown.map((u) => u.name).join(', ')}. Their volume could not be read, so what they earn is not known. Assume a volume for one below to model it.`}
@@ -203,7 +212,16 @@ export default function FeeLab() {
                 )}
             </section>
 
-            <section className="i-section">
+            {!usdc && (
+                <section className="i-section">
+                    <div role="note" className="i-banner" data-testid="fee-lab-no-cedis">
+                        <Landmark size={16} strokeWidth={1.75} aria-hidden />
+                        <div className="i-banner__body">What each fee earned is not shown: the server does not send it in cedis yet.</div>
+                    </div>
+                </section>
+            )}
+
+            {usdc && <section className="i-section">
                 <div className="i-section__head">
                     <div>
                         <h2 className="i-h2">Where the money comes from</h2>
@@ -246,11 +264,11 @@ export default function FeeLab() {
                         )}
                     </CardBody>
                 </Card>
-            </section>
+            </section>}
 
-            <SpreadTable rows={cmp?.rows || []} catalog={catalog} per={per} />
+            {usdc && <SpreadTable rows={cmp?.rows || []} catalog={catalog} per={per} />}
 
-            <section className="i-section">
+            {usdc && <section className="i-section">
                 <ScenarioBar
                     catalog={catalog}
                     draft={draft}
@@ -266,13 +284,13 @@ export default function FeeLab() {
                     }}
                     onReset={() => { setDraft({}); setInputErrors({}); setAssumed({}); setGrowthText('0'); }}
                 />
-            </section>
+            </section>}
 
             <section className="i-section">
                 <div className="i-section__head">
                     <div>
                         <h2 className="i-h2">Charge points</h2>
-                        <p className="i-section__lede">Change a value to model it; the ones the app reads today can be published below.</p>
+                        <p className="i-section__lede">{usdc ? 'Change a value to model it; the ones the app reads today can be published below.' : 'Change a value here, then publish it below. New payments use it from then on.'}</p>
                     </div>
                 </div>
                 {/* Seven flows: a little less room around each, so they fit one line on a laptop. */}
@@ -411,11 +429,12 @@ function SpreadTable({ rows, catalog, per }) {
  *   onValue: (param: any, key: string, raw: unknown) => void, onAssume: (a: any) => void}} props
  */
 function PointCard({ point, values, live, draft, errors, row, volume, volumeError, actuals, periodDays, per, assumed, onValue, onAssume }) {
+    const usdc = usdcOn();
     const [open, setOpen] = useState(false);
     const policyOnly = point.params.every((/** @type {any} */ p) => p.role === ROLES.POLICY);
     const tag = policyOnly ? RULE_TAG : (STATUS_TAG[/** @type {'LIVE'|'MODELED'} */ (point.status)] || STATUS_TAG.LIVE);
     const bookedHere = (point.revenueSources || []).reduce((s, /** @type {string} */ src) => s + num(actuals?.[src]?.revenueUsdc), 0);
-    const showAssume = !policyOnly && (!point.hasVolume || point.status === 'MODELED');
+    const showAssume = usdc && !policyOnly && (!point.hasVolume || point.status === 'MODELED');
     const v = volumeFor(point.id, volume ? { [point.id]: volume } : {}, {}, { periodDays, cadence: point.cadence });
     const firstSegment = point.params.find((/** @type {any} */ p) => p.segment && p.segment !== '*')?.segment ?? null;
     const exampleRule = ruleFor(point, values, firstSegment);
@@ -434,12 +453,12 @@ function PointCard({ point, values, live, draft, errors, row, volume, volumeErro
                     <p className="i-text m-0">{point.summary}</p>
                     <p className="i-small m-0">{point.when}{point.payer && point.payer !== '—' ? ` · Paid by: ${point.payer}` : ''}</p>
                 </div>
-                {!policyOnly && row && row.unknown && (
+                {usdc && !policyOnly && row && row.unknown && (
                     <p className="i-small m-0 sm:text-right" style={{ color: 'var(--stop)', maxWidth: 240 }}>
                         Not known: its volume could not be read, so it is not in the totals.
                     </p>
                 )}
-                {!policyOnly && row && !row.unknown && (
+                {usdc && !policyOnly && row && !row.unknown && (
                     <div className="grid gap-0.5 sm:text-right">
                         <span className="i-small">{Per}</span>
                         <span className="i-num" style={{ fontSize: 15, lineHeight: 1.4, color: 'var(--text-2)' }}>
@@ -460,7 +479,7 @@ function PointCard({ point, values, live, draft, errors, row, volume, volumeErro
                 ))}
             </div>
 
-            {!policyOnly && (
+            {usdc && !policyOnly && (
                 <p className="i-small m-0 mt-4">
                     {volumeError
                         ? <span style={{ color: 'var(--hold)' }}>The server could not read this point&apos;s volume for the period.</span>
@@ -474,10 +493,10 @@ function PointCard({ point, values, live, draft, errors, row, volume, volumeErro
                 <AssumeVolume assumed={assumed} monthly={point.cadence === 'monthly'} onChange={onAssume} />
             )}
 
-            <Button variant="ghost" size="sm" className="mt-2 -ml-3" icon={open ? ChevronDown : ChevronRight}
+            {(usdc || point.refunds?.length > 0 || point.caveats?.length > 0) && <Button variant="ghost" size="sm" className="mt-2 -ml-3" icon={open ? ChevronDown : ChevronRight}
                     onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-                When it comes back, caveats and examples
-            </Button>
+                {usdc ? 'When it comes back, caveats and examples' : 'When it comes back, and caveats'}
+            </Button>}
             {open && (
                 <div className="mt-2 grid gap-3">
                     {point.refunds?.length > 0 && (
@@ -489,7 +508,7 @@ function PointCard({ point, values, live, draft, errors, row, volume, volumeErro
                             <ul className="i-banner__body m-0 list-disc pl-5">{point.caveats.map((/** @type {string} */ t) => <li key={t}>{t}</li>)}</ul>
                         </div>
                     )}
-                    {!policyOnly && (
+                    {usdc && !policyOnly && (
                         <div className="i-table-wrap" style={{ maxWidth: 480, border: '1px solid var(--line)', borderRadius: 'var(--r4)' }}>
                             <table className="i-table">
                                 <thead><tr><th data-numeric>Amount</th><th data-numeric>Fee</th><th data-numeric>Effective</th></tr></thead>
@@ -517,7 +536,7 @@ function ParamInput({ param, value, liveValue, changed, error, onChange }) {
     const shown = text ?? (param.unit === UNITS.BPS ? bpsToPercent(value) : (value ?? ''));
     const hint = [
         `Live: ${liveValue == null ? 'not set' : formatValue(param.unit, liveValue)}${param.liveSource === 'fallback' && param.fallsBackTo ? ` (no own rate: uses ${param.fallsBackTo})` : ''}`,
-        param.publishable ? `Publishes to ${param.writesTo}` : `Modelled only: ${param.notPublishableReason}`,
+        param.publishable ? `Publishes to ${param.writesTo}` : `${usdcOn() ? 'Modelled only' : 'Cannot be changed here'}: ${param.notPublishableReason}`,
         param.caveat,
     ].filter(Boolean).join(' · ');
     if (param.unit === UNITS.POLICY) {
@@ -886,6 +905,7 @@ function PublishPanel({ diff, hasErrors, onPublished, onReload }) {
 
 /** @param {{query: any, catalog: any[]}} props */
 function HistoryCard({ query, catalog }) {
+    const usdc = usdcOn();
     /** @type {ReturnType<typeof readFeeLabHistory>} */
     const rows = query.data || null;
     const params = new Map(catalog.flatMap((p) => p.params.map((/** @type {any} */ x) => [x.key, { ...x, pointName: p.name }])));
@@ -912,6 +932,8 @@ function HistoryCard({ query, catalog }) {
                                             <ul className="i-small m-0 list-none p-0">
                                                 {h.items.map((it) => {
                                                     const p = /** @type {any} */ (params.get(it.key));
+                                                    // A publish is never hidden; a fee outside this page is said to be one.
+                                                    if (!p && !usdc) return <li key={it.key}>A fee that is not in use at launch</li>;
                                                     const unit = p?.unit || (typeof it.new === 'string' && /^(REFUND|KEEP)$/.test(it.new) ? UNITS.POLICY : UNITS.BPS);
                                                     return (
                                                         <li key={it.key}>

@@ -6,6 +6,8 @@
 // "Cash": the server's FIAT payout method is its mobile-money rail. Each page
 // keeps its own rule for what is not a code; the words themselves live here.
 
+import { usdcOn } from './cryptoScope';
+
 /** Codes whose words are not their parts said one by one. */
 const SAID = Object.freeze({
   // Payout methods and rails
@@ -39,6 +41,12 @@ const SAID = Object.freeze({
   DRIVERS_LICENCE: "Driver's licence",
 });
 
+/** What the same movements are called while USDC is out of the portal (lib/cryptoScope). */
+const SAID_IN_CEDIS = Object.freeze({
+  DEPOSIT_CRYPTO: 'Wallet deposit',
+  WITHDRAWAL_CRYPTO: 'Wallet withdrawal',
+});
+
 /** Parts of a code that stay in capitals when said: KYC_PENDING → KYC pending. */
 const CAPITALS = new Set(['ai', 'api', 'azm', 'ghs', 'id', 'ip', 'kyb', 'kyc', 'mtn', 'otp', 'p2p', 'qr', 'sms', 'usd', 'usdc']);
 
@@ -51,6 +59,7 @@ const CAPITALS = new Set(['ai', 'api', 'azm', 'ghs', 'id', 'ip', 'kyb', 'kyc', '
  */
 export function sayCode(code) {
   const k = String(code);
+  if (!usdcOn() && SAID_IN_CEDIS[k]) return SAID_IN_CEDIS[k];
   if (SAID[k]) return SAID[k];
   const s = k.toLowerCase().split('_').filter(Boolean).map((w) => (CAPITALS.has(w) ? w.toUpperCase() : w)).join(' ');
   return s.charAt(0).toUpperCase() + s.slice(1);

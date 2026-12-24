@@ -4,6 +4,7 @@ import {
   PiggyBank, RefreshCw, Snowflake, Users, CalendarClock, Eye, Hourglass,
 } from '@/components/icons';
 import api from '@/lib/api';
+import { usdcOn } from '@/lib/cryptoScope';
 import { readSusuList, readSusuDetail, money, alertState, SUSU_STATUSES } from '@/lib/readers/system';
 import {
   Button, Card, Tag, Segmented, TableSkeleton, Skel,
@@ -23,8 +24,10 @@ const MEMBER_TONE = { PENDING_VOUCH: 'neutral', PENDING_CONTRACT: 'warn', ACTIVE
 const STATUS_LABEL = { CONFIGURING: 'Configuring', ACTIVE: 'Active', FROZEN_DISPUTE: 'Frozen', COMPLETED: 'Completed', CANCELLED: 'Cancelled' };
 const FILTERS = [{ value: 'ALL', label: 'All' }, ...SUSU_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))];
 
+// The server sends every Susu amount in USDC, so while that is out of the
+// portal a group reads by its rhythm, its cycles and its people.
 /** @param {{ contributionUsdc: number|null, frequency: string|null }} s */
-const contribution = (s) => `${money(s.contributionUsdc, 'USDC')}${s.frequency ? ` / ${s.frequency.toLowerCase()}` : ''}`;
+const contribution = (s) => !usdcOn() ? words(s.frequency) : `${money(s.contributionUsdc, 'USDC')}${s.frequency ? ` / ${s.frequency.toLowerCase()}` : ''}`;
 
 /** @param {{ susuId: string|null, onClose: () => void, onResolve: (s: any) => void, onMember: (id: number) => void }} props */
 function DetailDialog({ susuId, onClose, onResolve, onMember }) {
@@ -45,7 +48,7 @@ function DetailDialog({ susuId, onClose, onResolve, onMember }) {
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>{s?.name || 'Susu group'}</DialogTitle>
-          {s && <DialogDescription>{contribution(s)} · {s.totalCycles ?? '—'} cycles · pool {money(s.projectedPoolUsdc, 'USDC')} a cycle · started {fmtDate(s.startDate)}</DialogDescription>}
+          {s && <DialogDescription>{contribution(s)} · {s.totalCycles ?? '—'} cycles{usdcOn() ? ` · pool ${money(s.projectedPoolUsdc, 'USDC')} a cycle` : ''} · started {fmtDate(s.startDate)}</DialogDescription>}
         </DialogHeader>
 
         {q.isLoading && <div className="space-y-2"><Skel h={14} w="60%" /><Skel h={120} /></div>}
@@ -80,7 +83,7 @@ function DetailDialog({ susuId, onClose, onResolve, onMember }) {
                         {m.autoRetainNextCycle && <Tag tone="info" dot={false}>Keeps next contribution</Tag>}
                       </span>
                       <span className="i-row__end">
-                        {m.totalSeizedUsdc ? <span className="i-num" style={{ font: '400 13px/1.4 var(--font)', color: 'var(--stop)' }}>{money(m.totalSeizedUsdc, 'USDC')} seized</span> : null}
+                        {m.totalSeizedUsdc ? <span className="i-num" style={{ font: '400 13px/1.4 var(--font)', color: 'var(--stop)' }}>{usdcOn() ? `${money(m.totalSeizedUsdc, 'USDC')} seized` : 'Money seized'}</span> : null}
                         <Tag tone={MEMBER_TONE[m.status] || 'neutral'}>{words(m.status)}</Tag>
                         <Eye size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} aria-hidden />
                       </span>
@@ -96,14 +99,14 @@ function DetailDialog({ susuId, onClose, onResolve, onMember }) {
                 <Card>
                   <div className="i-table-wrap">
                     <table className="i-table">
-                      <thead><tr><th>Cycle</th><th>Collection</th><th>Paid to</th><th data-numeric>Payout</th><th>Status</th></tr></thead>
+                      <thead><tr><th>Cycle</th><th>Collection</th><th>Paid to</th>{usdcOn() && <th data-numeric>Payout</th>}<th>Status</th></tr></thead>
                       <tbody>
                         {s.cycles.map((c) => (
                           <tr key={c.id}>
                             <td className="i-num">{c.cycleNumber}</td>
                             <td className="whitespace-nowrap">{fmtDate(c.collectionDate)}{c.status === 'COLLECTING_GRACE' && c.graceUntil ? <span className="block" style={{ font: '400 13px/1.4 var(--font)', color: 'var(--stop)' }}>Grace until {fmtDateTime(c.graceUntil)}</span> : null}</td>
                             <td>{c.payoutUserId != null ? (nameOf.get(c.payoutUserId) || `User ${c.payoutUserId}`) : '—'}{c.escrowDivertedAt ? <span className="block" style={{ font: '400 13px/1.4 var(--font)', color: 'var(--hold)' }}>Diverted to treasury</span> : null}</td>
-                            <td data-numeric className="i-num">{money(c.payoutAmountUsdc, 'USDC')}</td>
+                            {usdcOn() && <td data-numeric className="i-num">{money(c.payoutAmountUsdc, 'USDC')}</td>}
                             <td><Tag tone={CYCLE_TONE[c.status] || 'neutral'}>{c.status === 'COLLECTING_GRACE' ? 'In grace' : words(c.status)}</Tag></td>
                           </tr>
                         ))}
@@ -205,7 +208,7 @@ export default function SusuGroups() {
               <div className="i-table-wrap">
                 <table className="i-table">
                   <thead>
-                    <tr><th>Group</th><th>Status</th><th data-numeric>Contribution</th><th>Members</th><th>Next cycle</th><th aria-label="Actions" /></tr>
+                    <tr><th>Group</th><th>Status</th><th data-numeric>{usdcOn() ? 'Contribution' : 'How often'}</th><th>Members</th><th>Next cycle</th><th aria-label="Actions" /></tr>
                   </thead>
                   <tbody>
                     {rows.map((s) => (

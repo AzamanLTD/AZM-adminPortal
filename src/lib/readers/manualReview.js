@@ -29,7 +29,7 @@
 // action will do, reads the answer, and tells a refusal from an unknown.
 // =============================================================================
 
-import { readWithdrawalRow, formatMoney } from './finance';
+import { readWithdrawalRow, formatHeld } from './finance';
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -138,7 +138,7 @@ export function checkReason(reason) {
 /** @param {ManualReviewRow} row */
 const whoOf = (row) => row.user?.username || row.user?.email || (row.user?.id != null ? `User #${row.user.id}` : 'the customer');
 /** @param {ManualReviewRow} row */
-const amountOf = (row) => (row.amount ? formatMoney(row.amount.value, row.amount.currency) : 'the amount (not readable here)');
+const amountOf = (row) => (row.amount ? formatHeld(row.amount.value, row.amount.currency) : 'the amount (not readable here)');
 
 /**
  * Exactly what pressing the confirmation will do, in the server's terms.

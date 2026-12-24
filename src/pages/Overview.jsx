@@ -24,6 +24,11 @@
  *   GET /api/admin/business-kyb?status=PENDING users.view
  *   GET /api/admin/audit-log/general?page=1&limit=50  audit.view  the newest events
  *
+ * While USDC is out of the portal (lib/cryptoScope) the figures the server
+ * sends only in USDC are left out: revenue amounts, the crypto volume, the
+ * rate and every pool but the cedi one. Trade disputes, which are held in
+ * crypto, are shown only while one is waiting or the queue was not checked.
+ *
  * The old landing page is src/pages/Dashboard.jsx; lib/overview.js
  * classicOverviewOn() chooses between them (see App.jsx).
  */
@@ -49,6 +54,7 @@ import { getAdminSocket } from '@/lib/adminSocket';
 import { needsNow, queueLine, platformState, verticalFigures, VERTICALS } from '@/lib/overview';
 import ForgeHero from '@/components/overview/ForgeHero';
 import { useMotionTier } from '@/lib/motionTier';
+import { usdcOn } from '@/lib/cryptoScope';
 import {
   NeedsStrip, Panel, Figures, PlatformCard, QueueList, VerticalTile, AuditList,
 } from '@/components/overview/OverviewParts';
@@ -140,19 +146,32 @@ export default function Overview() {
     [stats, profit, health, dineIn, disputes, disputeCount, escrow, withdrawals, review, kyc, kyb, audit].forEach((q) => q.refetch && q.refetch());
   };
 
+  const usdc = usdcOn();
+  const tradeLine = lineOf('disputes');
+  const showTrades = usdc || tradeLine.state === 'waiting' || tradeLine.state === 'failed';
+  const periodLabel = PERIODS.find((x) => x.value === range)?.label;
+
   const money24 = [
-    { key: 'fiat-24h', label: 'Fiat volume, 24 h', state: stateOf(stats, statsRefused), value: s && s.fiatVolume24h !== null ? money(s.fiatVolume24h, s.fiatCurrency) : null,
+    { key: 'fiat-24h', label: usdc ? 'Fiat volume, 24 h' : 'Cedi volume, 24 h', state: stateOf(stats, statsRefused), value: s && s.fiatVolume24h !== null ? money(s.fiatVolume24h, s.fiatCurrency) : null,
       note: s && s.totalFiatVolume !== null ? `All time ${money(s.totalFiatVolume, s.fiatCurrency)}` : 'Completed trades' },
-    { key: 'revenue', label: `Revenue, ${PERIODS.find((x) => x.value === range)?.label}`, state: stateOf(shownProfit, profitRefused), value: p ? money(p.totalProfit, 'USDC') : null,
-      note: p && p.totalTransactions !== null ? `In USDC, ${count(p.totalTransactions)} charges after reversals` : 'In USDC, after reversals' },
-    { key: 'crypto-24h', label: 'USDC volume, 24 h', state: stateOf(stats, statsRefused), value: s && s.cryptoVolume24h !== null ? money(s.cryptoVolume24h, s.cryptoCurrency) : null, note: 'Completed trades' },
+    ...(usdc ? [
+      { key: 'revenue', label: `Revenue, ${periodLabel}`, state: stateOf(shownProfit, profitRefused), value: p ? money(p.totalProfit, 'USDC') : null,
+        note: p && p.totalTransactions !== null ? `In USDC, ${count(p.totalTransactions)} charges after reversals` : 'In USDC, after reversals' },
+      { key: 'crypto-24h', label: 'USDC volume, 24 h', state: stateOf(stats, statsRefused), value: s && s.cryptoVolume24h !== null ? money(s.cryptoVolume24h, s.cryptoCurrency) : null, note: 'Completed trades' },
+    ] : [
+      { key: 'charges', label: `Fees charged, ${periodLabel}`, state: stateOf(shownProfit, profitRefused), value: p && p.totalTransactions !== null ? count(p.totalTransactions) : null,
+        note: 'How many. The server does not send their cedi amount yet.' },
+    ]),
     { key: 'users', label: 'Users', state: stateOf(stats, statsRefused), value: s && s.totalUsers !== null ? count(s.totalUsers) : null, note: 'Every registered account' },
   ];
   const h = health.value;
-  const pools = [
+  const pools = usdc ? [
     { key: 'pool-fees', label: 'Profit fees pool', state: stateOf(health, false), value: h && h.pools.profitFees !== null ? money(h.pools.profitFees, 'USDC') : null },
     { key: 'pool-hot', label: 'Hot wallet', state: stateOf(health, false), value: h && h.pools.hotWallet !== null ? money(h.pools.hotWallet, 'USDC') : null },
     { key: 'pool-fiat', label: 'Fiat pool', state: stateOf(health, false), value: h && h.pools.fiatPoolUnit && h.pools.fiatPool !== null ? money(h.pools.fiatPool, h.pools.fiatPoolUnit) : null },
+  ] : [
+    { key: 'pool-fiat', label: 'Cedi pool', state: stateOf(health, false), value: h && h.pools.fiatPoolUnit === 'GHS' && h.pools.fiatPool !== null ? money(h.pools.fiatPool, 'GHS') : null,
+      note: h && h.pools.fiatPoolUnit !== 'GHS' ? 'This server does not keep the pool in cedis yet.' : 'Held for mobile-money payouts' },
   ];
 
   return (
@@ -169,11 +188,11 @@ export default function Overview() {
 
       <div className="ov-grid">
         <Panel title="Money flow" span="ov-span-8" testId="ov-money"
-          lede={`Cedis as the server reports them. Revenue is kept in USDC. ${PERIOD_WORDS[range][0].toUpperCase()}${PERIOD_WORDS[range].slice(1)} shown.`}
+          lede={`Cedis as the server reports them.${usdc ? ' Revenue is kept in USDC.' : ''} ${PERIOD_WORDS[range][0].toUpperCase()}${PERIOD_WORDS[range].slice(1)} shown.`}
           action={<Segmented options={PERIODS} value={range} onChange={setRange} ariaLabel="Revenue period" />}>
           <div className="i-stack">
             <Figures items={money24} />
-            <Card>
+            {usdc && <Card>
               <CardBody>
                 {shownProfit.loading ? <div className="i-skel" style={{ height: 200 }} aria-label="Loading revenue" />
                   : shownProfit.failed || !p ? <ReadFailed error={profit.error} what="revenue" onRetry={() => profit.refetch()} testId="ov-revenue-failed" />
@@ -197,7 +216,7 @@ export default function Overview() {
                         </>
                       )}
               </CardBody>
-            </Card>
+            </Card>}
             <Figures items={pools} />
             <QueueList lines={[lineOf('withdrawals'), lineOf('review')]} onOpen={open} />
           </div>
@@ -212,11 +231,13 @@ export default function Overview() {
           <QueueList lines={[lineOf('kyb'), lineOf('kyc')]} onOpen={open} />
         </Panel>
 
-        <Panel title="Disputes" span="ov-span-8" testId="ov-disputes" lede="The newest trades in dispute, and the escrow queue."
-          action={<Button size="sm" variant="ghost" iconRight={ChevronRight} onClick={() => open('/war-room')}>War room</Button>}>
+        <Panel title="Disputes" span="ov-span-8" testId="ov-disputes" lede={showTrades ? 'The newest trades in dispute, and the escrow queue.' : 'Escrows a payer or a payee disputed.'}
+          action={showTrades
+            ? <Button size="sm" variant="ghost" iconRight={ChevronRight} onClick={() => open('/war-room')}>War room</Button>
+            : <Button size="sm" variant="ghost" iconRight={ChevronRight} onClick={() => open('/escrow-disputes')}>Escrow disputes</Button>}>
           <div className="i-stack">
-            <QueueList lines={[lineOf('disputes'), lineOf('escrow')]} onOpen={open} />
-            <Card>
+            <QueueList lines={showTrades ? [tradeLine, lineOf('escrow')] : [lineOf('escrow')]} onOpen={open} />
+            {showTrades && <Card>
               {disputes.loading ? <CardBody><div className="i-skel" style={{ height: 120 }} /></CardBody>
                 : disputes.failed || !disputes.value ? <ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} />
                   : disputes.value.items.length === 0 ? <Empty icon={CheckCircle2} title="No trade is in dispute" body="When a buyer or vendor disputes a trade, it appears here." />
@@ -238,7 +259,7 @@ export default function Overview() {
                         </table>
                       </div>
                     )}
-            </Card>
+            </Card>}
           </div>
         </Panel>
 

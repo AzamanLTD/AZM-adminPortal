@@ -7,6 +7,7 @@ import { useProfitBreakdown } from '@/lib/useAdminData';
 import { PERIODS, PERIOD_LABELS } from '@/lib/revenueBreakdown';
 import { formatMoney, refusalOf, revenueForPeriod } from '@/lib/readers/finance';
 import { refusedBy } from '@/components/kit';
+import { usdcOn } from '@/lib/cryptoScope';
 
 /**
  * Revenue: what Azaman kept in the period, per source and per day, from
@@ -14,6 +15,10 @@ import { refusedBy } from '@/components/kit';
  * refunds, booked in USDC. Rows in the profit log that are not Azaman's money
  * (a cash-out's principal, profit moved to the fiat pool, the referrer's half
  * of an exit fee) are listed apart, not counted.
+ *
+ * The answer carries no cedi amount. While USDC is out of the portal
+ * (lib/cryptoScope) the page says so, and shows what is true without a
+ * currency: how many charges and refunds there were, and each source's share.
  */
 
 const PERIOD_OPTIONS = PERIODS.map((p) => ({ value: p, label: p }));
@@ -37,24 +42,26 @@ export default function Profits() {
   const chartData = useMemo(() => (r ? r.daily.map((d) => ({ date: d.date.slice(5), Revenue: d.profitUsdc })) : []), [r]);
   const maxSource = r ? Math.max(...r.sources.map((s) => s.totalUsdc), 0) : 0;
   const label = PERIOD_LABELS[period].toLowerCase();
+  const amounts = usdcOn();
 
   return (
     <div>
       <PageHead
         title="Revenue"
-        lede="What Azaman keeps from fees, net of refunds, in USDC; money that only passes through is listed apart."
+        lede={amounts ? 'What Azaman keeps from fees, net of refunds, in USDC; money that only passes through is listed apart.'
+          : 'Where the fees Azaman keeps come from; money that only passes through is listed apart.'}
         actions={<Segmented ariaLabel="Period" options={PERIOD_OPTIONS} value={period} onChange={(/** @type {string} */ v) => setPeriod(v)} />}
       />
 
       <section className="i-section">
         <div className="i-stat-row">
-          <StatCard label={`Revenue, ${label}`} value={r ? usdc(r.totalUsdc) : null} icon={BarChart3} loading={loading} failed={failed} refused={refused} />
-          <StatCard label="Average per day" value={r ? usdc(r.avgDailyUsdc) : null} icon={CalendarDays} loading={loading} failed={failed} refused={refused} />
-          <StatCard label="Charges" value={r ? r.transactions.toLocaleString() : null} icon={Receipt} loading={loading} failed={failed} refused={refused} />
+          {amounts && <StatCard label={`Revenue, ${label}`} value={r ? usdc(r.totalUsdc) : null} icon={BarChart3} loading={loading} failed={failed} refused={refused} />}
+          {amounts && <StatCard label="Average per day" value={r ? usdc(r.avgDailyUsdc) : null} icon={CalendarDays} loading={loading} failed={failed} refused={refused} />}
+          <StatCard label={amounts ? 'Charges' : `Charges, ${label}`} value={r ? r.transactions.toLocaleString() : null} icon={Receipt} loading={loading} failed={failed} refused={refused} />
           <StatCard
-            label="Refunded"
-            value={r ? usdc(r.reversals.totalUsdc) : null}
-            hint={r && r.reversals.count > 0 ? `${r.reversals.count.toLocaleString()} refund${r.reversals.count === 1 ? '' : 's'}` : undefined}
+            label={amounts ? 'Refunded' : `Refunds, ${label}`}
+            value={r ? (amounts ? usdc(r.reversals.totalUsdc) : r.reversals.count.toLocaleString()) : null}
+            hint={amounts && r && r.reversals.count > 0 ? `${r.reversals.count.toLocaleString()} refund${r.reversals.count === 1 ? '' : 's'}` : undefined}
             icon={Undo2}
             loading={loading}
             failed={failed}
@@ -73,7 +80,15 @@ export default function Profits() {
         </section>
       ) : (
         <>
-          <section className="i-section">
+          {!amounts && (
+            <section className="i-section">
+              <div className="i-banner i-banner--cool" role="status" data-testid="revenue-no-cedis">
+                <BarChart3 size={16} strokeWidth={1.75} aria-hidden />
+                <div className="i-banner__body">Amounts are not shown: the server does not report revenue in cedis yet. The counts and shares below are exact.</div>
+              </div>
+            </section>
+          )}
+          {amounts && <section className="i-section">
             <div className="i-section__head">
               <div>
                 <h2 className="i-h2">Revenue per day</h2>
@@ -104,7 +119,7 @@ export default function Profits() {
                 )}
               </CardBody>
             </Card>
-          </section>
+          </section>}
 
           <section className="i-section">
             <div className="i-section__head">
@@ -131,11 +146,11 @@ export default function Profits() {
                               <span style={{ color: 'var(--text)', fontWeight: 500 }}>{s.label}</span>
                               <span className="i-small ml-2">
                                 {`${s.count.toLocaleString()} charge${s.count === 1 ? '' : 's'}`}
-                                {s.reversedUsdc > 0 ? ` · ${usdc(s.reversedUsdc)} refunded (${s.reversalCount})` : ''}
+                                {s.reversedUsdc > 0 ? (amounts ? ` · ${usdc(s.reversedUsdc)} refunded (${s.reversalCount})` : ` · ${s.reversalCount.toLocaleString()} refunded`) : ''}
                               </span>
                             </div>
                             <div className="text-right shrink-0">
-                              <span className="i-num" style={{ color: 'var(--text)', fontWeight: 600 }}>{usdc(s.totalUsdc)}</span>
+                              {amounts && <span className="i-num" style={{ color: 'var(--text)', fontWeight: 600 }}>{usdc(s.totalUsdc)}</span>}
                               <span className="i-small i-num ml-2 w-10 inline-block">{`${share}%`}</span>
                             </div>
                           </div>
@@ -157,7 +172,7 @@ export default function Profits() {
                 <h2 className="i-h2">Not counted as revenue</h2>
                 <p className="i-section__lede">Rows in the profit log that are not Azaman&apos;s money, so they are not in the totals above.</p>
               </div>
-              {r && r.excluded.count > 0 && <span className="i-text i-num">{usdc(r.excluded.totalUsdc)}</span>}
+              {amounts && r && r.excluded.count > 0 && <span className="i-text i-num">{usdc(r.excluded.totalUsdc)}</span>}
             </div>
             <Card>
               <CardHead><CardTitle>Passed through</CardTitle></CardHead>
@@ -175,7 +190,7 @@ export default function Profits() {
                           <span className="i-row__meta">{it.reason}</span>
                         </div>
                         <div className="i-row__end" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                          <span className="i-num" style={{ color: 'var(--text)' }}>{usdc(it.totalUsdc)}</span>
+                          {amounts && <span className="i-num" style={{ color: 'var(--text)' }}>{usdc(it.totalUsdc)}</span>}
                           <span className="i-small">{`${it.count.toLocaleString()} row${it.count === 1 ? '' : 's'}`}</span>
                         </div>
                       </div>

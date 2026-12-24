@@ -10,6 +10,7 @@ import { Toaster } from 'sonner';
 import { ThemeProvider, useTheme } from '@/lib/theme';
 import { useAdminRealtime } from '@/hooks/useAdminRealtime';
 import { classicOverviewOn } from '@/lib/overview';
+import { CryptoOnly } from '@/components/CryptoOnly';
 
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Overview = lazy(() => import('@/pages/Overview'));
@@ -82,10 +83,10 @@ const AdminPages = memo(function AdminPages({ location }) {
         <Route path="/control-plane/workforce" element={<Page><Workforce /></Page>} />
         <Route path="/profits" element={<Page><Profits /></Page>} />
         <Route path="/pools" element={<Page><Pools /></Page>} />
-        <Route path="/fee-engine" element={<Page><FeeEngine /></Page>} />
+        <Route path="/fee-engine" element={<Page><CryptoOnly title="Fee engine"><FeeEngine /></CryptoOnly></Page>} />
         <Route path="/money-settings" element={<Page><MoneySettings /></Page>} />
         <Route path="/fee-lab" element={<Page><FeeLab /></Page>} />
-        <Route path="/fee-profiles" element={<Page><FeeProfiles /></Page>} />
+        <Route path="/fee-profiles" element={<Page><CryptoOnly title="Fee profiles"><FeeProfiles /></CryptoOnly></Page>} />
         <Route path="/smart-escrow" element={<Page><SmartEscrowPolicy /></Page>} />
         <Route path="/ride-timings" element={<Page><RideTimings /></Page>} />
         <Route path="/expiry-windows" element={<Page><ExpiryWindows /></Page>} />

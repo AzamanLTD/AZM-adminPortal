@@ -3,6 +3,7 @@ import { Bot, Gift, Wallet, Receipt, Gauge, Zap, RefreshCw, TrendingUp } from '@
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { readCfoInsights, readDiscountCandidates, readCfoAnalysis, money } from '@/lib/readers/system';
+import { usdcOn } from '@/lib/cryptoScope';
 import { Button, Tag, Skel, Card, CardHead, CardTitle, CardBody } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
 import { SectionHead, failMessage, words } from '@/components/system/parts';
@@ -10,6 +11,9 @@ import { SectionHead, failMessage, words } from '@/components/system/parts';
 const SEVERITY_TONE = { INFO: 'ok', WARNING: 'warn', CRITICAL: 'bad' };
 
 export default function AiOps() {
+  // The worker counts running costs and the platform balance in USDC, and its
+  // written report quotes them, so neither is shown while USDC is off.
+  const usdc = usdcOn();
   // POST /api/admin/ai/cfo/analyze: runs the CFO worker once.
   const run = useMutation({
     mutationFn: async () => {
@@ -51,13 +55,16 @@ export default function AiOps() {
     <div className="space-y-6">
       <PageHead
         title="AI operations"
-        lede="Run the operational CFO's analysis of running costs and hot-wallet health, and read what the AI tools have found."
+        lede={usdc
+          ? "Run the operational CFO's analysis of running costs and hot-wallet health, and read what the AI tools have found."
+          : "Run the operational CFO's check of running costs, and read what the AI tools have found."}
         actions={<Button variant="primary" icon={Zap} loading={run.isPending} onClick={() => run.mutate()}>Run CFO analysis</Button>}
       />
 
       <section className="i-section" aria-labelledby="cfo-run">
         <SectionHead id="cfo-run" title="CFO analysis"
-          lede="The last seven days of operational expenses and the hot wallet, read by the language model. The worker also runs every hour on its own and sends its report as a notification to account #1 only." />
+          lede={usdc ? 'The last seven days of operational expenses and the hot wallet, read by the language model. The worker also runs every hour on its own and sends its report as a notification to account #1 only.'
+            : 'The last seven days of running costs, read by the language model. The server does not send the costs in cedis yet, so only its verdict is shown. The worker also runs every hour on its own.'} />
         {run.isPending ? (
           <div className="i-stat-row">{[0, 1, 2].map((i) => <StatCard key={i} label="…" loading />)}</div>
         ) : run.isError ? (
@@ -67,13 +74,13 @@ export default function AiOps() {
         ) : a ? (
           <>
             <div className="i-stat-row">
-              <StatCard label="Expenses, last 7 days" icon={Receipt} value={money(a.totalExpenseUsdc, 'USDC')} hint="Operational costs recorded" />
-              <StatCard label="Hot wallet" icon={Wallet} value={money(a.hotWalletBalanceUsdc, 'USDC')}
+              {usdc && <StatCard label="Expenses, last 7 days" icon={Receipt} value={money(a.totalExpenseUsdc, 'USDC')} hint="Operational costs recorded" />}
+              <StatCard label={usdc ? 'Hot wallet' : 'Platform balance'} icon={Wallet} value={usdc ? money(a.hotWalletBalanceUsdc, 'USDC') : a.isBalanceCritical ? 'Low' : 'Not low'}
                 tone={a.isBalanceCritical ? 'stop' : 'go'} hint={a.isBalanceCritical ? 'Below the alert threshold' : 'Above the alert threshold'} />
               <StatCard label="Severity" icon={Gauge} value={a.severity ? words(a.severity) : '—'}
                 tone={a.severity === 'CRITICAL' ? 'stop' : a.severity === 'WARNING' ? 'hold' : 'neutral'} />
             </div>
-            <Card>
+            {usdc && <Card>
               <CardHead>
                 <CardTitle>What the model wrote</CardTitle>
                 {a.severity && <Tag tone={SEVERITY_TONE[a.severity] || 'neutral'}>{words(a.severity)}</Tag>}
@@ -86,12 +93,14 @@ export default function AiOps() {
                   </div>
                 )}
               </CardBody>
-            </Card>
+            </Card>}
           </>
         ) : (
           <Card>
             <Empty icon={Bot} title="No analysis run from this page yet"
-              body="Run it to see this week's running costs, the hot-wallet balance and the model's reading of them." />
+              body={usdc
+                ? "Run it to see this week's running costs, the hot-wallet balance and the model's reading of them."
+                : "Run it to see how serious the model thinks this week's running costs are."} />
           </Card>
         )}
       </section>

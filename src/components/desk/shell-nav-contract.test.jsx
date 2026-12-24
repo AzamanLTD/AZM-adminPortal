@@ -10,7 +10,7 @@
 //   - settings open from the account menu, not the bottom bar;
 //   - a category goes back to where it was left;
 //   - pages laid on the desk fold to spines and close.
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi, afterEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -25,6 +25,9 @@ import { BarLink, BottomBar, categoryHref, sectionCount, waits } from './Bars';
 import { barCategories, resolveNav } from '@/lib/nav';
 import { pageRefusal } from '@/lib/rights';
 import { close, initStack, visit } from './paneStack';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 // Drawn on the server, the frame's layout effects (the top bar's pill, the
 // stack's measuring) do not run; React says so once per effect. Only that
@@ -114,6 +117,7 @@ describe('Three bars, one level each', () => {
   });
 
   it('the side bar holds the pages of a section that has more than one', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const d = desk('/fee-engine');
     expect(labels(d.top)).toEqual(['Revenue', 'Withdrawals', 'Pools', 'Fees', 'Rules']);
     expect(byHref(d.top, '/fee-lab').current).toBe('true'); // the section is in use, not its first page
@@ -240,6 +244,7 @@ describe('A page this admin may not read stays, switched off, with the reason, i
   });
 
   it('a refused page reached by its address is still where the admin is, in every bar', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const d = desk('/fee-lab', { user: only('users.view') });
     expect(byHref(d.side, '/fee-lab')).toMatchObject({ current: 'page', disabled: true });
     expect(d.top.find((l) => l.label === 'Fees')).toMatchObject({ current: 'true', disabled: true });
@@ -261,6 +266,7 @@ describe('A page this admin may not read stays, switched off, with the reason, i
   });
 
   it('while the rights are not known nothing is switched off: the server decides', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const d = desk('/fee-lab', { user: { ...FULL, rights: 'loading', permissions: null } });
     expect(d.side.every((l) => !l.disabled)).toBe(true);
     expect(d.bottom.every((l) => !l.disabled)).toBe(true);

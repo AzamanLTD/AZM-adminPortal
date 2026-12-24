@@ -18,7 +18,12 @@
  * queueCounts.js). Which pages an admin's role may read is not decided here:
  * every page is listed for every admin, and one the role cannot read is
  * switched off in its bar, with the reason (lib/rights.js pageRefusal). The
- * admin portal hides nothing.
+ * admin portal hides nothing from a role.
+ *
+ * `cryptoOnly` marks a page that is only about USDC and crypto. While USDC is
+ * out of the portal (lib/cryptoScope) it is on no bar and not in the jump
+ * palette, with one exception: a page whose queue has something waiting comes
+ * back until it is dealt with, so held money never vanishes from the menu.
  */
 
 import {
@@ -28,6 +33,7 @@ import {
   Siren, SlidersHorizontal, Store, Swords, TrendingUp, UserCheck, UserCog, Users,
   Timer, Hourglass, UserX, Wallet, Workflow, Smartphone, ScanSearch,
 } from '@/components/icons';
+import { usdcOn } from '@/lib/cryptoScope';
 
 export const DOMAINS = [
   {
@@ -51,7 +57,7 @@ export const DOMAINS = [
     id: 'operations', label: 'Operations', icon: Workflow, verticals: null,
     groups: [
       { id: 'disputes', label: 'Disputes', icon: Scale, items: [
-        { to: '/war-room', label: 'War room', icon: Swords, count: 'disputes' },
+        { to: '/war-room', label: 'War room', icon: Swords, count: 'disputes', cryptoOnly: true },
         { to: '/escrow-disputes', label: 'Escrow disputes', icon: Lock, count: 'escrow_disputes' },
       ] },
       { id: 'susu', label: 'Susu', icon: PiggyBank, items: [
@@ -99,8 +105,8 @@ export const DOMAINS = [
       ] },
       { id: 'fees', label: 'Fees', icon: Percent, items: [
         { to: '/fee-lab', label: 'Fee lab', icon: FlaskConical },
-        { to: '/fee-engine', label: 'Fee engine', icon: SlidersHorizontal },
-        { to: '/fee-profiles', label: 'Fee profiles', icon: Layers },
+        { to: '/fee-engine', label: 'Fee engine', icon: SlidersHorizontal, cryptoOnly: true },
+        { to: '/fee-profiles', label: 'Fee profiles', icon: Layers, cryptoOnly: true },
       ] },
       { id: 'rules', label: 'Rules', icon: Landmark, items: [
         { to: '/money-settings', label: 'Money settings', icon: Landmark },
@@ -147,19 +153,25 @@ export const DOMAINS = [
   },
 ];
 
+/** Whether a queue's count says something is waiting (a number above 0, or "50+"). */
+const waiting = (/** @type {number|string|undefined} */ n) => parseInt(String(n ?? ''), 10) > 0;
+
 /**
  * The map, with each page's badge: the count of its queue, when known.
  * Every admin sees every page; the desk switches off the ones a role cannot
- * read (lib/rights.js), with the reason.
+ * read (lib/rights.js), with the reason. A crypto-only page is left out while
+ * USDC is out of the portal, unless its own queue has something waiting.
  * @param {{ counts?: Record<string, number|string|undefined> }} [opts]
  */
 export function resolveNav({ counts = {} } = {}) {
+  const usdc = usdcOn();
+  const shown = (/** @type {any} */ i) => usdc || !i.cryptoOnly || (i.count && waiting(counts[i.count]));
   return DOMAINS.map((d) => ({
     ...d,
     groups: d.groups.map((g) => ({
       ...g,
-      items: g.items.map((i) => ({ ...i, badge: i.count ? counts[i.count] : undefined })),
-    })),
+      items: g.items.filter(shown).map((i) => ({ ...i, badge: i.count ? counts[i.count] : undefined })),
+    })).filter((g) => g.items.length > 0),
   }));
 }
 

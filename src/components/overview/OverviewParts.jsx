@@ -13,6 +13,7 @@ import {
 import { ReadFailed, Ago, Fact, sayEnum } from '@/components/ops/OpsBits';
 import { count, money } from '@/lib/readers/ops';
 import { liveFeedWords } from '@/lib/overview';
+import { usdcOn } from '@/lib/cryptoScope';
 import { useTheme } from '@/lib/theme';
 import { verticalTokens } from '@/components/forge/verticalIdentity';
 
@@ -140,13 +141,13 @@ export function PlatformCard({ read, state, liveFeed }) {
               <dl className="i-kv">
                 <Fact label="Server answered"><Ago iso={h.answeredAt} />{h.uptime ? ` · up ${h.uptime}` : ''}</Fact>
                 <Fact label="Live updates">{liveFeedWords(liveFeed)}</Fact>
-                <Fact label="Last trade completed"><Ago iso={h.lastTradeCompleted} /></Fact>
+                {usdcOn() && <Fact label="Last trade completed"><Ago iso={h.lastTradeCompleted} /></Fact>}
                 <Fact label="Last deposit"><Ago iso={h.lastDeposit} /></Fact>
-                <Fact label="Retail rate">
+                {usdcOn() && <Fact label="Retail rate">
                   <span className="i-num">{h.rate.retailGhsPerUsdc !== null ? `1 USDC = ${money(h.rate.retailGhsPerUsdc, 'GHS')}` : 'Not set'}</span>
                   {h.rate.source ? ` · ${sayEnum(h.rate.source)}` : ''}
-                </Fact>
-                <Fact label="Rate last synced"><Ago iso={h.rate.lastSync} /></Fact>
+                </Fact>}
+                {usdcOn() && <Fact label="Rate last synced"><Ago iso={h.rate.lastSync} /></Fact>}
               </dl>
             ) : null}
       </CardBody>
@@ -229,7 +230,7 @@ export function VerticalTile({ vertical, data, onOpen }) {
         {state === 'not-reported' ? 'The server does not report this vertical yet.'
           : state === 'failed' ? 'Could not be loaded just now.'
             : state === 'loading' ? 'Loading.'
-              : 'Dine-in tabs kept in USDC only.'}
+              : usdcOn() ? 'Dine-in tabs kept in USDC only.' : 'Dine-in tabs at every restaurant.'}
       </div>
       <div>
         <button type="button" className="i-link" onClick={() => onOpen('/businesses')}>Businesses</button>
