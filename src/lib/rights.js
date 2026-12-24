@@ -111,6 +111,7 @@ export const PAGE_READ_RIGHT = Object.freeze({
   '/smart-escrow': 'platform.settings',
   '/store-rewards': 'platform.settings',
   '/ride-timings': 'platform.settings',
+  '/expiry-windows': 'platform.settings',
   '/audit-log': 'audit.view',
   '/launch': 'platform.settings',
   '/control-plane': 'staff.view',

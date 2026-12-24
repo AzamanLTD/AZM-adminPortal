@@ -26,7 +26,7 @@ import {
   Gauge, Gift, House, Landmark, Layers, LayoutDashboard, Lock, MapPin, Network, Palette,
   Percent, PiggyBank, QrCode, Scale, ScrollText, Server, Settings, ShieldCheck,
   Siren, SlidersHorizontal, Store, Swords, TrendingUp, UserCheck, UserCog, Users,
-  Timer, UserX, Wallet, Workflow, Smartphone, ScanSearch,
+  Timer, Hourglass, UserX, Wallet, Workflow, Smartphone, ScanSearch,
 } from '@/components/icons';
 
 export const DOMAINS = [
@@ -106,6 +106,7 @@ export const DOMAINS = [
         { to: '/money-settings', label: 'Money settings', icon: Landmark },
         { to: '/smart-escrow', label: 'Smart escrow', icon: ShieldCheck },
         { to: '/ride-timings', label: 'Ride payouts', icon: Timer },
+        { to: '/expiry-windows', label: 'Holds and time limits', icon: Hourglass },
       ] },
     ],
   },
