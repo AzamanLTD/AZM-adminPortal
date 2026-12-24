@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { useAuth } from '@/lib/AuthContext';
+import { nextSignInStep } from '@/lib/signInStep';
 import { Eye, EyeOff, AlertCircle, Check } from '@/components/icons';
 import { Button, Card, CardBody, Field, Input } from '@/components/forge';
 
@@ -33,15 +34,23 @@ export default function Login() {
   const [showPw,   setShowPw]   = useState(false);
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState('');
+  // The password was right and the server wants the authenticator code too.
+  const [asksCode, setAsksCode] = useState(false);
+  const [code,     setCode]     = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const result = await login(email, password);
-    if (!result.success) setError(result.message);
+    const result = await login(email, password, asksCode ? code.trim() : undefined);
+    const next = nextSignInStep(result);
+    setAsksCode(next.asksCode);
+    setError(next.error);
+    setCode('');
     setLoading(false);
   };
+
+  const back = () => { setAsksCode(false); setCode(''); setError(''); };
 
   return (
     <div className="min-h-screen flex" style={{ background: 'var(--bg)' }}>
@@ -84,47 +93,63 @@ export default function Login() {
           <Card>
             <CardBody>
               <h2 style={{ margin: '0 0 6px', font: '600 22px/1.25 var(--font)', letterSpacing: '-0.015em', color: 'var(--text)' }}>Sign in</h2>
-              <p className="i-muted" style={{ margin: '0 0 24px' }}>Admin access only</p>
+              <p className="i-muted" style={{ margin: '0 0 24px' }}>{asksCode ? 'Enter the code from your authenticator app.' : 'Admin access only'}</p>
 
               <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 16 }}>
-                <Field label="Email">
-                  {({ id }) => (
-                    <Input
-                      id={id}
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@azaman.me"
-                      autoComplete="email"
-                    />
-                  )}
-                </Field>
+                {asksCode ? (
+                  <Field label="Authenticator code">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        required
+                        autoFocus
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                      />
+                    )}
+                  </Field>
+                ) : (<>
+                  <Field label="Email">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="admin@azaman.me"
+                        autoComplete="email"
+                      />
+                    )}
+                  </Field>
 
-                <div className="f-field">
-                  <label htmlFor={passwordId}>Password</label>
-                  <div style={{ position: 'relative' }}>
-                    <Input
-                      id={passwordId}
-                      type={showPw ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      autoComplete="current-password"
-                      style={{ paddingRight: 44 }}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      icon={showPw ? EyeOff : Eye}
-                      aria-label={showPw ? 'Hide password' : 'Show password'}
-                      onClick={() => setShowPw((s) => !s)}
-                      style={{ position: 'absolute', right: 4, top: '50%', translate: '0 -50%' }}
-                    />
+                  <div className="f-field">
+                    <label htmlFor={passwordId}>Password</label>
+                    <div style={{ position: 'relative' }}>
+                      <Input
+                        id={passwordId}
+                        type={showPw ? 'text' : 'password'}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        autoComplete="current-password"
+                        style={{ paddingRight: 44 }}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        icon={showPw ? EyeOff : Eye}
+                        aria-label={showPw ? 'Hide password' : 'Show password'}
+                        onClick={() => setShowPw((s) => !s)}
+                        style={{ position: 'absolute', right: 4, top: '50%', translate: '0 -50%' }}
+                      />
+                    </div>
                   </div>
-                </div>
+                </>)}
 
                 {error && (
                   <div className="i-banner i-banner--stop" role="alert">
@@ -134,8 +159,9 @@ export default function Login() {
                 )}
 
                 <Button type="submit" variant="primary" block loading={loading} style={{ marginTop: 4 }}>
-                  {loading ? 'Signing in' : 'Sign in'}
+                  {loading ? 'Signing in' : asksCode ? 'Continue' : 'Sign in'}
                 </Button>
+                {asksCode && <Button type="button" variant="ghost" block disabled={loading} onClick={back}>Back</Button>}
               </form>
             </CardBody>
           </Card>

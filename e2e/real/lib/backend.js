@@ -73,13 +73,23 @@ export class Admin {
   }
 
   /**
+   * One sign-in: the password, and the authenticator code if the server asks.
+   * @param {string} path @param {string} [lane]
+   */
+  async signInAt(path, lane) {
+    const { email, password } = /** @type {any} */ (this);
+    const r = await call('POST', path, { body: { email, password }, lane });
+    if (r.body.code !== 'SSO_TOTP_REQUIRED' || !this.totpSecret) return r;
+    return call('POST', path, { body: { email, password, totpToken: await this.code() }, lane });
+  }
+
+  /**
    * Sign in through the admin session route, as the portal does. If the
    * server refuses this admin there (see portalLoginRefusal), sign in through
    * the general login route so the rest of the suite can still act as it.
    */
   async signIn() {
-    const me = /** @type {any} */ (this);
-    const r = await call('POST', '/api/auth/admin-session/login', { body: { email: me.email, password: me.password }, lane: this.lane });
+    const r = await this.signInAt('/api/auth/admin-session/login', this.lane);
     if (r.status === 200 && r.body.accessToken) {
       this.token = r.body.accessToken;
       this.id = r.body.user?.id ?? this.id;
@@ -98,7 +108,7 @@ export class Admin {
   /** The general login route: an access token and a refresh token. */
   async generalLogin() {
     const me = /** @type {any} */ (this);
-    const g = await call('POST', '/api/auth/login', { body: { email: me.email, password: me.password } });
+    const g = await this.signInAt('/api/auth/login');
     if (g.status !== 200 || !g.body.accessToken) throw new Error(`Sign-in as ${me.email} refused: ${g.status} ${g.body.message || ''}`);
     return g.body;
   }
@@ -206,6 +216,8 @@ export async function provisionAdmins() {
       if (assign.status !== 200) throw new Error(`Give ${email} ${s.role}: ${assign.status} ${assign.body.message}`);
     }
     admin.id = row.id;
+    // Known from an earlier run: the server asks for its code at sign-in.
+    if (s.totp) admin.totpSecret = state[email]?.totpSecret || null;
     await admin.signIn();
 
     if (s.totp) {

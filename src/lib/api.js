@@ -199,10 +199,11 @@ export { request as apiRequest };
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 export const auth = {
-  login: async (email, password) => {
+  // `totpToken` goes with it when the server answers SSO_TOTP_REQUIRED.
+  login: async (email, password, totpToken) => {
     const data = await request('/api/auth/admin-session/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, totpToken }),
     });
     if (data.accessToken) {
       setAccessToken(data.accessToken);
