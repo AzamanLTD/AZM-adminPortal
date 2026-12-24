@@ -95,7 +95,7 @@ export default function Login() {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@azaman.app"
+                      placeholder="admin@azaman.me"
                       autoComplete="email"
                     />
                   )}
