@@ -47,6 +47,10 @@ function docImage(title, colour) {
 }
 const TINTS = ['lightsteelblue', 'burlywood', 'darkseagreen', 'thistle', 'lightsalmon', 'khaki'];
 
+const TESTING_VERTICALS = [
+  ['EAT', 'FOOD_BEVERAGE', 'Azaman Eats'], ['SHOP', 'RETAIL', 'Azaman Shop'], ['STAY', 'HOSPITALITY', 'Azaman Stay'],
+  ['RIDE', 'LOGISTICS', 'Azaman Ride'], ['FUEL', 'FUEL', 'Azaman Fuel'],
+];
 const BUSINESS_NAMES = [
   ['Makola Fabrics', 'RETAIL'], ['Osu Chop Bar', 'FOOD_BEVERAGE'], ['Labadi Beach Lodge', 'HOSPITALITY'],
   ['Kumasi Kente House', 'RETAIL'], ['Tema Freight Movers', 'LOGISTICS'], ['Accra Code Studio', 'TECHNOLOGY'],
@@ -207,7 +211,7 @@ export function complianceStandIn(q, who = {}) {
   const bizRow = (b) => ({
     id: b.id, bizId: b.bizId, businessName: b.businessName, kybStatus: b.kybStatus, isVerified: b.isVerified, isSuspended: b.isSuspended,
     suspendReason: b.suspendReason, totalEscrows: b.totalEscrows, completedEscrows: b.completedEscrows, totalVolume: b.totalVolume,
-    createdAt: b.createdAt, owner: (({ id, username, email }) => ({ id, username, email }))(userById(b.userId) || db.users[0]),
+    isTesting: b.isTesting === true, createdAt: b.createdAt, owner: (({ id, username, email }) => ({ id, username, email }))(userById(b.userId) || db.users[0]),
   });
   const profileRow = (b) => {
     const { documents, locations, products, counts, ...rest } = b;
@@ -287,6 +291,7 @@ export function complianceStandIn(q, who = {}) {
           if (!['UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED'].includes(upper)) return invalid('kybStatus must be one of: UNVERIFIED, PENDING, VERIFIED, REJECTED');
           rows = rows.filter((b) => b.kybStatus === upper);
         }
+        if (p.get('testing') != null) rows = rows.filter((b) => (b.isTesting === true) === (p.get('testing') === 'true'));
         if (p.get('suspended') != null) rows = rows.filter((b) => b.isSuspended === (p.get('suspended') === 'true'));
         if (p.get('q')) {
           const needle = p.get('q').toLowerCase();
@@ -297,6 +302,54 @@ export function complianceStandIn(q, who = {}) {
           success: true, businesses: rows.slice((page - 1) * limit, page * limit).map(bizRow), total, page,
           pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
         });
+      }),
+    },
+    // ── Azaman's own testing businesses ──────────────────────────────────────
+    {
+      verb: 'GET', pattern: /^\/api\/admin\/testing-businesses$/, feed: 'testing',
+      answer: needs(['business.manage'], () => ok({
+        success: true,
+        verticals: TESTING_VERTICALS.map(([vertical, category, suggestedName]) => {
+          const of = (down) => db.businesses.filter((b) => b.isTesting && b.category === category && b.isSuspended === down).at(-1) || null;
+          return { vertical, category, suggestedName, available: true, business: of(false), takenDown: of(true) };
+        }),
+      })),
+    },
+    {
+      verb: 'POST', pattern: /^\/api\/admin\/testing-businesses$/, feed: null,
+      answer: needs(['business.manage'], (_m, body) => {
+        const kind = TESTING_VERTICALS.find(([v]) => v === body.vertical);
+        if (!kind) return invalid('vertical must be one of EAT, SHOP, STAY, RIDE, FUEL.');
+        const [vertical, category, suggestedName] = kind;
+        if (db.businesses.some((b) => b.isTesting && !b.isSuspended && b.category === category)) return { status: 409, body: { success: false, code: 'TESTING_BUSINESS_EXISTS', message: 'This vertical already has a testing business.' } };
+        const n = db.businesses.length + 1;
+        const b = {
+          ...db.businesses[0], id: uuid('bp', n), bizId: bizIdOf(n), businessName: String(body.businessName || suggestedName), category, isTesting: true,
+          kybStatus: 'UNVERIFIED', isVerified: false, verifiedAt: null, isSuspended: false, suspendReason: null, isFeatured: false, documents: [], products: [], locations: [],
+          totalEscrows: 0, completedEscrows: 0, totalVolume: 0, averageRating: 0, reviewCount: 0, createdAt: new Date().toISOString(),
+        };
+        db.businesses.push(b);
+        const extra = { EAT: ['tables', 'products'], SHOP: ['products'], STAY: ['rooms'], RIDE: ['trips'], FUEL: ['products'] }[vertical];
+        return ok({ success: true, business: b, starter: { made: ['branch', ...extra, 'storefront'], missing: [] } });
+      }),
+    },
+    {
+      verb: 'PUT', pattern: /^\/api\/admin\/businesses\/([^/]+)\/testing$/, feed: null,
+      answer: needs(['business.manage'], (m, body) => {
+        const b = db.businesses.find((x) => x.bizId === decodeURIComponent(m[1]));
+        if (!b) return notFound('Business not found.');
+        if (body.testing && b.kybStatus === 'VERIFIED') return { status: 409, body: { success: false, code: 'BUSINESS_VERIFIED', message: 'A verified business is a real one and cannot be marked as testing.' } };
+        b.isTesting = body.testing === true;
+        return ok({ success: true, business: bizRow(b) });
+      }),
+    },
+    {
+      verb: 'PATCH', pattern: /^\/api\/admin\/businesses\/([^/]+)\/name$/, feed: null,
+      answer: needs(['business.manage'], (m, body) => {
+        const b = db.businesses.find((x) => x.bizId === decodeURIComponent(m[1]));
+        if (!b) return notFound('Business not found.');
+        b.businessName = String(body.businessName).trim();
+        return ok({ success: true, business: bizRow(b) });
       }),
     },
     {

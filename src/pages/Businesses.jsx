@@ -1,7 +1,7 @@
 /**
  * Businesses: every business on Azaman, its KYB and its standing.
  *
- *   GET  /api/admin/businesses?page=&limit=&q=&kybStatus=&suspended=   every admin role
+ *   GET  /api/admin/businesses?page=&limit=&q=&kybStatus=&suspended=&testing=   every admin role
  *        (the counts are the same list asked with limit=1: its `total`)
  *        Owners' contacts (username, email) come only to an admin with
  *        users.view; for any other the server leaves them out (contactsHidden)
@@ -10,6 +10,7 @@
  *        naming the right.
  *   POST /api/admin/businesses/:bizId/suspend    business.manage   { reason }
  *   POST /api/admin/businesses/:bizId/unsuspend  business.manage
+ * Azaman's own testing businesses have a section of their own (TestingBusinesses).
  * The list sends no category and filters by none, so there is no category filter.
  */
 import { useEffect, useState } from 'react';
@@ -22,6 +23,7 @@ import { businesses as bizApi } from '@/lib/api';
 import { Button, Card, Input, Segmented, TableSkeleton, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
+import { TestingBusinesses, TestingTag, standingWords } from '@/components/compliance/TestingBusinesses';
 import { useRights } from '@/components/compliance/useRights';
 import {
   CONTACTS_HIDDEN, countLabel, day, failureText, ownerContacts, readBusinessCount, readBusinessesPage, refusalOf, usdc,
@@ -47,6 +49,7 @@ const KYB_FILTERS = [
   { value: 'REJECTED', label: 'Rejected' }, { value: 'UNVERIFIED', label: 'Not sent' },
 ];
 const STANDING_FILTERS = [{ value: '', label: 'Any standing' }, { value: 'false', label: 'Active' }, { value: 'true', label: 'Suspended' }];
+const KIND_FILTERS = [{ value: '', label: 'Every kind' }, { value: 'false', label: 'Real' }, { value: 'true', label: 'Testing' }];
 const COUNTS = [
   { key: 'all', params: {}, label: 'All businesses', icon: Building2 },
   { key: 'verified', params: { kybStatus: 'VERIFIED' }, label: 'Verified', icon: CheckCircle2 },
@@ -63,6 +66,7 @@ export default function Businesses() {
   const [search, setSearch] = useState('');
   const [kyb, setKyb] = useState('');
   const [standing, setStanding] = useState('');
+  const [kind, setKind] = useState('');
   const [target, setTarget] = useState(/** @type {null | { biz: any, act: 'suspend' | 'unsuspend' }} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
 
@@ -83,6 +87,7 @@ export default function Businesses() {
   if (search) params.q = search;
   if (kyb) params.kybStatus = kyb;
   if (standing) params.suspended = standing;
+  if (kind) params.testing = kind;
   const { page: _page, ...terms } = params;
   const listKey = ['compliance', 'businesses', page, terms];
   const list = useQuery({
@@ -94,6 +99,8 @@ export default function Businesses() {
   });
   const read = readBusinessesPage(list.data);
 
+  const biz = target?.biz;
+  const words = standingWords(biz);
   const act = useMutation({
     mutationFn: /** @param {{ bizId: string, act: 'suspend' | 'unsuspend', reason?: string }} v */ (v) => (
       v.act === 'suspend' ? bizApi.suspend(v.bizId, v.reason) : bizApi.unsuspend(v.bizId)),
@@ -101,15 +108,16 @@ export default function Businesses() {
       qc.invalidateQueries({ queryKey: ['compliance', 'businesses'] });
       qc.invalidateQueries({ queryKey: ['compliance', 'biz-count'] });
       qc.invalidateQueries({ queryKey: ['compliance', 'business'] });
+      qc.invalidateQueries({ queryKey: ['compliance', 'testing'] });
       setTarget(null);
-      toast.success(v.act === 'suspend' ? 'Business suspended' : 'Business reinstated');
+      toast.success(v.act === 'suspend' ? words.suspendDone : words.backDone);
     },
     onError: (e) => { rights.heard('business.manage', e); setError(e.message); },
   });
   const may = rights.can('business.manage');
   const mayViewUsers = rights.can('users.view');
-  const biz = target?.biz;
-  const filtered = Boolean(search || kyb || standing);
+  const filtered = Boolean(search || kyb || standing || kind);
+  const bringBack = (/** @type {any} */ b) => { setError(null); setTarget({ biz: b, act: 'unsuspend' }); };
 
   return (
     <>
@@ -131,6 +139,8 @@ export default function Businesses() {
         })}
       </div>
 
+      <TestingBusinesses rights={rights} onBringBack={bringBack} />
+
       <section className="i-section" style={{ marginTop: 26 }}>
         <div className="i-section__head">
           <div>
@@ -145,6 +155,7 @@ export default function Businesses() {
           </div>
           <Segmented ariaLabel="KYB" options={KYB_FILTERS} value={kyb} onChange={(v) => { setKyb(v); setPage(1); }} />
           <Segmented ariaLabel="Standing" options={STANDING_FILTERS} value={standing} onChange={(v) => { setStanding(v); setPage(1); }} />
+          <Segmented ariaLabel="Kind" options={KIND_FILTERS} value={kind} onChange={(v) => { setKind(v); setPage(1); }} />
         </div>
 
         {list.isError && !list.data ? (
@@ -171,7 +182,7 @@ export default function Businesses() {
                   {read.rows.map((b) => (
                     <tr key={b.id} className="cursor-pointer" onClick={() => navigate(`/businesses/${encodeURIComponent(b.bizId)}`)}>
                       <td className="py-2.5">
-                        <span className="block text-[14px] font-medium text-[var(--text)]">{b.businessName}</span>
+                        <span className="flex flex-wrap items-center gap-2 text-[14px] font-medium text-[var(--text)]">{b.businessName}{b.isTesting && <TestingTag />}</span>
                         <span className="i-small block whitespace-nowrap"><span className="i-code text-[var(--text-2)]">{b.bizId}</span> · since {day(b.createdAt) ?? '—'}</span>
                       </td>
                       <td className="py-2.5"><OwnerCell row={b} mayViewUsers={mayViewUsers} /></td>
@@ -179,12 +190,12 @@ export default function Businesses() {
                       <td data-numeric className="whitespace-nowrap">{b.completedEscrows ?? '—'} / {b.totalEscrows ?? '—'}</td>
                       <td data-numeric>{usdc(b.totalVolumeUsdc) ?? '—'}</td>
                       <td title={b.suspendReason || undefined}>
-                        {b.isSuspended ? <Tag tone="bad">Suspended</Tag> : <Tag tone="ok">Active</Tag>}
+                        {b.isSuspended ? <Tag tone="bad">{standingWords(b).suspended}</Tag> : <Tag tone="ok">Active</Tag>}
                       </td>
                       <td onClick={(e) => e.stopPropagation()} className="text-right">
                         {may && (b.isSuspended
-                          ? <Button size="sm" icon={ShieldCheck} onClick={() => { setError(null); setTarget({ biz: b, act: 'unsuspend' }); }}>Reinstate</Button>
-                          : <Button size="sm" variant="ghost" icon={Ban} onClick={() => { setError(null); setTarget({ biz: b, act: 'suspend' }); }}>Suspend</Button>)}
+                          ? <Button size="sm" icon={ShieldCheck} onClick={() => { setError(null); setTarget({ biz: b, act: 'unsuspend' }); }}>{standingWords(b).back}</Button>
+                          : <Button size="sm" variant="ghost" icon={Ban} onClick={() => { setError(null); setTarget({ biz: b, act: 'suspend' }); }}>{standingWords(b).suspend}</Button>)}
                       </td>
                     </tr>
                   ))}
@@ -209,11 +220,11 @@ export default function Businesses() {
       <DecisionDialog
         open={target?.act === 'suspend'}
         onClose={() => setTarget(null)}
-        title={`Suspend ${biz?.businessName}`}
-        body="The business is hidden and takes no new orders or bookings until it is reinstated. The owner is told."
-        reason="required"
+        title={words.suspendTitle}
+        body={words.suspendBody}
+        reason={words.reason}
         reasonLabel="Reason (kept with the business)"
-        confirmLabel="Suspend business"
+        confirmLabel={words.suspend}
         tone="danger"
         pending={act.isPending}
         error={error}
@@ -222,9 +233,9 @@ export default function Businesses() {
       <DecisionDialog
         open={target?.act === 'unsuspend'}
         onClose={() => setTarget(null)}
-        title={`Reinstate ${biz?.businessName}`}
+        title={words.backTitle}
         body={biz?.suspendReason ? `It was suspended because: ${biz.suspendReason}` : 'It can take orders and bookings again straight away.'}
-        confirmLabel="Reinstate business"
+        confirmLabel={words.back}
         pending={act.isPending}
         error={error}
         onConfirm={() => biz && act.mutateAsync({ bizId: biz.bizId, act: 'unsuspend' }).catch(() => undefined)}
