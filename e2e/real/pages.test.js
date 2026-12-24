@@ -214,7 +214,7 @@ describe.skipIf(!enabled)('pages against the real backend', () => {
       it('signs in through the portal\'s login page', async () => {
         const probe = await adminTab(stack);
         try {
-          const r = await probe.signInWithForm(admins[who].email, admins[who].password);
+          const r = await probe.signInWithForm(admins[who].email, admins[who].password, () => admins[who].code());
           expect(r, `the login page says: "${r.message}"`).toEqual({ signedIn: true, message: '' });
         } finally {
           await probe.close();

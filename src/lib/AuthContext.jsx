@@ -32,7 +32,7 @@ function decodeJwtPayload(token) {
  * rightsState?: 'loading' | 'known' | 'unknown',
  * rightsError?: string | null,
  * retryRights?: () => void,
- * login: (email: string, password: string) => Promise<{ success: boolean, message?: string }>,
+ * login: (email: string, password: string, totpToken?: string) => Promise<{ success: boolean, message?: string, code?: string }>,
  * logout: () => Promise<void>,
  * navigateToLogin: () => void,
  * checkUserAuth: () => Promise<void>,
@@ -134,15 +134,15 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => () => keeper.current?.stop(), []);
 
-  const login = async (email, password) => {
+  const login = async (email, password, totpToken) => {
     try {
-      const data = await api.auth.login(email, password);
+      const data = await api.auth.login(email, password, totpToken);
       if (!data.success) throw new Error(data.message || 'Login failed');
       applySession(data);
       await keeper.current?.start();
       return { success: true };
     } catch (error) {
-      return { success: false, message: error.message };
+      return { success: false, message: error.message, code: error.code };
     }
   };
 

@@ -96,9 +96,11 @@ export async function adminTab(stack) {
     tab,
     /**
      * Sign in through the portal's login page.
+     * @param {string} email @param {string} password
+     * @param {() => Promise<string>} [authenticator] gives a code when the page asks for one
      * @returns {Promise<{ signedIn: boolean, message: string }>}
      */
-    async signInWithForm(/** @type {string} */ email, /** @type {string} */ password) {
+    async signInWithForm(email, password, authenticator) {
       await tab.goto(`${stack.portal}/login`);
       await tab.until(() => document.querySelectorAll('form input').length >= 2, [], { what: 'the login form' });
       await tab.run((e, p) => {
@@ -111,7 +113,10 @@ export async function adminTab(stack) {
         return true;
       }, email, password);
       await tab.run(() => { document.querySelector('form button[type="submit"]').click(); return true; });
-      const outcome = await tab.until(() => {
+      const finished = () => tab.until(() => {
+        if (document.querySelector('input[autocomplete="one-time-code"]')
+          && !document.querySelector('form button[type="submit"]').disabled
+          && !document.querySelector('[role="alert"]')) return { signedIn: false, message: 'Asked for the authenticator code.', asked: true };
         // The desk's frame (src/components/desk/Desk.jsx) is drawn once signed in.
         if (document.querySelector('.az-app')) return { signedIn: true, message: '' };
         // The login page says why in a stop banner (src/pages/Login.jsx).
@@ -120,7 +125,16 @@ export async function adminTab(stack) {
         const busy = [...document.querySelectorAll('form button[type="submit"]')].some((b) => b.disabled);
         return alert && !busy ? { signedIn: false, message: alert } : null;
       }, [], { what: 'the sign-in to finish' });
-      return outcome;
+      const outcome = await finished();
+      if (!outcome.asked || !authenticator) return outcome;
+      await tab.run((c) => {
+        const el = document.querySelector('input[autocomplete="one-time-code"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, c);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      }, await authenticator());
+      await tab.run(() => { document.querySelector('form button[type="submit"]').click(); return true; });
+      return finished();
     },
     /**
      * Start a session from a refresh token the server issued (the portal then
