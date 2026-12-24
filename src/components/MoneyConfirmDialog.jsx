@@ -9,6 +9,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
  * @param {object} props
  * @param {boolean} props.open
  * @param {{ ok: boolean, title: string, lines: string[], undo: string } | null} props.plan
+ * @param {string} [props.description]
  * @param {string} props.confirmLabel
  * @param {'primary' | 'danger'} [props.tone]
  * @param {boolean} [props.pending]
@@ -17,13 +18,13 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
  * @param {() => void} props.onClose
  * @param {import('react').ReactNode} [props.children]   anything more to read before deciding
  */
-export function MoneyConfirmDialog({ open, plan, confirmLabel, tone = 'primary', pending = false, error = null, onConfirm, onClose, children }) {
+export function MoneyConfirmDialog({ open, plan, description = 'Read who gets what before you confirm.', confirmLabel, tone = 'primary', pending = false, error = null, onConfirm, onClose, children }) {
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !pending) onClose(); }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{plan?.title || 'Confirm'}</DialogTitle>
-          <DialogDescription>Read who gets what before you confirm.</DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 text-base" style={{ color: 'var(--text)' }} data-testid="money-confirm">
           {(plan?.lines || []).length > 0 && (

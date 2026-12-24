@@ -576,9 +576,16 @@ export const storeRewardsAdmin = {
   revokeGrant: (grantId, reason) => request(`/api/store-rewards/admin/grants/${encodeURIComponent(grantId)}/revoke`, { method: 'POST', body: JSON.stringify({ reason }) }),
 };
 
+// ── Holds and time limits (backend routes/adminRoutes.js expiry-windows, platform.settings) ──
+export const expiryWindows = {
+  list: (businessProfileId) => request(`/api/admin/expiry-windows${businessProfileId ? `?businessProfileId=${encodeURIComponent(businessProfileId)}` : ''}`),
+  // body: { minutes, businessProfileId? }; `minutes` is the limit's number, in its own unit.
+  update: (key, body) => request(`/api/admin/expiry-windows/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(body) }),
+};
+
 export default {
   auth, admin, settings, feeProfiles, trades, users, kyc, withdrawals,
   payouts, vendors, tradeAccounts, warRoom, susuIncidents, susuAdmin,
   proofOfResidency, versionGate, auditLog, aiOps, twoFactor,
-  businessKyb, escrow, businesses, paymentHealth, storefronts, qr, storeRewardsAdmin,
+  businessKyb, escrow, businesses, paymentHealth, storefronts, qr, storeRewardsAdmin, expiryWindows,
 };

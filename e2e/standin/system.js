@@ -172,6 +172,24 @@ export function systemStandIn(q, who = {}) {
   const slugify = (s) => String(s).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 100);
 
   // ── Config ───────────────────────────────────────────────────────────────
+  // The limits as AzamanLTD/AZM-backend#571 describes them; what was set is by "key:business", null for the platform.
+  const expiry = [
+    { key: 'eat.payNowMinutes', default: 15, min: 5, max: 60, unit: 'minutes' },
+    { key: 'eat.merchantAcceptMinutes', default: 8, min: 2, max: 30, unit: 'minutes' },
+    { key: 'shop.payNowMinutes', default: 45, min: 15, max: 240, unit: 'minutes' },
+    { key: 'shop.payAtPickupHoldMinutes', default: 1440, min: 60, max: 4320, unit: 'minutes' },
+    { key: 'stay.unpaidHoldMinutes', default: 20, min: 10, max: 120, unit: 'minutes' },
+    { key: 'stay.merchantAcceptMinutes', default: 120, min: 15, max: 1440, unit: 'minutes' },
+    { key: 'ride.seatHoldMinutes', default: 8, min: 3, max: 30, unit: 'minutes' },
+    { key: 'ride.reserveHoldMinutes', default: 240, min: 30, max: 2880, unit: 'minutes' },
+    { key: 'ride.reserveCutoffMinutes', default: 120, min: 30, max: 1440, unit: 'minutes' },
+    { key: 'fuel.pumpRequestMinutes', default: 5, min: 2, max: 15, unit: 'minutes' },
+    { key: 'request.friendMinutes', default: 10080, min: 1440, max: 43200, unit: 'minutes' },
+    { key: 'momo.promptMinutes', default: 3, min: 1, max: 10, unit: 'minutes' },
+    { key: 'ride.reserveSeatsPerTrip', default: 4, min: 1, max: 10, unit: 'count' },
+    { key: 'ride.reserveOpenTrips', default: 3, min: 1, max: 10, platformOnly: true, unit: 'count' },
+  ];
+  const expirySet = {};
   const gs = {
     minAppVersion: '1.8.0', forceUpdateUrl: 'https://play.google.com/store/apps/details?id=com.azaman.app',
     updateMessage: 'A new version of Azaman is available. Please update to continue.',
@@ -445,6 +463,22 @@ export function systemStandIn(q, who = {}) {
     { verb: 'POST', pattern: /^\/api\/admin\/payouts\/batch-process$/, feed: 'payout-batch', answer: needs('withdrawals.approve', () => (gs.autoPayoutEnabled
       ? ok({ success: true, message: 'Batch complete: 2 dispatched, 1 flagged for review, 0 pending provider reconciliation.', processed: 2, flagged: 1, unknownOutcome: 0, poolBalance: null })
       : ok({ success: false, message: 'Auto-payout is disabled. Pass force=true to override.', autoPayoutEnabled: false }))) },
+    // Holds and time limits (controllers/adminExpiryWindowsController.js, services/orderExpirySettingsService.js).
+    { verb: 'GET', pattern: /^\/api\/admin\/expiry-windows$/, feed: 'expiry-windows', answer: needs('platform.settings', (m, b, url) => {
+      const biz = new URL(url, 'http://localhost').searchParams.get('businessProfileId') || null;
+      return ok({ success: true, businessProfileId: biz, windows: expiry.map((w) => ({ ...w, minutes: expirySet[`${w.key}:${biz}`] ?? expirySet[`${w.key}:null`] ?? w.default })) });
+    }) },
+    { verb: 'PUT', pattern: /^\/api\/admin\/expiry-windows\/([^/]+)$/, feed: null, answer: needs('platform.settings', (m, b) => {
+      const w = expiry.find((x) => x.key === m[1]);
+      const biz = b.businessProfileId || null;
+      const no = (code, message) => ({ status: 400, body: { success: false, code, message } });
+      if (!w) return no('UNKNOWN_WINDOW', `Unknown expiry window ${m[1]}.`);
+      if (w.platformOnly && biz) return no('PLATFORM_ONLY', `${w.key} is one platform value, not a business setting.`);
+      if (!Number.isInteger(b.minutes)) return no('NOT_WHOLE_MINUTES', 'Minutes must be a whole number.');
+      if (b.minutes < w.min || b.minutes > w.max) return no('OUT_OF_BOUNDS', `${w.key} must be between ${w.min} and ${w.max}${w.unit === 'count' ? '' : ' minutes'}.`);
+      expirySet[`${w.key}:${biz}`] = b.minutes;
+      return ok({ success: true, key: w.key, businessProfileId: biz, minutes: b.minutes });
+    }) },
     { verb: 'GET', pattern: /^\/api\/admin\/settings$/, feed: 'settings', answer: needs('platform.settings', () => ok({ success: true, settings: { ...gs } })) },
     { verb: 'PUT', pattern: /^\/api\/admin\/settings$/, feed: null, answer: needs('platform.settings', (m, b) => {
       if (b.susuProfitPct !== undefined && Number(b.susuProfitPct) !== gs.susuProfitPct) {
