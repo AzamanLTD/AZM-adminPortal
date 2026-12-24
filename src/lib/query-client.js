@@ -8,7 +8,7 @@ export const queryClientInstance = new QueryClient({
       refetchOnWindowFocus: true,
       // api.js errors carry the HTTP status as statusCode: a server failure
       // is tried twice more, a refusal (4xx) never.
-      retry: (count, err) => (err?.statusCode ?? err?.status) >= 500 && count < 2,
+      retry: (count, /** @type {any} */ err) => (err?.statusCode ?? err?.status) >= 500 && count < 2,
       // No placeholder data by default: a query asked with new terms (another
       // period, another filter) shows that it is loading until its own answer
       // arrives, never the previous answer under the new label. A list that

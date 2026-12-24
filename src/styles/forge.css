@@ -13,6 +13,7 @@
 @import './kit.css';
 @import './overview.css';
 @import './system.css';
+@import './support.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

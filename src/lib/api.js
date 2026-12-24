@@ -207,7 +207,8 @@ export const auth = {
     });
     if (data.accessToken) {
       setAccessToken(data.accessToken);
-      connectAdminSocket(data.accessToken);
+      // The realtime feed is the admins'. A support person's session has none.
+      if (data.user?.access !== 'support') connectAdminSocket(data.accessToken);
     }
     return data;
   },

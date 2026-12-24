@@ -39,6 +39,15 @@ describe('the map', () => {
     expect(sectionIds('settings')).toEqual(['platform', 'team', 'look']);
   });
 
+  it('the support desk is listed only when the server has it', () => {
+    const operations = (map) => map.find((c) => c.id === 'operations').groups.map((s) => s.id);
+    expect(pages(nav).filter((to) => to.startsWith('/support'))).toEqual([]);
+    const there = resolveNav({ support: true, counts: { support: 4 } });
+    expect(operations(there)).toEqual(['disputes', 'susu', 'support', 'control-plane', 'ai-ops']);
+    expect(locate(there, '/support/abc').item).toMatchObject({ to: '/support', badge: 4 });
+    expect(locate(there, '/support/people').item.to).toBe('/support/people');
+  });
+
   it('every section has an id, a label and an icon, and every page an icon', () => {
     for (const c of nav) {
       expect(c.icon, c.id).toBeTruthy();
@@ -66,6 +75,7 @@ describe('the map', () => {
       '/business-kyb': 'biz_kyb',
       '/users': 'kyc',
       '/withdrawals': 'withdrawals',
+      '/support': 'support',
     });
   });
 
