@@ -2,7 +2,8 @@
  * Staff and access: the workforce profiles of the control plane (who holds
  * what authority, in which department, with which duties), and their
  * lifecycle. Routes: routes/adminControlPlaneRoutes.js under
- * /api/admin/control-plane; read by src/lib/readers/system.js.
+ * /api/admin/control-plane; read by src/lib/readers/system.js. The badges people
+ * see beside a name in the apps are the last section (DevBadges).
  */
 import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,6 +20,7 @@ import {
 } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed, refusedBy } from '@/components/kit';
 import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
+import DevBadges from '@/components/system/DevBadges';
 
 const ADMIN_TYPES = ['SUPER_ADMIN', 'FINANCE_ADMIN', 'SUPPORT_ADMIN', 'COMPLIANCE_ADMIN', 'READ_ONLY_ADMIN'];
 const EMPTY_FORM = { userId: '', authorityClass: 'EMPLOYEE', adminType: 'SUPPORT_ADMIN', employeeType: '', departmentId: '', supervisorId: '' };
@@ -219,6 +221,8 @@ export default function Workforce() {
             </Card>
           </section>
         </div>
+
+        <DevBadges />
       </div>
 
       {/* A person's profile */}
