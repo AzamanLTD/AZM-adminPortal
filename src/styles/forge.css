@@ -12,6 +12,7 @@
 @import './desk.css';
 @import './kit.css';
 @import './overview.css';
+@import './system.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

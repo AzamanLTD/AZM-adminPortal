@@ -17,6 +17,8 @@
 //   /e2e/desk-harness.html?fail=stats,kyc     those feeds answer 500 (each stand-in names its feeds)
 //   /e2e/desk-harness.html?perms=users.view   an admin whose role grants only these rights
 //                                             (absent: a legacy full ADMIN)
+//   /e2e/desk-harness.html?calm#/system       everything works; ?older and ?down are a server
+//                                             without the System routes, and none at all
 //
 // The address of the page in use is after the '#', so Back and Forward work.
 // =============================================================================
@@ -40,6 +42,7 @@ import { opsStandIn } from './standin/ops.js';
 import { complianceStandIn } from './standin/compliance.js';
 import { financeStandIn } from './standin/finance.js';
 import { systemStandIn } from './standin/system.js';
+import { controlStandIn } from './standin/control.js';
 
 const q = new URLSearchParams(window.location.search);
 const failing = new Set((q.get('fail') || '').split(',').filter(Boolean));
@@ -66,6 +69,7 @@ const OWNER = {
 const keyOf = (route) => `${route.verb} ${route.pattern.source.replace(/^\^/, '').replace(/\$$/, '').replace(/\\\//g, '/')}`;
 
 const areas = {
+  control: controlStandIn(q, who),
   ops: opsStandIn(q, who),
   compliance: complianceStandIn(q, who),
   finance: financeStandIn(q, who),

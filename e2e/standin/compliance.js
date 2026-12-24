@@ -154,6 +154,7 @@ function seed(empty) {
       address: `${(i % 40) + 1} Independence Avenue`, country: 'GH',
       isVerified: kybStatus === 'VERIFIED', verifiedAt: kybStatus === 'VERIFIED' ? daysAgo(30 + i) : null, kybStatus,
       isSuspended: !empty && (i === 6 || i === 17), suspendReason: !empty && i === 6 ? 'Customer complaints about undelivered orders under review.' : !empty && i === 17 ? 'Licence lapsed.' : null,
+      isFeatured: i === 1, featuredUntil: null,
       isPausedByOwner: i === 11, storefrontDisabled: i === 3, isPubliclyDiscoverable: i !== 9,
       totalEscrows, completedEscrows: Math.max(0, totalEscrows - (i % 4)),
       totalVolume: Math.round(totalEscrows * (38.5 + (i % 7) * 11.25) * 100) / 100,
@@ -296,6 +297,15 @@ export function complianceStandIn(q, who = {}) {
           success: true, businesses: rows.slice((page - 1) * limit, page * limit).map(bizRow), total, page,
           pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
         });
+      }),
+    },
+    {
+      verb: 'PUT', pattern: /^\/api\/admin\/businesses\/([^/]+)\/featured$/, feed: null,
+      answer: needs(['business.manage'], (m, body) => {
+        const b = db.businesses.find((x) => x.bizId === decodeURIComponent(m[1]));
+        if (!b) return notFound('Business not found.');
+        Object.assign(b, { isFeatured: body.featured === true, featuredUntil: body.featured ? body.featuredUntil ?? null : null });
+        return ok({ success: true, business: { id: b.id, bizId: b.bizId, businessName: b.businessName, isFeatured: b.isFeatured, featuredUntil: b.featuredUntil, featured: b.isFeatured } });
       }),
     },
     {

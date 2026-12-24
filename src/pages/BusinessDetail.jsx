@@ -7,6 +7,7 @@
  *   GET  /api/admin/marketplace-businesses/:id        users.view   the full profile (by the uuid from that row)
  *   POST /api/admin/businesses/:bizId/suspend         business.manage   { reason }
  *   POST /api/admin/businesses/:bizId/unsuspend       business.manage
+ *   PUT  /api/admin/businesses/:bizId/featured        business.manage   { featured, featuredUntil? }
  *   GET  /api/admin/businesses/:bizId/{orders,employees,hotel/…,restaurant/…,transit/…}
  *        the operations tabs: the server has none of these yet (404), and the
  *        tabs say so.
@@ -24,6 +25,7 @@ import { businesses as bizApi } from '@/lib/api';
 import { Button, Card, STATUS, Segmented, Skel, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
+import { FeaturedCard } from '@/components/compliance/FeaturedCard';
 import { useRights } from '@/components/compliance/useRights';
 import {
   CATEGORY_LABELS, CONTACTS_HIDDEN, day, failureText, findBusinessRow, ghs, isMissingRoute, moment, ownerContacts, readBusinessProfile,
@@ -324,6 +326,8 @@ export default function BusinessDetail() {
               </Card>
             </div>
           </section>
+
+          <FeaturedCard bizId={row.bizId} name={row.businessName} featured={p.isFeatured} until={p.featuredUntil} suspended={suspended} rights={rights} />
 
           <section className="i-section">
             <div className="i-section__head"><div><h2 className="i-h2 inline-flex items-center gap-2">Places <span className="i-count">{p.locations.length}</span></h2></div></div>

@@ -1,0 +1,91 @@
+// src/lib/readers/systemView.hooks.js
+// The System page's two requests. Each asks the new route first; a server
+// without it (404) is read through the routes it does have, so the page works
+// before and after the server is updated.
+import { useQuery } from '@tanstack/react-query';
+import { admin, opsReads, paymentHealth, reconciliation } from '@/lib/api';
+import { usePaneActive } from '@/lib/paneActive';
+import { ShapeError } from './ops.hooks';
+import * as R from './ops';
+import { fromOlderServer, readAttention, readSystemOverview } from './systemView';
+
+export const OVERVIEW_POLL_MS = 15_000;
+export const ATTENTION_POLL_MS = 30_000;
+
+/** @param {Promise<any>} work */
+const orNull = (work) => work.then((value) => value, () => null);
+
+/** Asks only what the older health answer says the server has. */
+export async function fetchOverview(api = { admin, paymentHealth }) {
+  try {
+    const value = readSystemOverview(await api.admin.systemOverview());
+    if (!value) throw new ShapeError('the system overview');
+    return value;
+  } catch (/** @type {any} */ error) {
+    if (error?.statusCode !== 404) throw error;
+  }
+  const health = await api.admin.systemHealth();
+  const [live, payouts] = await Promise.all([
+    R.readHealth(health)?.operationsAvailable ? orNull(api.admin.serviceOperations()) : null,
+    orNull(api.paymentHealth.get()),
+  ]);
+  const value = fromOlderServer({ health, operations: live ? R.readServiceOperations(live) : null, payouts });
+  if (!value) throw new ShapeError('the system health');
+  return value;
+}
+
+/** Each queue the older routes can count: its list, asked for one row, with the exact total. */
+const OLDER_QUEUES = [
+  { key: 'withdrawals', label: 'Withdrawals waiting for approval', needs: 'withdrawals.review', ask: (r) => r.pendingWithdrawals({ page: 1, limit: 1 }), read: R.readTotal },
+  { key: 'payoutReview', label: 'Payouts stopped for a check by hand', needs: 'withdrawals.review', ask: (r) => r.needsReview({ page: 1, limit: 1 }), read: R.readTotal },
+  {
+    key: 'reconciliation', label: 'Money records that do not match', needs: 'reconciliation.view', ask: (_r, money) => money.summary(),
+    read: (body) => (typeof body?.summary?.openExceptions === 'number'
+      ? { count: body.summary.openExceptions, stuckDeposits: body.summary.stuckPendingDeposits ?? null, oldestAt: body.summary.oldestOpenCaseAt ?? null } : null),
+  },
+  { key: 'tradeDisputes', label: 'Trades in dispute', needs: 'disputes.view', ask: (r) => r.disputes({ page: 1, limit: 1 }), read: R.readTotal },
+  {
+    key: 'escrowDisputes', label: 'Order and booking disputes', needs: 'disputes.view',
+    ask: (r) => Promise.all(['PENDING', 'ASSIGNED', 'UNDER_REVIEW'].map((status) => r.escrowDisputes({ status, page: 1, limit: 1 }))),
+    read: (bodies) => { const n = bodies.map(R.readTotal); return n.includes(null) ? null : n.reduce((a, b) => a + b, 0); },
+  },
+  { key: 'identity', label: 'Identity checks', needs: 'users.view', ask: (r) => r.pendingKyc({ page: 1, limit: 1 }), read: R.readTotal },
+  { key: 'businesses', label: 'Businesses waiting to be verified', needs: 'users.view', ask: (r) => r.businessKyb({ status: 'PENDING', limit: 50 }), read: R.readKybWaiting },
+];
+
+/** @returns {Promise<NonNullable<ReturnType<typeof readAttention>>>} */
+export async function fetchAttention(api = { admin, opsReads, reconciliation }) {
+  try {
+    const items = readAttention(await api.admin.systemAttention());
+    if (!items) throw new ShapeError('the queues');
+    return items;
+  } catch (/** @type {any} */ error) {
+    if (error?.statusCode !== 404) throw error;
+  }
+  return Promise.all(OLDER_QUEUES.map(async ({ key, label, needs, ask, read }) => {
+    const line = { key, label, needs, allowed: true, available: true, count: null, more: false, oldestAt: null, stuck: null, stuckDeposits: null, reason: null };
+    try {
+      const got = read(await ask(api.opsReads, api.reconciliation));
+      if (got === null) return { ...line, reason: 'The server answered without this figure.' };
+      return { ...line, ...(typeof got === 'number' ? { count: got } : got) };
+    } catch (/** @type {any} */ error) {
+      return error?.statusCode === 403
+        ? { ...line, allowed: false, reason: 'Your admin role does not include this.' }
+        : { ...line, reason: 'This queue could not be counted.' };
+    }
+  }));
+}
+
+/** A refusal cannot change by asking again; anything else is tried on the next turn. @param {number} ms */
+const every = (ms) => (/** @type {any} */ query) => (query.state.error?.statusCode === 403 ? false : ms);
+const live = /** @type {const} */ ({ retry: false, staleTime: 0, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
+
+export function useSystemView() {
+  const active = usePaneActive();
+  const overview = useQuery({ queryKey: ['ops', 'system-overview'], queryFn: () => fetchOverview(), ...live, enabled: active, refetchInterval: every(OVERVIEW_POLL_MS) });
+  const attention = useQuery({ queryKey: ['ops', 'system-attention'], queryFn: () => fetchAttention(), ...live, enabled: active, refetchInterval: every(ATTENTION_POLL_MS) });
+  // Asked only while the overview fails for a reason that is not this admin's rights.
+  const broken = overview.isError && /** @type {any} */ (overview.error)?.statusCode !== 403;
+  const reach = useQuery({ queryKey: ['ops', 'readiness'], queryFn: () => admin.readiness(), ...live, enabled: active && broken, refetchInterval: OVERVIEW_POLL_MS });
+  return { overview, attention, reach: broken ? reach.data ?? null : null };
+}

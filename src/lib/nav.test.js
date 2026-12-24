@@ -28,9 +28,9 @@ describe('the map', () => {
   });
 
   it('each category holds its sections, in order', () => {
-    expect(sectionIds('home')).toEqual(['today', 'executive', 'notifications']);
+    expect(sectionIds('home')).toEqual(['today', 'system', 'executive', 'notifications']);
     expect(sectionIds('operations')).toEqual(['disputes', 'susu', 'control-plane', 'ai-ops']);
-    expect(sectionIds('compliance')).toEqual(['business-kyb', 'users', 'residency']);
+    expect(sectionIds('compliance')).toEqual(['business-kyb', 'users', 'reports', 'residency']);
     expect(sectionIds('money')).toEqual(['revenue', 'withdrawals', 'pools', 'fees', 'rules']);
     expect(sectionIds('merchants')).toEqual(['businesses', 'storefronts', 'store-rewards', 'qr']);
     expect(sectionIds('settings')).toEqual(['platform', 'team', 'look']);
