@@ -15,6 +15,7 @@
 // =============================================================================
 
 import { mayOffer } from '../rights';
+import { hidesCurrency, NOT_IN_CEDIS, usdcOn } from '../cryptoScope';
 
 // ── Small values ─────────────────────────────────────────────────────────────
 
@@ -38,10 +39,24 @@ const TWO_DP = new Set(['GHS', 'USD', 'USDC', 'USDT']);
  * Money as the operator should read it, in the currency the server named.
  * GHS → "GH₵ 1,250.00", USDC → "$12.50", USD (fiat) → "US$ 12.50",
  * anything else → "0.00012 BTC". Never adds currencies; never guesses one.
+ * While USDC is out of the portal (lib/cryptoScope), a crypto amount reads
+ * "Not in cedis"; where an admin decides on that money, use moneyHeld.
  * @param {unknown} amount
  * @param {unknown} currency
  */
 export function money(amount, currency) {
+  if (toNumber(amount) !== null && hidesCurrency(currency)) return NOT_IN_CEDIS;
+  return moneyHeld(amount, currency);
+}
+
+/**
+ * The amount in the currency it is really held in, whatever the portal shows
+ * elsewhere: for the card and the confirmation that decide on that money.
+ * While USDC is out of the portal it is written "12.50 USDC", never "$12.50".
+ * @param {unknown} amount
+ * @param {unknown} currency
+ */
+export function moneyHeld(amount, currency) {
   const n = toNumber(amount);
   if (n === null) return '—';
   const c = String(currency || '').toUpperCase();
@@ -49,7 +64,7 @@ export function money(amount, currency) {
   const sign = n < 0 ? '-' : '';
   const a = Math.abs(n).toLocaleString('en-US', dp);
   if (c === 'GHS') return `${sign}GH₵ ${a}`;
-  if (c === 'USDC') return `${sign}$${a}`;
+  if (c === 'USDC' && usdcOn()) return `${sign}$${a}`;
   if (c === 'USD') return `${sign}US$ ${a}`;
   return `${sign}${a} ${c || '(no currency)'}`;
 }
@@ -557,7 +572,7 @@ export function disputePatterns(items, item) {
   }
   const stable = ['USDC', 'USDT'].includes(String(item.crypto || '').toUpperCase());
   if (stable && item.amountCrypto !== null && item.amountCrypto >= 5000) {
-    out.push({ level: 'hold', label: `Large trade: ${money(item.amountCrypto, item.crypto)}.` });
+    out.push({ level: 'hold', label: `Large trade: ${moneyHeld(item.amountCrypto, item.crypto)}.` });
   }
   return out;
 }
@@ -580,10 +595,26 @@ export const isExtremeSplit = (pct) => Number(pct) < 5 || Number(pct) > 95;
 // escrow (SmartEscrow + ticket{id,name,status} + payer{id,username} +
 // payee{id,username}) + raisedBy{id,username} + assignedTo{id,username}|null],
 // pagination: { page, limit, total, totalPages } }. Status is one of
-// PENDING | ASSIGNED | UNDER_REVIEW | RESOLVED. SmartEscrow money is USDC
-// (amountUsdc, feeUsdc). payerPct/payeePct are Decimals (numbers) or null.
+// PENDING | ASSIGNED | UNDER_REVIEW | RESOLVED. SmartEscrow money is in
+// cedis when its `currency` is 'GHS' (amountGhs, feeGhs; amountUsdc is null),
+// and in USDC otherwise (amountUsdc, feeUsdc). payerPct/payeePct are Decimals
+// (numbers) or null.
 
 export const ESCROW_DISPUTE_STATUSES = ['PENDING', 'ASSIGNED', 'UNDER_REVIEW', 'RESOLVED'];
+
+/**
+ * What an escrow holds and its fee, in the currency it is held in. A cedi
+ * escrow whose amount was not sent is a cedi escrow of an unknown amount,
+ * never its USDC column.
+ * @param {any} e   a SmartEscrow row
+ * @returns {{ amount: number | null, fee: number | null, currency: 'GHS' | 'USDC' }}
+ */
+export function escrowHeld(e) {
+  if (String(e?.currency ?? '').toUpperCase() === 'GHS') {
+    return { amount: toNumber(e.amountGhs), fee: toNumber(e.feeGhs), currency: 'GHS' };
+  }
+  return { amount: toNumber(e?.amountUsdc), fee: toNumber(e?.feeUsdc), currency: 'USDC' };
+}
 
 export function readEscrowDispute(d) {
   if (!isObj(d) || d.id == null) return null;
@@ -606,6 +637,7 @@ export function readEscrowDispute(d) {
       status: str(e.status),
       amountUsdc: toNumber(e.amountUsdc),
       feeUsdc: toNumber(e.feeUsdc),
+      held: escrowHeld(e),
       fundedAt: when(e.fundedAt),
       payer: party(e.payer),
       payee: party(e.payee),
@@ -774,13 +806,13 @@ export function buildFeed(sources) {
   each('disputes', (t) => ({
     id: `dispute:${t.id}`, source: 'DISPUTE', status: 'open', severity: 'HIGH',
     title: `Trade #${t.id} in dispute: ${money(t.amountFiat, t.currency)}`,
-    description: `${t.buyer?.username ? `@${t.buyer.username}` : 'Buyer'} with ${t.vendor?.username ? `@${t.vendor.username}` : 'vendor'} · ${money(t.amountCrypto, t.crypto)}`,
+    description: `${t.buyer?.username ? `@${t.buyer.username}` : 'Buyer'} with ${t.vendor?.username ? `@${t.vendor.username}` : 'vendor'}${hidesCurrency(t.crypto) ? '' : ` · ${money(t.amountCrypto, t.crypto)}`}`,
     createdAt: t.createdAt, route: '/war-room',
     details: [['Payment method', t.paymentMethod], ['Trade began', t.createdAt]],
   }));
   each('escrow', (d) => (d.status === 'RESOLVED' ? null : {
     id: `escrow-dispute:${d.id}`, source: 'ESCROW', status: 'open', severity: d.status === 'PENDING' ? 'HIGH' : 'MEDIUM',
-    title: `Escrow dispute ${d.status === 'PENDING' ? 'waiting' : d.status === 'ASSIGNED' ? 'assigned' : 'under review'}: ${money(d.escrow?.amountUsdc, 'USDC')}`,
+    title: `Escrow dispute ${d.status === 'PENDING' ? 'waiting' : d.status === 'ASSIGNED' ? 'assigned' : 'under review'}: ${money(d.escrow?.held?.amount, d.escrow?.held?.currency)}`,
     description: `${d.escrow?.payer?.username ? `@${d.escrow.payer.username}` : 'Payer'} → ${d.escrow?.payee?.username ? `@${d.escrow.payee.username}` : 'payee'}${d.reason ? ` · ${d.reason}` : ''}`,
     createdAt: d.createdAt, route: '/escrow-disputes',
     details: [['Raised by', d.raisedBy?.username ? `@${d.raisedBy.username}` : null], ['Assigned to', d.assignedTo?.username ? `@${d.assignedTo.username}` : 'Nobody yet']],
@@ -788,9 +820,12 @@ export function buildFeed(sources) {
   each('resolutions', (r) => ({
     id: `dispute-resolution:${r.id ?? r.tradeId}`, source: 'DISPUTE', status: 'resolved', severity: 'LOW',
     title: `Trade #${r.tradeId ?? '?'} ruled: ${String(r.ruling || '').replace(/_/g, ' ').toLowerCase() || 'ruling'}`,
-    description: `Buyer ${money(r.buyerAmount, 'USDC')} · vendor ${money(r.vendorAmount, 'USDC')}${r.status ? ` · ${String(r.status).toLowerCase()}` : ''}`,
+    // The settled amounts are sent in USDC only.
+    description: usdcOn()
+      ? `Buyer ${money(r.buyerAmount, 'USDC')} · vendor ${money(r.vendorAmount, 'USDC')}${r.status ? ` · ${String(r.status).toLowerCase()}` : ''}`
+      : [r.status ? String(r.status).toLowerCase() : null, NOT_IN_CEDIS.toLowerCase()].filter(Boolean).join(' · '),
     createdAt: when(r.executedAt) || when(r.createdAt), route: '/war-room',
-    details: [['Reason', str(r.reason)], ['Escrow at ruling', money(r.totalEscrow, 'USDC')]],
+    details: [['Reason', str(r.reason)], ...(usdcOn() ? [['Escrow at ruling', money(r.totalEscrow, 'USDC')]] : [])],
   }));
   each('susu', (a) => {
     const resolved = !!a.resolution;
@@ -815,7 +850,7 @@ export function buildFeed(sources) {
     title: `Vendor application: ${str(a.legalName) || (a.user?.username ? `@${a.user.username}` : 'applicant')}`,
     description: [a.user?.username ? `@${a.user.username}` : null, str(a.user?.email), str(a.country)].filter(Boolean).join(' · '),
     createdAt: when(a.createdAt), route: '/users',
-    details: [['Monthly volume', str(a.monthlyVolumeEstimate)], ['Collateral', money(a.collateralAmount, 'USDC')]],
+    details: [['Monthly volume', str(a.monthlyVolumeEstimate)], ...(usdcOn() ? [['Collateral', money(a.collateralAmount, 'USDC')]] : [])],
   }));
   each('residency', (s) => ({
     id: `por:${s.id}`, source: 'RESIDENCY', status: 'open', severity: 'MEDIUM',

@@ -1,9 +1,12 @@
 // Money switches on System config, drawn on the server (no browser here):
 // every forge Button is recorded with its handler and dialogs are drawn open
 // (see pages/WarRoom.test.jsx), so a press is the handler the page gave it.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 const h = vi.hoisted(() => ({
   /** @type {Array<{ label: string, disabled?: boolean, onClick?: () => unknown }>} */
@@ -83,6 +86,7 @@ beforeEach(() => {
 
 describe('the section shows what the server sent', () => {
   it('each switch with its state and what on and off do', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const html = drawSection(STATE);
     expect(html).toContain('Shared bills and &quot;pay for me&quot;');
     expect(html).toContain('Cedi store purchases');
@@ -176,6 +180,7 @@ describe('confirming a change', () => {
 
 describe('copy', () => {
   it('turning a money switch on is the danger action', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     expect(confirmCopy({ kind: 'switch', key: 'nativeGhsPurchaseEnabled', on: true }, 0.02).danger).toBe(true);
     expect(confirmCopy({ kind: 'switch', key: 'nativeGhsPurchaseEnabled', on: false }, 0.02).danger).toBe(false);
     expect(confirmCopy({ kind: 'fee', value: null }, 0.02).body).toContain('same escrow fee as USDC sales (2%');

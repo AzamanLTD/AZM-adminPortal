@@ -2,10 +2,13 @@
 // getNeedsManualReview / resolveManualReview on AZM-backend main), and how a
 // resolve's answer is told: confirmed, refused with reasons, decided by
 // someone else, or not known.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   checkReason, readManualReviewQueue, readManualReviewRow, readResolveOutcome, resolveFailure, resolvePlan,
 } from './manualReview';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 const PARKED = {
   id: 77,
@@ -105,6 +108,7 @@ describe('the confirmation says exactly what happens', () => {
   const row = /** @type {NonNullable<ReturnType<typeof readManualReviewRow>>} */ (readManualReviewRow(PARKED));
 
   it('RESUME: back to the payout queue, and when the server refuses', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const p = resolvePlan(row, 'RESUME');
     expect(p.title).toBe('Resume withdrawal #77?');
     expect(p.danger).toBe(false);

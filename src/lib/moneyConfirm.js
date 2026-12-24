@@ -165,20 +165,36 @@ export async function approveEach(ids, send, onRightRefused) {
 
 // ── Escrow rulings: POST /api/admin/escrow-disputes/:id/resolve ──────────────
 // The server (services/escrowService.resolveDispute) moves the escrow's
-// principal, amountUsdc: FULL_RELEASE all of it to the payee, FULL_REFUND all
+// principal, in the currency it is held in: FULL_RELEASE all of it to the payee, FULL_REFUND all
 // of it back to the payer (and the escrow fee too when its refund policy says
-// so), SPLIT the payer's share rounded to 6 places and the rest to the payee.
+// so), SPLIT the payer's share rounded and the rest to the payee: to 6 places
+// in USDC, and half up to the pesewa in cedis (ghsEscrowPostings
+// ghsSplitShares).
+
+/**
+ * The payer's share of a cedi escrow, half up to the pesewa, worked in whole
+ * units so no floating point decides a pesewa.
+ * @param {number} amount   cedis @param {number} pct   0 to 100, at most two decimals
+ */
+function ghsPayerShare(amount, pct) {
+  const pesewas = BigInt(Math.round(amount * 100));
+  const hundredths = BigInt(Math.round(pct * 100));
+  return Number((pesewas * hundredths + 5000n) / 10000n) / 100;
+}
 
 const round6 = (/** @type {number} */ n) => parseFloat(Number(n).toFixed(6));
 
 /**
- * @param {{ ruling: string, payerPct?: number, amountUsdc: number | null, feeUsdc?: number | null, payer: any, payee: any }} input
- * @returns {{ ok: boolean, title: string, lines: string[], undo: string, payerUsdc: number | null, payeeUsdc: number | null }}
+ * `held` is the escrow's own amount, fee and currency (readers/ops
+ * escrowHeld); amountUsdc and feeUsdc say the same of a USDC escrow.
+ * @param {{ ruling: string, payerPct?: number, held?: { amount: number | null, fee: number | null, currency: 'GHS' | 'USDC' } | null, amountUsdc?: number | null, feeUsdc?: number | null, payer: any, payee: any }} input
+ * @returns {{ ok: boolean, title: string, lines: string[], undo: string, payerUsdc: number | null, payeeUsdc: number | null, payerGhs?: number, payeeGhs?: number }}
  */
-export function escrowRulingPlan({ ruling, payerPct = 0, amountUsdc, feeUsdc = null, payer, payee }) {
+export function escrowRulingPlan({ ruling, payerPct = 0, held = null, amountUsdc = null, feeUsdc = null, payer, payee }) {
+  if (held?.currency === 'GHS') return ghsEscrowRulingPlan({ ruling, payerPct, held, payer, payee });
   const payerName = named(payer, 'Payer');
   const payeeName = named(payee, 'Payee');
-  const amount = num(amountUsdc);
+  const amount = num(held ? held.amount : amountUsdc);
   if (amount == null) {
     return {
       ok: false, title: 'The amount held is not known', payerUsdc: null, payeeUsdc: null, undo: NO_UNDO,
@@ -201,7 +217,7 @@ export function escrowRulingPlan({ ruling, payerPct = 0, amountUsdc, feeUsdc = n
     `${payeeName} (payee) gets ${usd(payeeUsdc)} USDC.`,
     `Of ${usd(amount)} USDC held in escrow.`,
   ];
-  const fee = num(feeUsdc);
+  const fee = num(held ? held.fee : feeUsdc);
   if (ruling === 'FULL_REFUND' && fee != null && fee > 0) {
     lines.push(`Whether the ${usd(fee)} escrow fee also goes back to ${payerName} is decided by the server's fee refund policy.`);
   }
@@ -209,6 +225,40 @@ export function escrowRulingPlan({ ruling, payerPct = 0, amountUsdc, feeUsdc = n
     : ruling === 'FULL_REFUND' ? `Refund ${usd(amount)} to ${payerName}?`
       : `Split ${usd(amount)}: ${Number(payerPct)}% to ${payerName}, ${100 - Number(payerPct)}% to ${payeeName}?`;
   return { ok: true, title, lines, undo: NO_UNDO, payerUsdc, payeeUsdc };
+}
+
+/**
+ * The same, for an escrow held in cedis.
+ * @param {{ ruling: string, payerPct: number, held: { amount: number | null, fee: number | null }, payer: any, payee: any }} input
+ */
+function ghsEscrowRulingPlan({ ruling, payerPct, held, payer, payee }) {
+  const no = (/** @type {string} */ title, /** @type {string[]} */ lines) => ({ ok: false, title, lines, undo: NO_UNDO, payerUsdc: null, payeeUsdc: null });
+  const payerName = named(payer, 'Payer');
+  const payeeName = named(payee, 'Payee');
+  const amount = num(held.amount);
+  if (amount == null) return no('The amount held is not known', ['The server did not send how much this escrow holds, so the ruling is not issued from here.']);
+  let payerGhs = 0;
+  if (ruling === 'FULL_REFUND') payerGhs = amount;
+  else if (ruling === 'SPLIT') payerGhs = ghsPayerShare(amount, Number(payerPct));
+  else if (ruling !== 'FULL_RELEASE') return no('Choose a ruling', []);
+  const payeeGhs = Math.round((amount - payerGhs) * 100) / 100;
+  const ghs = (/** @type {number} */ v) => /** @type {string} */ (exactMoney(v, 'GHS', 2));
+  const fee = num(held.fee);
+  const feeLine = ruling === 'FULL_REFUND' && fee != null && fee > 0
+    ? [`Whether the ${ghs(fee)} escrow fee also goes back to ${payerName} is decided by the server's fee refund policy.`] : [];
+  return {
+    ok: true,
+    title: ruling === 'FULL_RELEASE' ? `Release ${ghs(amount)} to ${payeeName}?`
+      : ruling === 'FULL_REFUND' ? `Refund ${ghs(amount)} to ${payerName}?`
+        : `Split ${ghs(amount)}: ${Number(payerPct)}% to ${payerName}, ${100 - Number(payerPct)}% to ${payeeName}?`,
+    lines: [
+      `${payerName} (payer) gets ${ghs(payerGhs)}.`,
+      `${payeeName} (payee) gets ${ghs(payeeGhs)}.`,
+      `Of ${ghs(amount)} held in escrow.`,
+      ...feeLine,
+    ],
+    undo: NO_UNDO, payerUsdc: null, payeeUsdc: null, payerGhs, payeeGhs,
+  };
 }
 
 /** @type {Record<string, string>} */

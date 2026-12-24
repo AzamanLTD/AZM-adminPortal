@@ -25,7 +25,7 @@ import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import { SectionHead, fmtDate } from '@/components/system/parts';
 import { readAs, useRead } from '@/lib/readers/ops.hooks';
-import { count, money } from '@/lib/readers/ops';
+import { count, moneyHeld } from '@/lib/readers/ops';
 import { readDeletionDetail, readDeletionSettings, readDeletions, readHeldMoney } from '@/lib/readers/controls';
 
 const FILTERS = [
@@ -111,7 +111,7 @@ function SettleDialog({ fund, how, onClose }) {
   return (
     <DecisionDialog open onClose={onClose}
       title={refunded ? 'Record that this was given back?' : 'Record that nothing is owed?'}
-      body={`${money(fund.amount, fund.currency)} that arrived for user #${fund.userId}. This only writes down what was already done. It sends no money.`}
+      body={`${moneyHeld(fund.amount, fund.currency)} that arrived for user #${fund.userId}. This only writes down what was already done. It sends no money.`}
       reason={refunded ? 'optional' : 'required'} reasonLabel={refunded ? 'Note' : 'Why nothing is owed'} maxLength={300}
       confirmLabel={refunded ? 'Record it as given back' : 'Record it'} pending={save.isPending} error={error}
       disabled={!factor.trim() || (refunded && !reference.trim())} onConfirm={(note) => save.mutateAsync(note).catch(() => undefined)}>
@@ -150,7 +150,7 @@ function HeldMoney() {
                   {q.value.map((f) => (
                     <div className="i-row sys-wrap" key={f.id} data-testid={`held-${f.id}`}>
                       <div className="i-row__main">
-                        <div className="i-row__title i-num">{money(f.amount, f.currency)}</div>
+                        <div className="i-row__title i-num">{moneyHeld(f.amount, f.currency)}</div>
                         <div className="i-row__meta">For user #{f.userId ?? '—'} · {sayEnum(f.source) || 'Source not said'} · <Ago iso={f.createdAt} />{f.reference ? <> · <span className="i-code">{f.reference}</span></> : null}</div>
                       </div>
                       {may && (

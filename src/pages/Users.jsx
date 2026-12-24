@@ -21,6 +21,7 @@ import {
   Store, UserCheck, Users as UsersIcon, UserX,
 } from '@/components/icons';
 import api from '@/lib/api';
+import { usdcOn } from '@/lib/cryptoScope';
 import { Button, Card, Input, Segmented, Skel, Tag, TableSkeleton } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import UserDetailDrawer from '@/components/UserDetailDrawer';
@@ -121,7 +122,7 @@ function People({ query, page, setPage, search, setSearch, onOpen }) {
             <div className="i-table-wrap rounded-[inherit]">
               <table className="i-table" data-testid="users-table">
                 <thead>
-                  <tr><th>Person</th><th>Role</th><th>KYC</th><th>Account</th><th data-numeric>Balance</th><th>Joined</th></tr>
+                  <tr><th>Person</th><th>Role</th><th>KYC</th><th>Account</th>{usdcOn() && <th data-numeric>Balance</th>}<th>Joined</th></tr>
                 </thead>
                 <tbody>
                   {read.users.map((u) => (
@@ -135,7 +136,7 @@ function People({ query, page, setPage, search, setSearch, onOpen }) {
                       <td>{ROLE_LABEL[u.role] || words(u.role) || '—'}</td>
                       <td><KycTag status={u.kycStatus} /></td>
                       <td><Tag tone={BAN_TONE[u.banStatus] || 'neutral'}>{BAN_LABELS[u.banStatus] || words(u.banStatus) || '—'}</Tag></td>
-                      <td data-numeric>{usdc(u.availableBalance) ?? '—'}</td>
+                      {usdcOn() && <td data-numeric>{usdc(u.availableBalance) ?? '—'}</td>}
                       <td className="whitespace-nowrap">{day(u.createdAt) ?? '—'}</td>
                     </tr>
                   ))}

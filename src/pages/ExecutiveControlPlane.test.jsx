@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ExecutiveControlPlane from './ExecutiveControlPlane';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 const SUMMARY = {
   generatedAt: '2026-11-30T09:00:00.000Z',
@@ -30,6 +33,7 @@ function render(seed) {
 
 describe('the Executive view\'s revenue', () => {
   it('shows revenue as the Revenue page counts it, never the raw profit log', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const html = render((qc) => {
       qc.setQueryData(['control-plane', 'executive-summary'], SUMMARY);
       qc.setQueryData(['admin', 'profit', '24h'], revenue('24h', 42.5));
@@ -43,6 +47,7 @@ describe('the Executive view\'s revenue', () => {
   });
 
   it('a revenue figure not yet read is loading, never the profit log\'s', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const html = render((qc) => { qc.setQueryData(['control-plane', 'executive-summary'], SUMMARY); });
     expect(html).not.toContain('25,000');
     expect(html).toContain('Revenue, last 24 hours');

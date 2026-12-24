@@ -11,6 +11,8 @@
 //     the fiat pool, the referrer's half of exit fees)
 //   period { key, from, to }
 
+import { usdcOn } from './cryptoScope';
+
 export const PERIODS = /** @type {const} */ (['24h', '7d', '30d', '90d']);
 
 /** @type {Record<string, number>} */
@@ -36,7 +38,10 @@ export const SOURCE_LABELS = {
 };
 
 /** @param {string} source */
-export const sourceLabel = (source) => SOURCE_LABELS[source] || source.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+export function sourceLabel(source) {
+  if (source === 'GAS_FEE_REVENUE' && !usdcOn()) return 'Withdrawal network charge';
+  return SOURCE_LABELS[source] || source.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+}
 
 /** @param {unknown} v */
 const num = (v) => {

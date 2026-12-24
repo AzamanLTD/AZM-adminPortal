@@ -9,6 +9,9 @@
  *
  * Amounts keep their currency: a native-GHS payout is in cedis (its USDC
  * amount is 0), every other one in USDC, and the two are never added up.
+ * While USDC is out of the portal (lib/cryptoScope) a payout that is not in
+ * cedis stays in the queue and says so, and its real amount is stated where
+ * it is decided: its record, its confirmation and its refusal.
  * Every approval is confirmed first (who is paid what, in which currency),
  * and goes out once: a second press while it is on its way does nothing.
  * The checks beside each request are the portal's reading of the person's
@@ -44,9 +47,10 @@ import { financialApi } from '@/lib/financialApi';
 import { captureWithdrawal, patchWithdrawal, rollbackWithdrawal } from '@/lib/optimisticWithdrawalCache';
 import { hasOwnWords, sayCode } from '@/lib/codeWords';
 import {
-  approvalTier, batchSelectable, formatMoney, holdsRight, isRefusal, readWithdrawalDecision, readWithdrawalQueue, refusalOf,
-  reviewChecks, totalsByCurrency, CEDI_TIER_WORDS,
+  approvalTier, batchSelectable, cediTierWords, formatHeld, formatMoney, holdsRight, isRefusal, readWithdrawalDecision,
+  readWithdrawalQueue, refusalOf, reviewChecks, totalsByCurrency,
 } from '@/lib/readers/finance';
+import { hidesCurrency, usdcOn } from '@/lib/cryptoScope';
 
 const KEY = ['admin', 'withdrawals'];
 
@@ -79,11 +83,17 @@ function words(code) {
 }
 /** A check's words, with any server code in them as words. @param {string} label */
 const checkWords = (label) => label.replace(/\(([A-Z][A-Z_]+)\)/g, (_, c) => `(${words(c).toLowerCase()})`);
-/** @param {{ method: string | null, network: string | null }} r */
-const howPaid = (r) => `${words(r.method) || 'Method not stated'}${r.network ? ` · ${words(r.network)}` : ''}`;
+/**
+ * The rail, on the list. One that is not in cedis is named in full only in its record.
+ * @param {{ method: string | null, network: string | null, amount: import('@/lib/readers/finance').Money | null }} r
+ */
+const howPaid = (r) => (hidesCurrency(r.amount?.currency) && r.method === 'CRYPTO' ? 'Outside wallet'
+  : `${words(r.method) || 'Method not stated'}${r.network ? ` · ${words(r.network)}` : ''}`);
 
 /** @param {import('@/lib/readers/finance').Money | null} m */
 const money = (m) => (m ? formatMoney(m.value, m.currency) : 'Amount not readable');
+/** The amount in the currency it is held in, where the payout is decided. @param {import('@/lib/readers/finance').Money | null} m */
+const held = (m) => (m ? formatHeld(m.value, m.currency) : 'Amount not readable');
 /** @param {string | null} at */
 const whenText = (at) => (at ? new Date(at).toLocaleString() : '—');
 /** @param {any} row */
@@ -152,6 +162,7 @@ export default function Withdrawals() {
   }, [queue]);
   const shown = filter === 'ALL' ? rows : rows.filter((r) => r.review.level === filter);
   const totals = totalsByCurrency(rows);
+  const notInCedis = rows.filter((r) => hidesCurrency(r.amount?.currency)).length;
   const careCount = rows.filter((r) => r.review.level === 'care').length;
 
   /** @param {any} e */
@@ -260,8 +271,9 @@ export default function Withdrawals() {
             hint={queue?.total != null && queue.total > rows.length ? `${queue.total.toLocaleString()} in the backlog` : undefined}
             icon={Inbox} loading={loading} refused={refusedBy(query.error)} failed={failed}
           />
-          <StatCard label="In USDC" value={queue ? formatMoney(totals.USDC, 'USDC') : null} icon={Wallet} loading={loading} refused={refusedBy(query.error)} failed={failed} />
-          <StatCard label="In cedis" value={queue ? formatMoney(totals.GHS, 'GHS') : null} hint="Native GHS payouts" icon={Coins} loading={loading} refused={refusedBy(query.error)} failed={failed} />
+          {usdcOn() && <StatCard label="In USDC" value={queue ? formatMoney(totals.USDC, 'USDC') : null} icon={Wallet} loading={loading} refused={refusedBy(query.error)} failed={failed} />}
+          <StatCard label="In cedis" value={queue ? formatMoney(totals.GHS, 'GHS') : null} hint={usdcOn() ? 'Native GHS payouts' : 'Every cedi payout waiting'} icon={Coins} loading={loading} refused={refusedBy(query.error)} failed={failed} />
+          {notInCedis > 0 && <StatCard label="Not in cedis" value={notInCedis.toLocaleString()} hint="Open one to read its amount" icon={Wallet} tone="hold" />}
           <StatCard
             label="Needs care"
             value={queue ? careCount.toLocaleString() : null}
@@ -434,7 +446,7 @@ export default function Withdrawals() {
           <DialogHeader>
             <DialogTitle>Refuse this payout?</DialogTitle>
             <DialogDescription>
-              {refuseTarget ? `${who(refuseTarget)} · ${money(refuseTarget.amount)}. The server refunds the amount to their balance and tells them your reason.` : ''}
+              {refuseTarget ? `${who(refuseTarget)} · ${held(refuseTarget.amount)}. The server refunds the amount to their balance and tells them your reason.` : ''}
             </DialogDescription>
           </DialogHeader>
           <Field label="Reason (sent to the customer)">
@@ -459,7 +471,7 @@ export default function Withdrawals() {
         onConfirm={() => approveTarget && sendOnce(gate, approve, approveTarget.id)}
       >
         {approveTarget && !approveTarget.tier && (
-          <p className="i-text" style={{ margin: 0 }}>{CEDI_TIER_WORDS}</p>
+          <p className="i-text" style={{ margin: 0 }}>{cediTierWords()}</p>
         )}
         {approveTarget?.tier && approveTarget.tier.approvals > 1 && (
           <p className="i-text" style={{ margin: 0 }}>{`The server asks for ${approveTarget.tier.approvals} recorded approvals first; without them it refuses.`}</p>
@@ -524,8 +536,8 @@ function Detail({ row, canDecide, busy, onApprove, onRefuse }) {
       <div className="p-4 i-stack i-stack--lg">
         <div style={WELL}>
           <p className="i-caption">Amount</p>
-          <p className="i-num" style={{ margin: '6px 0 0', fontSize: 30, lineHeight: 1.1, fontWeight: 600, letterSpacing: '-0.025em', color: 'var(--text)' }}>{money(row.amount)}</p>
-          {row.native && <p className="i-small" style={{ margin: '6px 0 0' }}>Paid from the native GHS balance.</p>}
+          <p className="i-num" style={{ margin: '6px 0 0', fontSize: 30, lineHeight: 1.1, fontWeight: 600, letterSpacing: '-0.025em', color: 'var(--text)' }}>{held(row.amount)}</p>
+          {row.native && <p className="i-small" style={{ margin: '6px 0 0' }}>{usdcOn() ? 'Paid from the native GHS balance.' : 'Paid from their cedi balance.'}</p>}
         </div>
 
         <section className="grid gap-2">
@@ -537,7 +549,7 @@ function Detail({ row, canDecide, busy, onApprove, onRefuse }) {
                 : `${row.tier.approvals} recorded approvals from eligible admins${row.tier.financeOrCompliance ? ', one of them Finance or Compliance,' : ''} are needed first (Admin roles, Approvals). Without them the server refuses.`}
             </p>
           ) : (
-            <p className="i-text" style={{ margin: 0 }}>{CEDI_TIER_WORDS}</p>
+            <p className="i-text" style={{ margin: 0 }}>{cediTierWords()}</p>
           )}
         </section>
 

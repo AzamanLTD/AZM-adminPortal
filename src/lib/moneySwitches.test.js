@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   MONEY_SWITCHES, MONEY_SWITCH_FIELDS, SWITCHES_WITHOUT_A_WRITER, readMoneySwitches, switchBody, parseGhsFee, ghsFeeText,
   ghsFeeInForce, sameFee,
 } from './moneySwitches';
 import { adminSettingsUpdateSchema } from './settingsContracts';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 describe('the money switches offered', () => {
   it('are the two the settings route writes, each saying what on and off do', () => {
@@ -50,6 +53,7 @@ describe('reading GET /api/admin/settings', () => {
   });
 
   it('a null cedi fee follows the USDC fee', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const r = readMoneySwitches({ success: true, settings: { smartEscrowFeePct: 0.02, smartEscrowFeePctGhs: null } });
     expect(r?.ghsFeeReported).toBe(true);
     expect(r && ghsFeeInForce(r)).toBe('Same as the USDC escrow fee (2%)');

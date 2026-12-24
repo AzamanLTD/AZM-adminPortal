@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Siren, RefreshCw, CheckCircle, Snowflake, ShieldAlert, ArrowDownToLine, BellRing } from '@/components/icons';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { usdcOn } from '@/lib/cryptoScope';
 import { useAcknowledgeIncident } from '@/lib/useAdminData';
 import { readWarRoomAlerts, alertState, alertFreezesSusu, money } from '@/lib/readers/system';
 import { Button, Card, Tag, Segmented } from '@/components/forge';
@@ -52,7 +53,7 @@ function IncidentCard({ alert, groupName, onResolve }) {
             </div>
             {alert.summary && <p className="i-text" style={{ margin: '4px 0 0' }}>{alert.summary}</p>}
             {alert.alertType === 'ESCROW_DIVERSION' && alert.pooledUsdc != null && (
-              <p className="i-text" style={{ margin: '4px 0 0' }}><span className="i-num">{money(alert.pooledUsdc, 'USDC')}</span> went to the treasury instead of the defaulted recipient.</p>
+              <p className="i-text" style={{ margin: '4px 0 0' }}>{usdcOn() ? <span className="i-num">{money(alert.pooledUsdc, 'USDC')}</span> : 'The pool'} went to the treasury instead of the defaulted recipient.</p>
             )}
             <p className="i-small" style={{ margin: '6px 0 0' }}>
               {groupName ? <>{groupName} · </> : <>Susu <span className="i-code" style={{ color: 'var(--text-2)' }}>{alert.susuGroupId?.slice(0, 8) || '—'}</span> · </>}

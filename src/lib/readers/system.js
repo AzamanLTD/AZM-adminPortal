@@ -9,6 +9,7 @@
 // Pure functions only (no React, no fetch), so they are unit-tested in node.
 // =============================================================================
 
+import { NOT_IN_CEDIS, hidesCurrency } from '../cryptoScope';
 import { holds } from '../rights';
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
@@ -59,7 +60,8 @@ function rowsOf(list, readRow) {
 /**
  * Money as the server sent it, in its own currency. GHS reads as
  * "GH₵ 1,250.00"; USDC as "$12.50". Never converted, never added across
- * currencies. A missing amount reads as an em dash, never as 0.
+ * currencies. A missing amount reads as an em dash, never as 0. While USDC is
+ * out of the portal (lib/cryptoScope) an amount in it reads "Not in cedis".
  * @param {number|null|undefined} amount
  * @param {string|null|undefined} currency  'GHS' | 'USDC' (anything else is printed after the figure)
  */
@@ -69,6 +71,7 @@ export function money(amount, currency = 'USDC') {
   const sign = amount < 0 ? '−' : '';
   const unit = String(currency || '').toUpperCase();
   if (unit === 'GHS') return `${sign}GH₵ ${figure}`;
+  if (hidesCurrency(unit || 'USDC')) return NOT_IN_CEDIS;
   if (unit === 'USDC' || unit === 'USD' || unit === '') return `${sign}$${figure}`;
   return `${sign}${figure} ${unit}`;
 }

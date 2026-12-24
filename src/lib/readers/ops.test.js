@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   toNumber, money, count, sumByCurrency, moneyList, age, adminMay, failureOf,
   readStats, readHealth, readProfit, readDineIn, readTotal, readKybWaiting,
@@ -7,6 +7,9 @@ import {
   readPendingKyc, readVendorApplications, readResidencyQueue, readWarRoomAlerts, readResolutions, buildFeed,
   readChanges, readGeneralAudit, readSettingsAudit, auditCsvCells, csvCell,
 } from './ops';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 // ── Bodies as the backend (main, fa2312d) sends them ─────────────────────────
 
@@ -66,6 +69,7 @@ const TRADE = {
 
 describe('money and counts', () => {
   it('names the currency the server named, never another', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     expect(money(1250, 'GHS')).toBe('GH₵ 1,250.00');
     expect(money(12.5, 'USDC')).toBe('$12.50');
     expect(money(12.5, 'USD')).toBe('US$ 12.50');
@@ -88,6 +92,7 @@ describe('money and counts', () => {
     expect(toNumber(Infinity)).toBeNull();
   });
   it('keeps totals per currency', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const t = sumByCurrency([{ a: 10, c: 'USDT' }, { a: 5, c: 'USDC' }, { a: 2.5, c: 'USDT' }, { a: null, c: 'USDT' }], (r) => ({ amount: r.a, currency: r.c }));
     expect(t).toEqual([{ currency: 'USDT', total: 12.5 }, { currency: 'USDC', total: 5 }]);
     expect(moneyList(t)).toBe('12.50 USDT · $5.00');
@@ -295,6 +300,7 @@ describe('Notification sources and the feed', () => {
     expect(readResolutions({ success: true, data: { resolutions: [] } })).toBeNull();
   });
   it('builds one feed, most urgent first, from what the queues sent', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const trade = readDisputeQueue({ success: true, disputes: [TRADE], pagination: { total: 1 } }).items[0];
     const feed = buildFeed({
       withdrawals: { items: [WD, GHS_WD] },

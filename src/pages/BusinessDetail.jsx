@@ -28,9 +28,10 @@ import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { FeaturedCard } from '@/components/compliance/FeaturedCard';
 import { useRights } from '@/components/compliance/useRights';
 import {
-  CATEGORY_LABELS, CONTACTS_HIDDEN, day, failureText, findBusinessRow, ghs, isMissingRoute, moment, ownerContacts, readBusinessProfile,
+  CATEGORY_LABELS, CONTACTS_HIDDEN, day, failureText, findBusinessRow, isMissingRoute, moment, ownerContacts, price, readBusinessProfile,
   readOpsList, refusalOf, usdc,
 } from '@/lib/readers/compliance';
+import { usdcOn } from '@/lib/cryptoScope';
 import { safeUrl } from '@/lib/safeUrl';
 
 /**
@@ -79,7 +80,7 @@ const OPS = {
     cols: [
       { label: 'Order', cell: (r) => <Code>{r.orderRef || r.id}</Code> },
       { label: 'What', cell: (r) => r.title || '—' },
-      { label: 'Amount', numeric: true, cell: (r) => (r.amountGhs != null ? ghs(r.amountGhs) : usdc(r.amountUsdc)) ?? '—' },
+      { label: 'Amount', numeric: true, cell: (r) => price(r.amountGhs, r.amountUsdc) ?? '—' },
       { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
       { label: 'Placed', cell: (r) => moment(r.createdAt) ?? '—' },
     ],
@@ -99,7 +100,7 @@ const OPS = {
       { label: 'Room', cell: (r) => r.roomNumber },
       { label: 'Type', cell: (r) => words(r.roomType) || '—' },
       { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
-      { label: 'Night', numeric: true, cell: (r) => usdc(r.basePriceUsdc) ?? '—' },
+      { label: 'Night', numeric: true, cell: (r) => price(r.basePriceGhs, r.basePriceUsdc) ?? '—' },
     ],
   },
   housekeeping: {
@@ -149,7 +150,7 @@ const OPS = {
     cols: [
       { label: 'Route', cell: (r) => r.routeName || `${r.origin || '?'} to ${r.destination || '?'}` },
       { label: 'Leaves', cell: (r) => moment(r.departureAt) ?? '—' },
-      { label: 'Fare', numeric: true, cell: (r) => usdc(r.fareUsdc) ?? '—' },
+      { label: 'Fare', numeric: true, cell: (r) => price(r.fareGhs, r.fareUsdc) ?? '—' },
       { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
     ],
   },
@@ -283,7 +284,7 @@ export default function BusinessDetail() {
         <StatCard label="Escrows completed" icon={ShieldCheck}
           value={row.completedEscrows != null && row.totalEscrows != null ? `${row.completedEscrows} of ${row.totalEscrows}` : null}
           failed={row.totalEscrows == null} />
-        <StatCard label="Escrow volume" icon={TrendingUp} value={usdc(row.totalVolumeUsdc)} hint="USDC, all time" failed={row.totalVolumeUsdc == null} />
+        {usdcOn() && <StatCard label="Escrow volume" icon={TrendingUp} value={usdc(row.totalVolumeUsdc)} hint="USDC, all time" failed={row.totalVolumeUsdc == null} />}
         <StatCard label="Rating" icon={Star} loading={profileQ.isLoading} failed={profileQ.isError || (profileQ.isSuccess && !p)}
           value={p ? (p.reviewCount ? (p.averageRating == null ? '—' : `${p.averageRating.toFixed(2)} ★`) : 'No reviews') : null}
           hint={p?.reviewCount ? `${p.reviewCount} review${p.reviewCount === 1 ? '' : 's'}` : undefined} />
@@ -355,11 +356,11 @@ export default function BusinessDetail() {
               <Card>
                 <div className="i-table-wrap rounded-[inherit]">
                   <table className="i-table">
-                    <thead><tr><th>Product</th><th data-numeric>Price</th><th data-numeric>Orders</th><th>On sale</th></tr></thead>
+                    <thead><tr><th>Product</th>{usdcOn() && <th data-numeric>Price</th>}<th data-numeric>Orders</th><th>On sale</th></tr></thead>
                     <tbody>{p.products.map((pr) => (
                       <tr key={pr.id}>
                         <td className="text-[var(--text)]">{pr.name}</td>
-                        <td data-numeric>{usdc(pr.priceUsdc) ?? '—'}</td>
+                        {usdcOn() && <td data-numeric>{usdc(pr.priceUsdc) ?? '—'}</td>}
                         <td data-numeric>{pr.totalOrders ?? '—'}</td>
                         <td>{pr.isActive ? <Tag tone="ok">Yes</Tag> : <Tag tone="neutral">No</Tag>}</td>
                       </tr>

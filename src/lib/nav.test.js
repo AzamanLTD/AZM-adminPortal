@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // The admin portal's map (src/lib/nav.js): categories, their sections, the
 // sections' pages. Every bar, the jump palette and the page registry read
@@ -8,6 +8,9 @@ import {
   DOMAINS, barCategories, leftAt, locate, resolveNav, sectionHref,
 } from './nav';
 import { PAGE_READ_RIGHT, pageRefusal } from './rights';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 const nav = resolveNav();
 const pages = (map) => map.flatMap((c) => c.groups.flatMap((s) => s.items.map((i) => i.to)));
@@ -76,13 +79,15 @@ describe('the map', () => {
   });
 
   it('every page with a read right is on the map, so a refused page has a bar to be switched off in', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
+    const nav = resolveNav();
     for (const to of Object.keys(PAGE_READ_RIGHT)) expect(pages(nav), to).toContain(to);
   });
 });
 
 describe('where an address is on the map', () => {
-  const at = (path) => {
-    const here = locate(nav, path);
+  const at = (path, map = nav) => {
+    const here = locate(map, path);
     return here && [here.category.id, here.section.id, here.item.to];
   };
 
@@ -92,7 +97,8 @@ describe('where an address is on the map', () => {
     expect(at('/control-plane/executive')).toEqual(['home', 'executive', '/control-plane/executive']);
     expect(at('/control-plane/workforce')).toEqual(['settings', 'team', '/control-plane/workforce']);
     expect(at('/escrow-disputes')).toEqual(['operations', 'disputes', '/escrow-disputes']);
-    expect(at('/fee-profiles')).toEqual(['money', 'fees', '/fee-profiles']);
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
+    expect(at('/fee-profiles', resolveNav())).toEqual(['money', 'fees', '/fee-profiles']);
     expect(at('/smart-escrow')).toEqual(['money', 'rules', '/smart-escrow']);
     expect(at('/store-rewards')).toEqual(['merchants', 'store-rewards', '/store-rewards']);
     expect(at('/appearance')).toEqual(['settings', 'look', '/appearance']);

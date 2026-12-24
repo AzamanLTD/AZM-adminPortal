@@ -11,6 +11,7 @@ import {
   Button, Field, Textarea, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/forge';
 import { words } from '@/components/system/parts';
+import { usdcOn } from '@/lib/cryptoScope';
 import { useGate } from '@/lib/inFlight';
 
 /**
@@ -31,8 +32,8 @@ export function ResolveSusuDialog({ susu, alertId, onClose }) {
       const r = readSusuResolve(res);
       if (!r) toast.success('The server accepted the decision; refresh to see where the group stands.');
       else if (r.status === 'ACTIVE') toast.success(`${susu.name} is running again.`);
-      else if (r.refundedMembers == null || r.refundedTotalUsdc == null) toast.success(`${susu.name} is closed. The server did not say how much was refunded: read the group before telling members.`);
-      else toast.success(`${susu.name} is closed: ${r.refundedMembers} contribution(s) refunded, ${money(r.refundedTotalUsdc, 'USDC')} in all.`);
+      else if (r.refundedMembers == null || (usdcOn() && r.refundedTotalUsdc == null)) toast.success(`${susu.name} is closed. The server did not say how much was refunded: read the group before telling members.`);
+      else toast.success(`${susu.name} is closed: ${r.refundedMembers} contribution(s) refunded${usdcOn() ? `, ${money(r.refundedTotalUsdc, 'USDC')} in all` : ''}.`);
       setNotes('');
       onClose();
     }, (e) => toast.error(e.message || 'The decision was not recorded.')));

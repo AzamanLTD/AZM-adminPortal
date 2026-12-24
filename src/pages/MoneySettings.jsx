@@ -21,6 +21,7 @@ import {
     resolveMoneySettingsGateway,
 } from '@/lib/moneySettingsGateway';
 import { readMoneySettingSave } from '@/lib/readers/finance';
+import { usdcOn } from '@/lib/cryptoScope';
 import { useGate } from '@/lib/inFlight';
 import { whyNot } from '@/lib/rights';
 
@@ -308,7 +309,7 @@ export default function MoneySettings() {
         <div>
             <PageHead
                 title="Money settings"
-                lede="Quote lifetimes, FX spreads and the step-up threshold: exact values, each change with a reason and a time it takes effect."
+                lede={`${usdcOn() ? 'Quote lifetimes, FX spreads' : 'Quote lifetimes'} and the step-up threshold: exact values, each change with a reason and a time it takes effect.`}
                 actions={!model.denied ? (
                     <>
                         {model.mode === MONEY_SETTINGS_MODE.MOCK && <Tag tone="warn">Mock data, not the live service</Tag>}

@@ -19,9 +19,10 @@ import { useAuth } from '@/lib/AuthContext';
 import { holdsRight } from '@/lib/readers/system';
 import { readSettingsSave, refusalOf } from '@/lib/readers/finance';
 import { whyNot } from '@/lib/rights';
+import { usdcOn } from '@/lib/cryptoScope';
 import { useGate, sendOnce } from '@/lib/inFlight';
 import {
-  MONEY_SWITCHES, readMoneySwitches, switchBody, parseGhsFee, ghsFeeText, ghsFeeInForce, sameFee, pctText,
+  MONEY_SWITCHES, readMoneySwitches, switchBody, parseGhsFee, ghsFeeText, ghsFeeInForce, sameFee, pctText, standardFeeName,
 } from '@/lib/moneySwitches';
 import {
   Button, Input, Field, Card, CardBody, Tag, Skel, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
@@ -55,8 +56,8 @@ export function confirmCopy(change, usdcFee) {
     return {
       title: 'Change the cedi escrow fee?',
       body: change.value == null
-        ? `Cedi store sales will be charged the same escrow fee as USDC sales (${pctText(usdcFee)} now, and whatever it is changed to in the Fee lab). Escrows already funded keep the fee they were charged.`
-        : `Cedi store sales will be charged an escrow fee of ${pctText(change.value)}, whatever the USDC escrow fee is. Escrows already funded keep the fee they were charged.`,
+        ? `Cedi store sales will be charged ${usdcOn() ? 'the same escrow fee as USDC sales' : 'the standard escrow fee'} (${pctText(usdcFee)} now, and whatever it is changed to in the Fee lab). Escrows already funded keep the fee they were charged.`
+        : `Cedi store sales will be charged an escrow fee of ${pctText(change.value)}, whatever ${standardFeeName()} is. Escrows already funded keep the fee they were charged.`,
       action: 'Save the fee',
       danger: false,
     };
@@ -197,9 +198,9 @@ export default function MoneySwitches() {
               {st.ghsFeeReported ? (
                 <div className="flex flex-wrap items-end gap-2">
                   <Field label="Cedi escrow fee (%)" className="min-w-[220px] flex-1 sm:max-w-[320px]"
-                    hint={`0 to 100. Leave empty to charge the same as the USDC escrow fee (${pctText(st.escrowFeePct)}).`}
+                    hint={`0 to 100. Leave empty to charge the same as ${standardFeeName()} (${pctText(st.escrowFeePct)}).`}
                     error={'error' in fee ? fee.error : undefined}>
-                    {({ id, invalid }) => <Input id={id} invalid={invalid} inputMode="decimal" value={feeText} placeholder="Same as USDC" onChange={(e) => { setFeeDraft(e.target.value); setProblem(null); }} />}
+                    {({ id, invalid }) => <Input id={id} invalid={invalid} inputMode="decimal" value={feeText} placeholder={usdcOn() ? 'Same as USDC' : 'Same as standard'} onChange={(e) => { setFeeDraft(e.target.value); setProblem(null); }} />}
                   </Field>
                   {!writeRefusal && (
                     <Button disabled={!feeChanged} onClick={() => { if (fee.ok) ask({ kind: 'fee', value: fee.value }); }}>Save the cedi escrow fee</Button>

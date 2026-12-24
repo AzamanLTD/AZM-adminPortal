@@ -367,6 +367,47 @@ export function buildPublishRequest(diff, { reason }) {
     return { changes, reason: text.slice(0, 500) };
 }
 
+// ── the lab while the portal is in cedis only (lib/cryptoScope) ──────────────
+
+const CRYPTO_FLOWS = new Set(['P2P', 'EXCHANGE']);
+// Fees charged on money leaving, or entering, a wallet that is not in cedis.
+const CRYPTO_POINTS = new Set(['withdraw.momo', 'withdraw.crypto', 'withdraw.walletPlatform', 'deposit.cedi']);
+const CRYPTO_WORDS = /\b(USDC|USDT|MATIC|Polygon|crypto|Binance|AZM|gas)\b/i;
+
+/** A line of the server's help text without what it says of crypto. @param {unknown} text */
+function plainText(text) {
+    if (typeof text !== 'string' || !CRYPTO_WORDS.test(text)) return text;
+    return text
+        .replace(/\s*\([^()]*\)/g, (part) => (CRYPTO_WORDS.test(part) ? '' : part))
+        .split(/(?<=[.!?])\s+/)
+        .filter((sentence) => !CRYPTO_WORDS.test(sentence))
+        .join(' ');
+}
+/** @param {unknown} list */
+const plainLines = (list) => (Array.isArray(list) ? list.map(plainText).filter(Boolean) : list);
+
+/**
+ * The charge points an admin sets in cedis: the ones charged today, with their
+ * percentages and rules. A fee on crypto, and one that only exists to be
+ * modelled in USDC, is not in the list, so it can be neither read nor
+ * published from the page.
+ * @param {any[]} catalog
+ */
+export function cediCatalog(catalog) {
+    return (catalog || [])
+        .filter((p) => p.status !== 'MODELED' && !CRYPTO_FLOWS.has(p.flow) && !CRYPTO_POINTS.has(p.id) && !CRYPTO_WORDS.test(String(p.name)))
+        .map((p) => ({
+            ...p,
+            summary: plainText(p.summary),
+            when: plainText(p.when),
+            payer: plainText(p.payer),
+            refunds: plainLines(p.refunds),
+            caveats: plainLines(p.caveats),
+            params: (p.params || []).filter((/** @type {any} */ x) => x.unit !== UNITS.USDC && !CRYPTO_WORDS.test(String(x.label))).map((/** @type {any} */ x) => ({ ...x, caveat: plainText(x.caveat), notPublishableReason: plainText(x.notPublishableReason) })),
+        }))
+        .filter((p) => p.params.length > 0);
+}
+
 // ── inputs and refusals ──────────────────────────────────────────────────────
 
 /** "1.5" → 150 bps; "" → null; anything else (or > 2 decimals) → NaN. */

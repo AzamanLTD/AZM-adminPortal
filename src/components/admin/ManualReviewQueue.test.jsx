@@ -1,9 +1,12 @@
 // The manual-review queue, pressed as an admin would press it. Drawn on the
 // server (no browser here): every forge Button is recorded with its handler,
 // and dialogs are drawn open, so a press is the handler the page gave it.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 const h = vi.hoisted(() => ({
   /** @type {Array<{ label: string, onClick?: () => unknown, disabled?: boolean }>} */
@@ -81,6 +84,7 @@ beforeEach(() => {
 
 describe('the queue', () => {
   it('shows the parked payout with its evidence and the three actions when the server offers them', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const { html, labels } = draw(<ManualReviewQueue queue={queue({ value: { rows: [ROW, ROW_ALL], total: 2, more: false } })} rights={rightsOf(true)} />);
     expect(html).toContain('#77');
     expect(html).toContain('kofi');

@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   countLabel, failureText, findBusinessRow, ghs, isPdf, kybReady, mayAct, readBusinessCount,
   readBusinessProfile, readBusinessesPage, readKybQueue, readKycPending, readOpsList, readResidencyQueue,
   readStorefrontHistory, readStorefrontMedia, readStorefrontsPage, readTradeAccounts, readUserDetail,
   readUsersPage, readVendorApplications, refusalOf, usdc,
 } from './compliance';
+
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
 
 const kybBody = {
   success: true,
@@ -25,6 +28,7 @@ const kybBody = {
 
 describe('money and counts', () => {
   it('writes USDC as dollars and cedis as GH₵, and nothing for no figure', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     expect(usdc(12.5)).toBe('$12.50');
     expect(usdc(-3)).toBe('-$3.00');
     expect(usdc('1250.5')).toBe('$1,250.50');

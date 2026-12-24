@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   approvalTier, bookedUsdc, coldStorageBody, corporatePurchaseBody, escrowPolicyChanges, feeProfileBody,
   formatMoney, fractionPct, holdsRight, isRefusal, readAuditLogs, readColdStorage, readCorporatePurchase,
@@ -8,11 +8,15 @@ import {
   withdrawalAmount,
 } from './finance';
 
+// The switch for USDC (lib/cryptoScope) is off unless a test turns it on.
+afterEach(() => vi.unstubAllEnvs());
+
 // Each fixture is the backend's answer as it sends it (backend main,
 // controllers named in finance.js), Decimals already numbers.
 
 describe('formatMoney', () => {
   it('writes cedis as GH₵ and USDC as $', () => {
+    vi.stubEnv('VITE_ADMIN_USDC', 'on');
     expect(formatMoney(1250, 'GHS')).toBe('GH₵ 1,250.00');
     expect(formatMoney(12.5, 'USDC')).toBe('$12.50');
     expect(formatMoney(-3, 'USDC')).toBe('−$3.00');

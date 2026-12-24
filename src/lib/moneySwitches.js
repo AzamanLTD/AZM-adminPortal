@@ -10,6 +10,8 @@
 // offered, because a control the server ignores would lie about what was saved.
 // =============================================================================
 
+import { usdcOn } from './cryptoScope';
+
 /**
  * @typedef {{
  *   key: 'sharedBillsEnabled' | 'nativeGhsPurchaseEnabled' | 'stayFolioEnabled',
@@ -59,6 +61,12 @@ export const SWITCHES_WITHOUT_A_WRITER = Object.freeze([
   'fiatLiquidityAuthorityEnabled',
   'modelBSettlementEnabled',
 ]);
+
+/**
+ * What this portal calls the fee an empty cedi fee follows: the server's own
+ * escrow fee, which is the USDC one.
+ */
+export const standardFeeName = () => (usdcOn() ? 'the USDC escrow fee' : 'the standard escrow fee');
 
 /** @param {unknown} v */
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -155,6 +163,6 @@ export function sameFee(a, b) {
  */
 export function ghsFeeInForce(st) {
   if (!st.ghsFeeReported) return 'Not reported by this server';
-  if (st.escrowFeePctGhs == null) return `Same as the USDC escrow fee (${pctText(st.escrowFeePct)})`;
+  if (st.escrowFeePctGhs == null) return `Same as ${standardFeeName()} (${pctText(st.escrowFeePct)})`;
   return pctText(st.escrowFeePctGhs);
 }

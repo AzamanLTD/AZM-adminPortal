@@ -9,6 +9,10 @@
  *   POST /api/admin/users/:id/ban          users.ban / users.unban         { action, reason? }
  *   POST /api/admin/users/:id/risk-tier    users.risk_tier                 { tier }
  *
+ * While USDC is out of the portal (lib/cryptoScope) the balances and the
+ * credit, which are USDC only, are left out. A credit already sent whose
+ * outcome is not known keeps its button, because it still has to be settled.
+ *
  * The record route fails at main (it selects fields Trade, Withdrawal,
  * DisputeResolution and Ad do not have), so the drawer says so and keeps what
  * the list sent, and the actions, which do not depend on it.
@@ -23,6 +27,7 @@ import { Failed } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import { BAN_LABELS, RISK_TIERS, ROLES, day, failureText, moment, readUserDetail, usdc } from '@/lib/readers/compliance';
+import { usdcOn } from '@/lib/cryptoScope';
 import { safeUrl } from '@/lib/safeUrl';
 import { hasOwnWords, sayCode } from '@/lib/codeWords';
 import { beginCredit, creditAmount, creditLabel, creditOutcome, pendingCredit, settleCredit } from '@/lib/creditFlow';
@@ -188,6 +193,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
     if (d === 'ban') setBanAction('BAN_24H');
     setDialog(d);
   };
+  const usdcShown = usdcOn();
   const name = who.displayName || (who.username ? `@${who.username}` : `User ${userId}`);
   const banned = who.banStatus && who.banStatus !== 'ACTIVE';
   const [kycTone, kycLabel] = KYC_TAG[who.kycStatus] || ['neutral', who.kycStatus ? `KYC ${who.kycStatus}` : 'KYC not sent'];
@@ -195,7 +201,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
 
   /** @type {Array<{ key: 'credit' | 'role' | 'ban' | 'unban' | 'risk', label: string, icon: any, perm: string, danger?: boolean }>} */
   const ACTIONS = [
-    { key: 'credit', label: 'Credit USDC', icon: HandCoins, perm: 'fees.manage' },
+    ...(usdcShown || pending ? [{ key: /** @type {const} */ ('credit'), label: usdcShown ? 'Credit USDC' : 'Finish an earlier credit', icon: HandCoins, perm: 'fees.manage' }] : []),
     { key: 'role', label: 'Change role', icon: UserCog, perm: 'users.role_change' },
     { key: 'risk', label: 'Set risk tier', icon: Gauge, perm: 'users.risk_tier' },
     banned
@@ -242,7 +248,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
                 onRetry={() => detail.refetch()} />
               {summary && (
                 <Block title="From the list" facts>
-                  <Fact label="Available balance" value={usdc(summary.availableBalance)} />
+                  {usdcShown && <Fact label="Available balance" value={usdc(summary.availableBalance)} />}
                   <Fact label="AZM points" value={summary.azmBalance != null ? summary.azmBalance.toLocaleString('en-US') : null} />
                   <Fact label="Trades completed" value={summary.tradesCompleted} />
                   <Fact label="Completion rate" value={summary.completionRate != null ? `${summary.completionRate.toFixed(1)}%` : null} />
@@ -254,10 +260,12 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
             </>
           ) : (
             <>
-              <Block title="Balances (USDC)" facts>
-                <Fact label="Available" value={usdc(record.user.availableBalance)} />
-                <Fact label="Held in escrow" value={usdc(record.user.escrowLockedBalance)} />
-                <Fact label="Held in disputes" value={usdc(record.user.disputeEscrowBalance)} />
+              <Block title={usdcShown ? 'Balances (USDC)' : 'Balances'} facts>
+                {usdcShown ? <>
+                  <Fact label="Available" value={usdc(record.user.availableBalance)} />
+                  <Fact label="Held in escrow" value={usdc(record.user.escrowLockedBalance)} />
+                  <Fact label="Held in disputes" value={usdc(record.user.disputeEscrowBalance)} />
+                </> : <Fact label="Cedi balance" value={null} />}
                 <Fact label="AZM points" value={record.user.azmBalance != null ? record.user.azmBalance.toLocaleString('en-US') : null} />
               </Block>
               <Block title="Risk" facts>
@@ -281,8 +289,8 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
                 <Fact label="Reviews" value={reviewsText(record.user)} />
                 {(who.role === 'VENDOR' || who.role === 'ADMIN') && <>
                   <Fact label="Vendor level" value={words(record.user.vendorLevel)} />
-                  <Fact label="Volume" value={usdc(record.user.totalVolumeUsdc)} />
-                  <Fact label="Profit" value={usdc(record.user.totalProfitUsdc)} />
+                  {usdcShown && <Fact label="Volume" value={usdc(record.user.totalVolumeUsdc)} />}
+                  {usdcShown && <Fact label="Profit" value={usdc(record.user.totalProfitUsdc)} />}
                 </>}
               </Block>
               {record.transactions && (
@@ -291,7 +299,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
                     <div className="i-rows">
                       {record.transactions.map((t) => (
                         <Item key={t.id} title={words(t.type) || 'Transaction'} meta={moment(t.createdAt)}
-                          end={<><span className="i-num text-[14px] font-medium text-[var(--text)]">{usdc(t.amountUsdc) ?? '—'}</span> <StatusTag status={t.status} /></>} />
+                          end={<><span className="i-num text-[14px] font-medium text-[var(--text)]">{usdcShown ? usdc(t.amountUsdc) ?? '—' : '—'}</span> <StatusTag status={t.status} /></>} />
                       ))}
                     </div>
                   ) : <p className="i-small py-3">None.</p>}

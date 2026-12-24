@@ -15,6 +15,7 @@
 
 import { readRevenueBreakdown } from '../revenueBreakdown';
 import { mayOffer, rightsOf } from '../rights';
+import { hidesCurrency, NOT_IN_CEDIS, usdcOn } from '../cryptoScope';
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -49,15 +50,31 @@ const jsonOf = (v) => {
 
 /**
  * GH₵ 1,250.00 for cedis, $12.50 for USDC (a fee under $1 keeps four places).
+ * While USDC is out of the portal (lib/cryptoScope) a crypto amount reads
+ * "Not in cedis"; where an admin decides on that money, use formatHeld.
  * @param {unknown} value @param {Currency | string | null | undefined} currency
  */
 export function formatMoney(value, currency) {
+  if (finite(value) != null && hidesCurrency(currency)) return NOT_IN_CEDIS;
+  return formatHeld(value, currency);
+}
+
+/**
+ * The amount in the currency it is really held in, for the record and the
+ * confirmation that decide on that money. While USDC is out of the portal it
+ * is written "12.50 USDC", never "$12.50".
+ * @param {unknown} value @param {Currency | string | null | undefined} currency
+ */
+export function formatHeld(value, currency) {
   const n = finite(value);
   if (n == null) return '—';
   const abs = Math.abs(n);
   const sign = n < 0 ? '−' : '';
   if (currency === 'GHS') {
     return `${sign}GH₵ ${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  if (currency === 'USDC' && !usdcOn()) {
+    return `${sign}${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 })} USDC`;
   }
   if (currency === 'USDC' || currency === 'USD') {
     const digits = abs !== 0 && abs < 1 ? 4 : 2;
@@ -281,6 +298,12 @@ export const CEDI_TIER_WORDS = "The server sizes a cedi payout's approvals when 
   + 'and when it has no fresh rate it asks for the strictest tier. This page cannot know that rate, so it cannot say in advance, '
   + 'and a cedi payout is never put in a batch.';
 
+/** The same, without the dollar sizes while the portal speaks of cedis only. */
+export const cediTierWords = () => (usdcOn() ? CEDI_TIER_WORDS
+  : "The server sizes a cedi payout's approvals when it is approved: a large payout needs 2 recorded approvals, and a very large one "
+    + 'needs 3 with Finance or Compliance among them. When it cannot size the payout it asks for the most. This page cannot know '
+    + 'which in advance, so a cedi payout is never put in a batch.');
+
 /**
  * Whether a payout may go in a batch approval: one the portal's checks call
  * clear and that one approval is known to settle. A payout needing recorded
@@ -315,8 +338,8 @@ export function reviewChecks(row, now = Date.now()) {
     if ((u.tradesCompleted ?? 0) < 5) checks.push({ label: 'Fewer than 5 completed trades', weight: 15, tone: 'hold' });
   }
   if (row.amount?.currency === 'USDC') {
-    if (row.amount.value >= 5000) checks.push({ label: 'Large amount ($5,000 or more)', weight: 20, tone: 'stop' });
-    else if (row.amount.value >= 1000) checks.push({ label: 'Amount of $1,000 or more', weight: 10, tone: 'hold' });
+    if (row.amount.value >= 5000) checks.push({ label: usdcOn() ? 'Large amount ($5,000 or more)' : 'Large amount', weight: 20, tone: 'stop' });
+    else if (row.amount.value >= 1000) checks.push({ label: usdcOn() ? 'Amount of $1,000 or more' : 'Fairly large amount', weight: 10, tone: 'hold' });
   }
   if (!row.amount) checks.push({ label: 'The amount could not be read', weight: 30, tone: 'stop' });
   const waited = row.createdAt ? (now - new Date(row.createdAt).getTime()) / 36e5 : 0;

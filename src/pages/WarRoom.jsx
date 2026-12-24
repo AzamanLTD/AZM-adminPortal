@@ -20,6 +20,12 @@
  * frozenAmountUsdc each dispute row carries. Decisions on a trade and
  * messages to its parties are held back apart: a message on its way never
  * swallows a ruling, and a press that is held back says why.
+ *
+ * Trades in dispute are held in crypto. While USDC is out of the portal
+ * (lib/cryptoScope) this page is off the menu unless a dispute is open
+ * (lib/nav), and it shows only what each trade was worth in cash; an open
+ * card and its confirmations still state the exact amount and currency they
+ * would move.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -37,7 +43,7 @@ import { financialApi } from '@/lib/financialApi';
 import { useAuth } from '@/lib/AuthContext';
 import { useDisputeQueue, useLiveTrades } from '@/lib/readers/ops.hooks';
 import {
-  money, count, moneyList, sumByCurrency, hoursSince, age, adminMay, disputePatterns,
+  money, moneyHeld, count, moneyList, sumByCurrency, hoursSince, age, adminMay, disputePatterns,
   checkTradeRuling, isExtremeSplit,
 } from '@/lib/readers/ops';
 import { ReadFailed, Ago, Notice, Who, RulingChoice, sayEnum } from '@/components/ops/OpsBits';
@@ -46,6 +52,7 @@ import { useGate, sendOnce } from '@/lib/inFlight';
 import { forceTradePlan, readFrozenUsdc, tradeRulingPlan, usdcUnits } from '@/lib/moneyConfirm';
 import { whyNot } from '@/lib/rights';
 import { safeUrl } from '@/lib/safeUrl';
+import { usdcOn } from '@/lib/cryptoScope';
 
 const RULINGS = [
   { value: 'BUYER_WINS', label: 'Buyer wins', desc: 'The escrow goes to the buyer.' },
@@ -116,7 +123,7 @@ function ForceDialog({ open, kind, trade, busy, onCancel, onConfirm }) {
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={onCancel}>Keep the trade as it is</Button>
           <Button variant={release ? 'primary' : 'danger'} loading={busy} disabled={!plan.ok || !reason.trim()} onClick={() => onConfirm(reason.trim())}>
-            {release ? 'Release the crypto' : 'Cancel the trade'}
+            {release ? (usdcOn() ? 'Release the crypto' : 'Release the escrow') : 'Cancel the trade'}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -250,7 +257,7 @@ export function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff
           <div className="flex items-center gap-2 flex-wrap">
             <span className="i-code" style={{ color: 'var(--text-2)' }}>#{trade.id}</span>
             <span className="i-num" style={{ font: '600 15px/1.3 var(--font)', color: 'var(--text)' }}>{money(trade.amountFiat, trade.currency)}</span>
-            <span className="i-num i-small">{money(trade.amountCrypto, trade.crypto)}</span>
+            {usdcOn() && <span className="i-num i-small">{money(trade.amountCrypto, trade.crypto)}</span>}
             {trade.paymentMethod && <Tag tone="neutral" dot={false}>{trade.paymentMethod}</Tag>}
             <AgeTag iso={trade.createdAt} now={now} />
           </div>
@@ -268,6 +275,11 @@ export function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff
       {open && (
         <div style={{ borderTop: '1px solid var(--line)', padding: 16 }} className="grid gap-5 lg:grid-cols-2">
           <div className="grid gap-3 content-start">
+            {!usdcOn() && (
+              <Notice tone="cool" icon={Scale} testId={`held-${trade.id}`}>
+                {trade.amountCrypto === null ? 'How much this trade holds in escrow was not sent.' : `Held in escrow: ${moneyHeld(trade.amountCrypto, trade.crypto)}. This trade is not in cedis.`}
+              </Notice>
+            )}
             {patterns.map((p) => <Notice key={p.label} tone={p.level} icon={AlertTriangle}>{p.label}</Notice>)}
             <div>
               <div className="i-caption flex items-center gap-2" style={{ marginBottom: 8 }}>
@@ -406,8 +418,8 @@ export default function WarRoom() {
           hint={disputes.value && total !== null && total > items.length ? `Showing the newest ${items.length}` : 'Trades waiting for a ruling'} />
         <StatCard testId="war-older" label="Began over 4 h ago" icon={Clock} loading={disputes.loading} refused={refusedBy(disputes.error)} failed={disputes.failed}
           value={count(older)} tone={older ? 'hold' : 'neutral'} hint="Counted from when the trade began" />
-        <StatCard testId="war-held" label="Crypto in these disputes" icon={Coins} loading={disputes.loading} refused={refusedBy(disputes.error)} failed={disputes.failed}
-          value={held} hint={total !== null && total > items.length ? 'In the disputes shown' : 'Per currency, never added together'} />
+        {usdcOn() && <StatCard testId="war-held" label="Crypto in these disputes" icon={Coins} loading={disputes.loading} refused={refusedBy(disputes.error)} failed={disputes.failed}
+          value={held} hint={total !== null && total > items.length ? 'In the disputes shown' : 'Per currency, never added together'} />}
         <StatCard testId="war-live" label="Trades not finished" icon={Activity} loading={live.loading} refused={refusedBy(live.error)} failed={live.failed}
           value={live.value ? count(live.value.total ?? liveItems.length) : null}
           hint={autoCancelled ? `${autoCancelled} of those shown were auto-cancelled` : 'Neither completed nor cancelled'} />
@@ -457,7 +469,7 @@ export default function WarRoom() {
                     <div className="i-table-wrap">
                       <table className="i-table">
                         <thead>
-                          <tr><th>Trade</th><th>Status</th><th data-numeric>Fiat</th><th data-numeric>Crypto</th><th>Buyer</th><th>Vendor</th><th data-numeric>Began</th></tr>
+                          <tr><th>Trade</th><th>Status</th><th data-numeric>{usdcOn() ? 'Fiat' : 'Amount'}</th>{usdcOn() && <th data-numeric>Crypto</th>}<th>Buyer</th><th>Vendor</th><th data-numeric>Began</th></tr>
                         </thead>
                         <tbody>
                           {liveItems.map((t) => {
@@ -467,7 +479,7 @@ export default function WarRoom() {
                                 <td><span className="i-code">#{t.id}</span></td>
                                 <td><Tag tone={tone}>{label}</Tag></td>
                                 <td data-numeric className="i-num">{money(t.amountFiat, t.currency)}</td>
-                                <td data-numeric className="i-num">{money(t.amountCrypto, t.crypto)}</td>
+                                {usdcOn() && <td data-numeric className="i-num">{money(t.amountCrypto, t.crypto)}</td>}
                                 <td><Who party={t.buyer} /></td>
                                 <td><Who party={t.vendor} /></td>
                                 <td style={{ textAlign: 'right', color: 'var(--text-3)' }}><Ago iso={t.createdAt} /></td>
