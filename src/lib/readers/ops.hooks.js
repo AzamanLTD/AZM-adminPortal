@@ -36,6 +36,7 @@ async function read(fetcher, reader, what) {
   if (value === null || value === undefined) throw new ShapeError(what);
   return value;
 }
+export { read as readAs };
 
 /**
  * Keep the rows already shown while the next page of the SAME list loads

@@ -13,6 +13,11 @@ import { classicOverviewOn } from '@/lib/overview';
 
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Overview = lazy(() => import('@/pages/Overview'));
+const System = lazy(() => import('@/pages/System'));
+const MoneyChecks = lazy(() => import('@/pages/MoneyChecks'));
+const Reports = lazy(() => import('@/pages/Reports'));
+const AccountDeletions = lazy(() => import('@/pages/AccountDeletions'));
+const Launch = lazy(() => import('@/pages/Launch'));
 const ControlPlane = lazy(() => import('@/pages/ControlPlane'));
 const ExecutiveControlPlane = lazy(() => import('@/pages/ExecutiveControlPlane'));
 const Workforce = lazy(() => import('@/pages/Workforce'));
@@ -66,6 +71,11 @@ const AdminPages = memo(function AdminPages({ location }) {
   return (
     <Routes location={location}>
         <Route path="/" element={<Page><Landing /></Page>} />
+        <Route path="/system" element={<Page><System /></Page>} />
+        <Route path="/money-checks" element={<Page><MoneyChecks /></Page>} />
+        <Route path="/reports" element={<Page><Reports /></Page>} />
+        <Route path="/account-deletions" element={<Page><AccountDeletions /></Page>} />
+        <Route path="/launch" element={<Page><Launch /></Page>} />
         <Route path="/control-plane" element={<Page><ControlPlane /></Page>} />
         <Route path="/control-plane/executive" element={<Page><ExecutiveControlPlane /></Page>} />
         <Route path="/control-plane/workforce" element={<Page><Workforce /></Page>} />

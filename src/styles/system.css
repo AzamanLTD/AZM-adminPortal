@@ -1,0 +1,81 @@
+/* ── System: how the whole platform is doing ────────────────────────────────
+   Two tones: the head on the sunk tone, the parts on cards. Colour is only for
+   status. One mark travels the line when a new answer arrives (Full); in Lite
+   the line fades once; Still and reduced motion keep it at rest. */
+.sys-head { display: grid; gap: 24px; padding: 20px 24px 24px; border-radius: var(--r5); background: var(--surface-sunk); min-width: 0; }
+.sys-head__top { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
+.sys-head__mark { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 32%; background: var(--surface); color: var(--text-3); }
+.sys-head__words { display: grid; gap: 4px; min-width: 0; flex: 1; align-self: center; }
+.sys-head__line { margin: 0; font: 600 24px/1.25 var(--font); letter-spacing: -0.015em; color: var(--text); overflow-wrap: anywhere; }
+.sys-head__detail { margin: 0; font: 400 14px/1.45 var(--font); color: var(--text-2); }
+.sys-head__when { flex: none; align-self: center; font: 500 13px/1.3 var(--font); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.sys-head[data-kind='ok'] .sys-head__mark { background: var(--go-bg); color: var(--go); }
+.sys-head[data-kind='needs'] .sys-head__mark, .sys-head[data-kind='partial'] .sys-head__mark { background: var(--hold-bg); color: var(--hold); }
+.sys-head[data-kind='down'] .sys-head__mark { background: var(--stop-bg); color: var(--stop); }
+
+/* Five parts on one line. */
+.sys-strip { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.sys-strip__line { position: absolute; left: 10%; right: 10%; top: 27px; height: 2px; border-radius: 1px; background: var(--line-firm); overflow: hidden; }
+.sys-strip__line > i { position: absolute; inset: 0; opacity: 0; background: linear-gradient(90deg, transparent 0 40%, var(--accent-ink) 50%, transparent 60%); }
+.sys-node {
+  position: relative; display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 0; padding: 8px 4px;
+  border: 0; border-radius: var(--r3); background: none; color: var(--text); cursor: pointer; text-align: center;
+}
+.sys-node__icon {
+  width: 40px; height: 40px; display: grid; place-items: center; margin-bottom: 6px; border-radius: 32%;
+  border: 1px solid var(--line-firm); background: var(--surface); color: var(--text-3);
+}
+.sys-node__name { font: 600 14px/1.3 var(--font); }
+.sys-node__words { font: 400 13px/1.35 var(--font); color: var(--text-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sys-node[data-state='ok'] .sys-node__icon { color: var(--go); border-color: var(--go-edge); }
+.sys-node[data-state='warn'] .sys-node__icon { color: var(--hold); border-color: var(--hold-edge); background: var(--hold-bg); }
+.sys-node[data-state='bad'] .sys-node__icon { color: var(--stop); border-color: var(--stop-edge); background: var(--stop-bg); }
+.sys-node[data-state='warn'] .sys-node__words { color: var(--hold); }
+.sys-node[data-state='bad'] .sys-node__words { color: var(--stop); }
+.sys-node[data-state='unknown'] .sys-node__icon { border-style: dashed; }
+.sys-node:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .sys-node:hover .sys-node__name { text-decoration: underline; text-underline-offset: 3px; } }
+
+/* A narrow pane: the line runs down, one part to a row. */
+@container ov (max-width: 560px) {
+  .sys-head { padding: 16px; gap: 16px; }
+  .sys-head__top { flex-wrap: wrap; gap: 12px; }
+  .sys-head__mark { width: 40px; height: 40px; }
+  .sys-head__line { font-size: 20px; }
+  .sys-head__words { flex: 1 1 calc(100% - 52px); }
+  .sys-head__when { flex-basis: 100%; }
+  .sys-strip { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .sys-strip__line { left: 19px; right: auto; top: 24px; bottom: 24px; width: 2px; height: auto; }
+  .sys-strip__line > i { background: linear-gradient(180deg, transparent 0 40%, var(--accent-ink) 50%, transparent 60%); }
+  .sys-node { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; justify-items: stretch; gap: 12px; min-height: 48px; padding: 4px 0; text-align: start; }
+  .sys-node__icon { margin: 0; }
+}
+
+@keyframes sys-pass { 0% { opacity: 1; transform: translateX(-60%); } 90% { opacity: 1; } 100% { opacity: 0; transform: translateX(60%); } }
+@keyframes sys-pass-down { 0% { opacity: 1; transform: translateY(-60%); } 90% { opacity: 1; } 100% { opacity: 0; transform: translateY(60%); } }
+@keyframes sys-fade { 0% { opacity: 0; } 40% { opacity: 0.8; } 100% { opacity: 0; } }
+.sys-head[data-tier='full'] .sys-strip__line > i { animation: sys-pass 1.2s var(--ease) 1 both; }
+.sys-head[data-tier='lite'] .sys-strip__line > i { animation: sys-fade 0.6s linear 1 both; background: var(--accent-ink); }
+@container ov (max-width: 560px) { .sys-head[data-tier='full'] .sys-strip__line > i { animation-name: sys-pass-down; } }
+@media (prefers-reduced-motion: reduce) { .sys-head .sys-strip__line > i { animation: none !important; opacity: 0; } }
+
+/* A head keeps its button beside its name, and rows meet the card's own lines. */
+.sys .ov-panel__head { flex-wrap: nowrap; }
+.sys .ov-panel__head > div { min-width: 0; }
+.sys .ov-panel__head > button { flex: none; }
+.sys .i-row--link { border-radius: 0; }
+
+.sys-unknown { color: var(--text-3); font-weight: 400; }
+.sys-go { color: var(--text-3); }
+.sys-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.sys-under { margin-top: 12px; border-top: 1px solid var(--line); }
+.sys .i-table td.sys-cell { min-width: 200px; white-space: normal; }
+.sys-error { display: block; color: var(--text-3); overflow-wrap: anywhere; }
+@container ov (max-width: 560px) { .sys-figs .ov-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The control pages' lists: a row's buttons drop under its words on a phone. */
+.sys-block + .sys-block { border-top: 1px solid var(--line); }
+.sys-block > .i-row { border-top: 0; }
+@media (max-width: 560px) { .sys-wrap { flex-wrap: wrap; } .sys-wrap > .i-row__main { flex-basis: 100%; } }
+.i-table td.sys-check { white-space: nowrap; }
+.sys-ref { white-space: nowrap; }

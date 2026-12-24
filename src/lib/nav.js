@@ -22,11 +22,11 @@
  */
 
 import {
-  Banknote, Bell, Bot, Building2, Database, FileCheck, FlaskConical,
+  Activity, Banknote, Bell, Bot, Building2, Database, FileCheck, Flag, FlaskConical,
   Gauge, Gift, House, Landmark, Layers, LayoutDashboard, Lock, MapPin, Network, Palette,
   Percent, PiggyBank, QrCode, Scale, ScrollText, Server, Settings, ShieldCheck,
   Siren, SlidersHorizontal, Store, Swords, TrendingUp, UserCheck, UserCog, Users,
-  Timer, Wallet, Workflow,
+  Timer, UserX, Wallet, Workflow, Smartphone, ScanSearch,
 } from '@/components/icons';
 
 export const DOMAINS = [
@@ -35,6 +35,9 @@ export const DOMAINS = [
     groups: [
       { id: 'today', label: 'Today', icon: LayoutDashboard, items: [
         { to: '/', label: 'Overview', icon: LayoutDashboard },
+      ] },
+      { id: 'system', label: 'System', icon: Activity, items: [
+        { to: '/system', label: 'System', icon: Activity },
       ] },
       { id: 'executive', label: 'Executive view', icon: Gauge, items: [
         { to: '/control-plane/executive', label: 'Executive view', icon: Gauge },
@@ -71,6 +74,10 @@ export const DOMAINS = [
       ] },
       { id: 'users', label: 'Users and KYC', icon: UserCheck, items: [
         { to: '/users', label: 'Users and KYC', icon: UserCheck, count: 'kyc' },
+        { to: '/account-deletions', label: 'Account deletions', icon: UserX },
+      ] },
+      { id: 'reports', label: 'Reports', icon: Flag, items: [
+        { to: '/reports', label: 'Reports', icon: Flag },
       ] },
       { id: 'residency', label: 'Residency', icon: MapPin, items: [
         { to: '/residency-queue', label: 'Residency', icon: MapPin },
@@ -85,6 +92,7 @@ export const DOMAINS = [
       ] },
       { id: 'withdrawals', label: 'Withdrawals', icon: Banknote, items: [
         { to: '/withdrawals', label: 'Withdrawals', icon: Banknote, count: 'withdrawals' },
+        { to: '/money-checks', label: 'Money checks', icon: ScanSearch },
       ] },
       { id: 'pools', label: 'Pools', icon: Database, items: [
         { to: '/pools', label: 'Pools', icon: Database },
@@ -126,6 +134,7 @@ export const DOMAINS = [
       { id: 'platform', label: 'Platform', icon: Server, items: [
         { to: '/config', label: 'System config', icon: Settings },
         { to: '/audit-log', label: 'Audit log', icon: ScrollText },
+        { to: '/launch', label: 'Launch and features', icon: Smartphone },
       ] },
       { id: 'team', label: 'Team', icon: UserCog, items: [
         { to: '/control-plane/workforce', label: 'Staff and access', icon: UserCog },

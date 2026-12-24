@@ -105,7 +105,7 @@ describe('Three bars, one level each', () => {
 
   it('the top bar holds the sections of the category in use, the one on screen marked as the page', () => {
     const d = desk('/');
-    expect(labels(d.top)).toEqual(['Today', 'Executive view', 'Notifications']);
+    expect(labels(d.top)).toEqual(['Today', 'System', 'Executive view', 'Notifications']);
     expect(byHref(d.top, '/').current).toBe('page');
     expect(byHref(d.top, '/notifications').current).toBe(null);
     // Today is one page: no side bar.
@@ -151,7 +151,7 @@ describe('Three bars, one level each', () => {
     expect(labels(d.top)).toEqual(['Platform', 'Team', 'Look']);
     expect(d.bottom.filter((l) => l.current)).toHaveLength(0);
     expect(byHref(d.side, '/config').current).toBe('page');
-    expect(labels(d.side)).toEqual(['System config', 'Audit log']);
+    expect(labels(d.side)).toEqual(['System config', 'Audit log', 'Launch and features']);
   });
 
   it('the account menu’s settings open at the first settings page the admin may read', () => {

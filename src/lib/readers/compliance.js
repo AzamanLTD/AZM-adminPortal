@@ -534,6 +534,8 @@ export function readBusinessProfile(body) {
     isPausedByOwner: b.isPausedByOwner === true,
     storefrontDisabled: b.storefrontDisabled === true,
     isPubliclyDiscoverable: bool(b.isPubliclyDiscoverable),
+    isFeatured: bool(b.isFeatured),
+    featuredUntil: str(b.featuredUntil),
     totalEscrows: int(b.totalEscrows),
     completedEscrows: int(b.completedEscrows),
     totalVolumeUsdc: num(b.totalVolume),

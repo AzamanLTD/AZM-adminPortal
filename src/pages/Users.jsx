@@ -409,9 +409,15 @@ export default function Users() {
   const asked = searchParams.get('tab');
   const [tab, setTab] = useState(asked && TABS.includes(asked) ? asked : 'users');
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [debounced, setDebounced] = useState('');
+  // A link can name the tab and the person (/users?tab=kyc, /users?q=ama).
+  const wanted = searchParams.get('q') || '';
+  const [search, setSearch] = useState(wanted);
+  const [debounced, setDebounced] = useState(wanted);
   const [open, setOpen] = useState(/** @type {any} */ (null));
+
+  // The page may already lie on the desk when such a link is followed.
+  useEffect(() => { if (asked && TABS.includes(asked)) setTab(asked); }, [asked]);
+  useEffect(() => { if (wanted) { setTab('users'); setPage(1); setSearch(wanted); } }, [wanted]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 350);

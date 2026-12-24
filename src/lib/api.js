@@ -215,6 +215,24 @@ export const auth = {
 };
 
 // ── Admin Stats & Health ──────────────────────────────────────────────────────
+
+/**
+ * GET /readyz, public: asked only when an admin read failed, to tell a server
+ * that is down from one whose database is. A page in front of the server (a
+ * host's own "unavailable" page) is not the server answering.
+ * @returns {Promise<{ answered: boolean, database: boolean | null }>}
+ */
+async function readiness() {
+  try {
+    const body = await (await fetchWithTimeout('/readyz')).json();
+    const database = body?.checks?.database;
+    if (typeof database !== 'string') return { answered: false, database: null };
+    return { answered: true, database: database === 'connected' ? true : database === 'unavailable' ? false : null };
+  } catch (_) {
+    return { answered: false, database: null };
+  }
+}
+
 export const admin = {
   // The caller's effective admin role and its permission list, resolved by the
   // server from the role assignment (never from the token): { role, permissions }.
@@ -223,6 +241,11 @@ export const admin = {
   systemHealth: () => request('/api/admin/system-health'),
   serviceTraces: () => request('/api/admin/system-health/traces'),
   serviceOperations: () => request('/api/admin/system-health/operations'),
+  // The System page: the whole system in one answer (reports.view), and the
+  // work waiting in each queue (every admin; each count needs its own right).
+  systemOverview: () => request('/api/admin/system-health/overview'),
+  systemAttention: () => request('/api/admin/system-health/attention'),
+  readiness,
   profitBreakdown: (period = '30d') => request(`/api/admin/profit-breakdown?period=${encodeURIComponent(period)}`),
   dineInOverview: () => request('/api/admin/dine-in/overview'),
 };
@@ -435,6 +458,8 @@ export const businesses = {
   finance: (bizId) => request(`/api/admin/businesses/${bizId}/finance`),
   suspend: (bizId, reason) => request(`/api/admin/businesses/${bizId}/suspend`, { method: 'POST', body: JSON.stringify({ reason }) }),
   unsuspend: (bizId) => request(`/api/admin/businesses/${bizId}/unsuspend`, { method: 'POST' }),
+  // body: { featured: true, featuredUntil?: ISO date-time | null } or { featured: false }
+  feature: (bizId, body) => request(`/api/admin/businesses/${encodeURIComponent(bizId)}/featured`, { method: 'PUT', body: JSON.stringify(body) }),
   // The admin list, filtered (q matches the name or the BIZ id); its `total`
   // is the count of every match, so limit=1 answers "how many".
   find: (params = {}) => request(`/api/admin/businesses?${new URLSearchParams(params)}`),
@@ -470,6 +495,38 @@ export const twoFactor = {
 };
 
 export const paymentHealth = { get: () => request('/api/admin/payment-providers/health') };
+
+// Read only: the server lets no one settle, dismiss or release these from here.
+export const reconciliation = {
+  summary: () => request('/api/admin/reconciliation/exceptions/summary'),
+  exceptions: (params) => request(`/api/admin/reconciliation/exceptions${opsQuery(params)}`),
+  quarantined: (params) => request(`/api/admin/reconciliation/quarantined${opsQuery(params)}`),
+  stuckDeposits: (params) => request(`/api/admin/reconciliation/stuck-deposits${opsQuery(params)}`),
+};
+
+// Reports of people and content. Each list read is written to the audit log
+// (a report can hold a private message), so it is never polled.
+export const contentReports = {
+  list: (params) => request(`/api/admin/reports${opsQuery(params)}`),
+  review: (id, body) => request(`/api/admin/reports/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+};
+
+// The launch edition the app reads before sign-in, and who asked to be told.
+export const launch = {
+  get: () => request('/api/early-access/admin/launch-edition'),
+  // body: { launchEdition?: boolean, lockedFeatures?: string[] }
+  update: (body) => request('/api/early-access/admin/launch-edition', { method: 'PUT', body: JSON.stringify(body) }),
+  waiting: () => request('/api/early-access/admin/summary'),
+};
+
+export const accountDeletions = {
+  list: (params) => request(`/api/account-deletions/admin/requests${opsQuery(params)}`),
+  one: (id) => request(`/api/account-deletions/admin/requests/${encodeURIComponent(id)}`),
+  settings: () => request('/api/account-deletions/admin/settings'),
+  heldMoney: (params) => request(`/api/account-deletions/admin/inbound-funds${opsQuery(params)}`),
+  // Records what a person already did; moves no money. The body carries a second factor.
+  settleHeld: (id, body) => request(`/api/account-deletions/admin/inbound-funds/${encodeURIComponent(id)}/resolve`, { method: 'POST', body: JSON.stringify(body), factorBearing: true }),
+};
 
 export const storefronts = {
   list: (page = 1, limit = 20) => request(`/api/admin/storefront?page=${page}&limit=${limit}`),
