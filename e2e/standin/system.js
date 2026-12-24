@@ -9,7 +9,7 @@
 //   routes/adminSusuRoutes.js, adminWarRoomRoutes.js, aiRoutes.js, qrRoutes.js,
 //   adminRoutes.js (version gate, payouts, settings, 2FA status),
 //   securityRoutes.js (2FA setup/verify/disable), adminControlPlane*.js,
-//   adminReconciliationRoutes.js; adminRoutes.js (Dev badges).
+//   adminReconciliationRoutes.js; adminRoutes.js (Azaman team).
 //
 // Faults kept as the server has them:
 //   • GET /api/admin/ai/cfo-insights always 500 (it reads prisma.fee and
@@ -20,7 +20,7 @@
 //     BIGSERIAL id cannot be serialised). `?fixed=activity` answers as it
 //     would once the server sends the id as a string.
 // Other switches: `?noprofile=1` takes away the caller's staff profile;
-// `?noroutes=dev-badges` answers as a server from before the Dev badges;
+// `?noroutes=team` answers as a server from before the Azaman team;
 // `?fail=<feed>` turns a feed into a 500 (feeds are named on each route).
 //
 // `who` is { isAdmin, permissions, userId? }: an empty or missing permission
@@ -64,23 +64,23 @@ export function systemStandIn(q, who = {}) {
   }));
   const userById = new Map(users.map((u) => [u.id, u]));
 
-  // ── Dev badges (services/devBadgeService.js) ──────────────────────────────
+  // ── Azaman team (services/azamanTeamService.js) ───────────────────────────
   const devGiven = new Map([[4, daysAgo(12)], [7, daysAgo(40)]]);
   const SUSPENDED = 7;
   const azamanId = (id) => `AZM-${String(100000000 + id)}`;
-  const badgePerson = ({ id, name, username }) => ({ id, azamanId: azamanId(id), username, displayName: name, profilePictureUrl: null });
-  const devRow = (id) => ({
-    givenAt: devGiven.get(id), user: badgePerson(userById.get(id)), givenBy: (({ id: by, username, name }) => ({ id: by, username, displayName: name }))(userById.get(1)),
-    teamBadge: id === SUSPENDED ? null : 'DEV',
+  const teamPerson = ({ id, name, username }) => ({ id, azamanId: azamanId(id), username, displayName: name, profilePictureUrl: null });
+  const teamRow = (id) => ({
+    user: teamPerson(userById.get(id)), teamBadge: id === SUSPENDED ? null : 'DEV',
+    roles: [{ role: 'DEV', givenAt: devGiven.get(id), givenBy: (({ id: by, username, name }) => ({ id: by, username, displayName: name }))(userById.get(1)) }],
   });
   const coded = (status, code, message) => json(status, { success: false, code, message });
-  const badgeRoute = (fn) => (q.get('noroutes') === 'dev-badges' ? () => notFound('Route not found') : needs('users.role_change', fn));
-  const badgeAccount = (fn) => badgeRoute((m, b) => {
+  const teamRoute = (fn) => (q.get('noroutes') === 'team' ? () => notFound('Route not found') : needs('users.role_change', fn));
+  const teamAccount = (fn) => teamRoute((m, b) => {
     if (Boolean(b?.email) === Boolean(b?.azamanId)) return coded(400, 'PERSON_REQUIRED', 'Enter an email or an Azaman ID.');
     const u = users.find((x) => (b.email ? x.email === String(b.email).trim().toLowerCase() : azamanId(x.id) === b.azamanId));
     if (!u) return coded(404, 'ACCOUNT_NOT_FOUND', `Nobody on Azaman uses this ${b.azamanId ? 'Azaman ID' : 'email'}. The person must join Azaman first.`);
-    if (u.id === SUSPENDED) return coded(409, 'ACCOUNT_NOT_ACTIVE', 'This account is suspended, so it cannot be given a badge.');
-    return fn(u);
+    if (u.id === SUSPENDED) return coded(409, 'ACCOUNT_NOT_ACTIVE', 'This account is suspended, so it cannot join the team.');
+    return fn(u, b);
   });
 
   // ── Susu ─────────────────────────────────────────────────────────────────
@@ -553,18 +553,19 @@ export function systemStandIn(q, who = {}) {
     } },
 
     // ── Control plane ───────────────────────────────────────────────────────
-    { verb: 'GET', pattern: /^\/api\/admin\/dev-badges$/, feed: 'dev-badges', answer: badgeRoute(() => ok({
-      success: true, devs: [...devGiven.keys()].map(devRow), admins: [1, 2].map((id) => ({ user: badgePerson(userById.get(id)), teamBadge: 'ADMIN' })),
+    { verb: 'GET', pattern: /^\/api\/admin\/team$/, feed: 'azaman-team', answer: teamRoute(() => ok({
+      success: true, members: [...devGiven.keys()].map(teamRow), admins: [1, 2].map((id) => ({ user: teamPerson(userById.get(id)), teamBadge: 'ADMIN' })),
     })) },
-    { verb: 'POST', pattern: /^\/api\/admin\/dev-badges\/find$/, feed: null, answer: badgeAccount((u) => ok({
-      success: true, person: { ...badgePerson(u), createdAt: daysAgo(60) }, hasDevBadge: devGiven.has(u.id),
+    { verb: 'POST', pattern: /^\/api\/admin\/team\/find$/, feed: null, answer: teamAccount((u) => ok({
+      success: true, person: { ...teamPerson(u), createdAt: daysAgo(60) }, roles: devGiven.has(u.id) ? ['DEV'] : [],
     })) },
-    { verb: 'POST', pattern: /^\/api\/admin\/dev-badges$/, feed: null, answer: badgeAccount((u) => {
+    { verb: 'POST', pattern: /^\/api\/admin\/team\/roles$/, feed: null, answer: teamAccount((u, b) => {
+      if (b.role !== 'DEV') return coded(400, 'INVALID_TEAM_ROLE', 'Choose a team role: DEV.');
       const given = !devGiven.has(u.id);
       if (given) devGiven.set(u.id, new Date().toISOString());
-      return (given ? created : ok)({ success: true, dev: devRow(u.id), given });
+      return (given ? created : ok)({ success: true, member: teamRow(u.id), given });
     }) },
-    { verb: 'DELETE', pattern: /^\/api\/admin\/dev-badges\/(\d+)$/, feed: null, answer: badgeRoute((m) => ok({ success: true, removed: devGiven.delete(Number(m[1])) })) },
+    { verb: 'DELETE', pattern: /^\/api\/admin\/team\/(\d+)\/roles\/DEV$/, feed: null, answer: teamRoute((m) => ok({ success: true, removed: devGiven.delete(Number(m[1])) })) },
     { verb: 'GET', pattern: /^\/api\/admin\/control-plane\/staff$/, feed: 'cp-staff', answer: control('staff.view', () => ok({ success: true, staff: staff.map(staffRow).sort((x, y) => y.createdAt.localeCompare(x.createdAt)) })) },
     { verb: 'GET', pattern: /^\/api\/admin\/control-plane\/staff\/(\d+)$/, feed: 'cp-staff-detail', answer: control('staff.view', (m) => {
       const s = staff.find((x) => x.id === Number(m[1]));
