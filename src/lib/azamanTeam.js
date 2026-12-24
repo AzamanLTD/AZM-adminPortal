@@ -1,38 +1,40 @@
-// src/lib/devBadges.js
+// src/lib/azamanTeam.js
 // =============================================================================
-// The Dev badge: the mark the apps show beside a developer's name. Staff give
-// and remove it here; the Admin badge follows the admin role and is only
-// listed. A badge grants no right.
+// The Azaman team: who holds which team role. A person can hold several. DEV is
+// the only role staff can give now; it shows "Dev" beside the name in the apps
+// and grants no right. Admins follow their account's role and are only listed.
 //
-// Routes (backend api_contract.md, /admin/dev-badges), each needing
+// Routes (backend api_contract.md, /admin/team), each needing
 // users.role_change:
-//   GET    /api/admin/dev-badges          → { success, devs, admins }
-//   POST   /api/admin/dev-badges/find     { email } or { azamanId }
-//                                         → { success, person, hasDevBadge }
-//   POST   /api/admin/dev-badges          the same body → { success, dev, given }
-//   DELETE /api/admin/dev-badges/:userId  → { success, removed }
+//   GET    /api/admin/team                      → { success, members, admins }
+//   POST   /api/admin/team/find                 { email } or { azamanId }
+//                                               → { success, person, roles }
+//   POST   /api/admin/team/roles                the same and { role }
+//                                               → { success, member, given }
+//   DELETE /api/admin/team/:userId/roles/:role  → { success, removed }
 //
 // A reader answers null for a shape it does not recognise: a failure to read,
 // never an empty list.
 // =============================================================================
 import { apiRequest as request } from './api';
 
-export const BADGE_RIGHT = 'users.role_change';
-export const DEV_BADGES_KEY = ['admin', 'dev-badges'];
+export const TEAM_RIGHT = 'users.role_change';
+export const TEAM_KEY = ['admin', 'team'];
 
-const PATH = '/api/admin/dev-badges';
+const PATH = '/api/admin/team';
 const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body) });
 
-export const devBadgesApi = {
+export const teamApi = {
   list: () => request(PATH),
   find: (/** @type {Lookup} */ by) => post(`${PATH}/find`, by),
-  give: (/** @type {Lookup} */ by) => post(PATH, by),
-  remove: (/** @type {number} */ userId) => request(`${PATH}/${userId}`, { method: 'DELETE' }),
+  give: (/** @type {Lookup} */ by, /** @type {string} */ role) => post(`${PATH}/roles`, { ...by, role }),
+  remove: (/** @type {number} */ userId, /** @type {string} */ role) => request(`${PATH}/${userId}/roles/${role}`, { method: 'DELETE' }),
 };
 
 /** @typedef {{ email: string } | { azamanId: string }} Lookup */
 /** @typedef {{ id: number, azamanId: string|null, name: string, username: string|null, picture: string|null, joinedAt: string|null }} Person */
-/** @typedef {{ person: Person, givenBy: string|null, givenAt: string|null, shows: 'ADMIN'|'DEV'|null }} Dev */
+/** @typedef {{ role: string, givenBy: string|null, givenAt: string|null }} Held */
+/** @typedef {{ person: Person, shows: 'ADMIN'|'DEV'|null, roles: Held[] }} Member */
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -52,33 +54,31 @@ export function readPerson(v) {
   };
 }
 
-/** @param {unknown} v @returns {Dev|null} */
-function readDev(v) {
+/** @param {unknown} v @returns {Member|null} */
+function readMember(v) {
   const person = isObj(v) ? readPerson(v.user) : null;
-  if (!isObj(v) || !person) return null;
-  const by = readPerson(v.givenBy);
+  if (!isObj(v) || !person || !Array.isArray(v.roles) || !v.roles.every((r) => str(r?.role))) return null;
   return {
     person,
-    givenBy: by && by.name,
-    givenAt: when(v.givenAt),
     shows: v.teamBadge === 'ADMIN' || v.teamBadge === 'DEV' ? v.teamBadge : null,
+    roles: v.roles.map((r) => ({ role: r.role, givenBy: readPerson(r.givenBy)?.name ?? null, givenAt: when(r.givenAt) })),
   };
 }
 
-/** @param {unknown} res @returns {{ devs: Dev[], admins: Person[] }|null} */
-export function readDevBadges(res) {
-  if (!isObj(res) || !Array.isArray(res.devs) || !Array.isArray(res.admins)) return null;
-  const devs = res.devs.map(readDev);
+/** @param {unknown} res @returns {{ members: Member[], admins: Person[] }|null} */
+export function readTeam(res) {
+  if (!isObj(res) || !Array.isArray(res.members) || !Array.isArray(res.admins)) return null;
+  const members = res.members.map(readMember);
   const admins = res.admins.map((a) => readPerson(a?.user));
-  if (devs.includes(null) || admins.includes(null)) return null;
-  return { devs: /** @type {Dev[]} */ (devs), admins: /** @type {Person[]} */ (admins) };
+  if (members.includes(null) || admins.includes(null)) return null;
+  return { members: /** @type {Member[]} */ (members), admins: /** @type {Person[]} */ (admins) };
 }
 
-/** @param {unknown} res @returns {{ person: Person, hasDevBadge: boolean }|null} */
+/** @param {unknown} res @returns {{ person: Person, roles: string[] }|null} */
 export function readFound(res) {
   const person = isObj(res) ? readPerson(res.person) : null;
-  if (!person || !isObj(res) || typeof res.hasDevBadge !== 'boolean') return null;
-  return { person, hasDevBadge: res.hasDevBadge };
+  if (!person || !isObj(res) || !Array.isArray(res.roles) || !res.roles.every(str)) return null;
+  return { person, roles: res.roles };
 }
 
 /**

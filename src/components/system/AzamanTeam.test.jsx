@@ -1,4 +1,4 @@
-// Badges in the apps, drawn on the server from the answers of the stand-in that
+// The Azaman team, drawn on the server from the answers of the stand-in that
 // has the backend's shapes (e2e/standin/system.js). Every forge Button is
 // recorded with its handler and dialogs are drawn open, as in
 // MoneySwitches.test.jsx. react-query is real, so what is asked of the server is
@@ -25,8 +25,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }));
 
 const { AuthContext } = await import('@/lib/AuthContext');
-const { default: DevBadges, GiveDevBadge } = await import('./DevBadges');
-const { DEV_BADGES_KEY, devBadgesApi, lookupFrom, notOnThisServer, readDevBadges, readFound } = await import('@/lib/devBadges');
+const { default: AzamanTeam, AddDeveloper } = await import('./AzamanTeam');
+const { TEAM_KEY, teamApi, lookupFrom, notOnThisServer, readTeam, readFound } = await import('@/lib/azamanTeam');
 
 const SUPER = { role: 'ADMIN', rights: 'known', permissions: ['*'] };
 const SUPPORT = { role: 'ADMIN', rights: 'known', permissions: ['users.view', 'staff.view'] };
@@ -51,13 +51,13 @@ async function page(query = '', user = SUPER) {
     h.buttons = [];
     return renderToStaticMarkup(
       <QueryClientProvider client={qc}>
-        <AuthContext.Provider value={/** @type {any} */ ({ user })}><DevBadges /></AuthContext.Provider>
+        <AuthContext.Provider value={/** @type {any} */ ({ user })}><AzamanTeam /></AuthContext.Provider>
       </QueryClientProvider>,
     );
   };
   const before = html();
-  await qc.prefetchQuery({ queryKey: DEV_BADGES_KEY, queryFn: async () => {
-    const read = readDevBadges(await devBadgesApi.list());
+  await qc.prefetchQuery({ queryKey: TEAM_KEY, queryFn: async () => {
+    const read = readTeam(await teamApi.list());
     if (!read) throw new Error('unreadable');
     return read;
   } });
@@ -68,13 +68,13 @@ describe('the section', () => {
   beforeEach(() => { h.buttons = []; });
 
   it('is not drawn before the server answers, nor on a server without the routes', async () => {
-    const { before, after } = await page('noroutes=dev-badges');
+    const { before, after } = await page('noroutes=team');
     expect([before, after]).toEqual(['', '']);
   });
 
   it('lists developers with who gave the badge and what shows, and admins as automatic', async () => {
     const { after } = await page();
-    expect(after).toContain('Badges in the apps');
+    expect(after).toContain('Azaman team');
     expect(after).toContain('AZM-100000004');
     expect(after.match(/Shows Dev/g)).toHaveLength(1);
     expect(after.match(/Not showing/g)).toHaveLength(1);
@@ -94,12 +94,12 @@ describe('the section', () => {
   it('a failed load is a failure, never an empty list', async () => {
     serve();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false } } });
-    await qc.prefetchQuery({ queryKey: DEV_BADGES_KEY, queryFn: async () => { throw Object.assign(new Error('Internal error'), { statusCode: 500 }); } });
+    await qc.prefetchQuery({ queryKey: TEAM_KEY, queryFn: async () => { throw Object.assign(new Error('Internal error'), { statusCode: 500 }); } });
     const html = renderToStaticMarkup(
-      <QueryClientProvider client={qc}><AuthContext.Provider value={/** @type {any} */ ({ user: SUPER })}><DevBadges /></AuthContext.Provider></QueryClientProvider>,
+      <QueryClientProvider client={qc}><AuthContext.Provider value={/** @type {any} */ ({ user: SUPER })}><AzamanTeam /></AuthContext.Provider></QueryClientProvider>,
     );
-    expect(html).toContain('The badges could not be loaded.');
-    expect(html).not.toContain('Nobody has a Dev badge');
+    expect(html).toContain('The team could not be loaded.');
+    expect(html).not.toContain('Nobody has been added yet');
   });
 });
 
@@ -107,28 +107,28 @@ describe('giving and removing, as the server answers', () => {
   it('nothing can be given until the person was found', () => {
     serve();
     h.buttons = [];
-    renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><GiveDevBadge onClose={() => {}} /></QueryClientProvider>);
+    renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><AddDeveloper onClose={() => {}} /></QueryClientProvider>);
     expect(h.buttons.find((b) => b.label === 'Find the person')?.disabled).toBe(true);
-    expect(h.buttons.find((b) => b.label === 'Give the Dev badge')?.disabled).toBe(true);
+    expect(h.buttons.find((b) => b.label === 'Add to the team')?.disabled).toBe(true);
   });
 
   it('find, give, give again, remove, remove again', async () => {
     serve();
     const by = { azamanId: 'AZM-100000005' };
-    expect(readFound(await devBadgesApi.find(by))).toMatchObject({ hasDevBadge: false, person: { id: 5, azamanId: by.azamanId } });
-    expect((await devBadgesApi.give(by)).given).toBe(true);
-    expect((await devBadgesApi.give(by)).given).toBe(false);
-    expect(readDevBadges(await devBadgesApi.list())?.devs.map((d) => d.person.id)).toContain(5);
-    expect((await devBadgesApi.remove(5)).removed).toBe(true);
-    expect((await devBadgesApi.remove(5)).removed).toBe(false);
+    expect(readFound(await teamApi.find(by))).toMatchObject({ roles: [], person: { id: 5, azamanId: by.azamanId } });
+    expect((await teamApi.give(by, 'DEV')).given).toBe(true);
+    expect((await teamApi.give(by, 'DEV')).given).toBe(false);
+    expect(readTeam(await teamApi.list())?.members.map((m) => m.person.id)).toContain(5);
+    expect((await teamApi.remove(5, 'DEV')).removed).toBe(true);
+    expect((await teamApi.remove(5, 'DEV')).removed).toBe(false);
   });
 
   it('someone who has not joined is refused in plain words, and that is not an older server', async () => {
     serve();
-    const error = await devBadgesApi.find({ email: 'nobody@example.test' }).catch((/** @type {any} */ e) => e);
+    const error = await teamApi.find({ email: 'nobody@example.test' }).catch((/** @type {any} */ e) => e);
     expect(error.message).toBe('Nobody on Azaman uses this email. The person must join Azaman first.');
-    serve('noroutes=dev-badges');
-    expect(notOnThisServer(await devBadgesApi.list().catch((/** @type {any} */ e) => e))).toBe(true);
+    serve('noroutes=team');
+    expect(notOnThisServer(await teamApi.list().catch((/** @type {any} */ e) => e))).toBe(true);
   });
 });
 
@@ -139,10 +139,11 @@ describe('reading', () => {
     for (const typed of ['', 'ama', 'AZM-12', 'ama@', '1234567890']) expect(lookupFrom(typed)).toBeNull();
   });
   it('an unknown shape is a failure to read; an unknown badge shows as none', () => {
-    expect(readDevBadges({ devs: [] })).toBeNull();
-    expect(readDevBadges({ devs: [{ user: {} }], admins: [] })).toBeNull();
+    expect(readTeam({ members: [] })).toBeNull();
+    expect(readTeam({ members: [{ user: {}, roles: [] }], admins: [] })).toBeNull();
+    expect(readTeam({ members: [{ user: { id: 3 } }], admins: [] })).toBeNull();
     expect(readFound({ person: { id: 1 } })).toBeNull();
-    const read = readDevBadges({ devs: [{ user: { id: 3, username: 'esi' }, givenBy: null, givenAt: 'x', teamBadge: 'OWNER' }], admins: [] });
-    expect(read?.devs[0]).toMatchObject({ shows: null, givenBy: null, givenAt: null, person: { name: 'esi', azamanId: null } });
+    const read = readTeam({ members: [{ user: { id: 3, username: 'esi' }, teamBadge: 'OWNER', roles: [{ role: 'SUPPORT', givenBy: null, givenAt: 'x' }] }], admins: [] });
+    expect(read?.members[0]).toEqual({ shows: null, roles: [{ role: 'SUPPORT', givenBy: null, givenAt: null }], person: { id: 3, name: 'esi', username: 'esi', azamanId: null, picture: null, joinedAt: null } });
   });
 });
