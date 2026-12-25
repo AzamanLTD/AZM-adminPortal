@@ -1,0 +1,51 @@
+/* The support desk (src/pages/Support.jsx, SupportPeople.jsx). The layout
+   answers to the width of its own pane: the list and the conversation lie side
+   by side when there is room, and one at a time when there is not. */
+.sup-page { container-type: inline-size; container-name: sup; }
+.sup { display: grid; gap: var(--s-6); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.sup:not([data-open]) > .sup__open, .sup[data-open] > .sup__list { display: none; }
+@container sup (min-width: 900px) {
+  .sup { grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr); }
+  .sup:not([data-open]) > .sup__open, .sup[data-open] > .sup__list { display: grid; }
+  .sup .sup-back { display: none; }
+}
+.sup__open { min-width: 0; display: grid; }
+.sup-search { display: flex; gap: var(--s-2); }
+.sup-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; justify-self: start; }
+
+.sup-item { align-items: flex-start; }
+.sup-item[aria-current] { background: var(--surface-sunk); }
+.sup-item__top { display: flex; justify-content: space-between; gap: var(--s-3); }
+.sup-item__top > :last-child { flex: none; }
+.sup-item__said { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-2); }
+
+.sup-thread { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-4); }
+.sup-said { display: grid; gap: 4px; max-width: min(560px, 88%); justify-self: start; min-width: 0; }
+.sup-said[data-from='SUPPORT'] { justify-self: end; justify-items: end; }
+.sup-said[data-from='NOTE'] { justify-self: stretch; max-width: none; }
+.sup-said__text { margin: 0; padding: 10px 14px; border-radius: var(--r4); background: var(--surface-sunk); color: var(--text); font: 400 var(--t-md)/1.5 var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sup-said[data-from='SUPPORT'] .sup-said__text { background: var(--accent-soft); }
+.sup-said[data-from='NOTE'] .sup-said__text { background: none; border: 1px dashed var(--line-firm); }
+.sup-said__picture { display: block; max-width: 100%; max-height: 320px; border-radius: var(--r4); border: 1px solid var(--line); }
+.sup-choices { max-height: 320px; overflow-y: auto; gap: var(--s-2); }
+
+/* The week: one line a day, with who is on and the hours nobody is. */
+.sup-week { display: grid; gap: var(--s-4); margin: 0; }
+.sup-week > div { display: grid; gap: 6px; grid-template-columns: minmax(96px, 120px) minmax(0, 1fr); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+.sup-week > div:first-child { border-top: 0; padding-top: 0; }
+.sup-week dt { font: 500 var(--t-md)/1.45 var(--font); color: var(--text); }
+.sup-week dd { margin: 0; display: grid; gap: 4px; font: 400 var(--t-md)/1.45 var(--font); color: var(--text-2); }
+.sup-gap { color: var(--hold); }
+.sup-shifts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.sup-person { border-top: 1px solid var(--line); padding: var(--s-3) 0; display: grid; gap: var(--s-2); }
+.sup-person:first-child { border-top: 0; padding-top: 0; }
+.sup-person > .i-row { border-top: 0; padding: 0; }
+@container sup (max-width: 560px) {
+  .sup-person > .i-row { flex-wrap: wrap; }
+  .sup-week > div { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The frame a support person who is not an admin sees (SupportShell.jsx). */
+.sup-shell__brand { cursor: default; }
+.sup-shell__page { display: block; overflow-y: auto; margin-bottom: 16px; padding: 24px 28px 32px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg); }
+@media (max-width: 699px) { .sup-shell__page { padding: 16px 14px 24px; } }

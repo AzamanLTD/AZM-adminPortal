@@ -27,8 +27,8 @@
  */
 
 import {
-  Activity, Banknote, Bell, Bot, Building2, Database, FileCheck, Flag, FlaskConical,
-  Gauge, Gift, House, Landmark, Layers, LayoutDashboard, Lock, MapPin, Network, Palette,
+  Activity, Banknote, Bell, Bot, Building2, CalendarClock, Database, FileCheck, Flag, FlaskConical,
+  Gauge, Gift, House, Landmark, Layers, LayoutDashboard, Lock, MapPin, MessageSquare, Network, Palette,
   Percent, PiggyBank, QrCode, Scale, ScrollText, Server, Settings, ShieldCheck,
   Siren, SlidersHorizontal, Store, Swords, TrendingUp, UserCheck, UserCog, Users,
   Timer, Hourglass, UserX, Wallet, Workflow, Smartphone, ScanSearch,
@@ -63,6 +63,11 @@ export const DOMAINS = [
       { id: 'susu', label: 'Susu', icon: PiggyBank, items: [
         { to: '/susu', label: 'Groups', icon: Users },
         { to: '/susu-incidents', label: 'Incidents', icon: Siren },
+      ] },
+      // Listed once the server has answered for it (resolveNav).
+      { id: 'support', label: 'Support', icon: MessageSquare, items: [
+        { to: '/support', label: 'Conversations', icon: MessageSquare, count: 'support' },
+        { to: '/support/people', label: 'Support people', icon: CalendarClock },
       ] },
       { id: 'control-plane', label: 'Control plane', icon: Network, items: [
         { to: '/control-plane', label: 'Control plane', icon: Network },
@@ -161,14 +166,15 @@ const waiting = (/** @type {number|string|undefined} */ n) => parseInt(String(n 
  * Every admin sees every page; the desk switches off the ones a role cannot
  * read (lib/rights.js), with the reason. A crypto-only page is left out while
  * USDC is out of the portal, unless its own queue has something waiting.
- * @param {{ counts?: Record<string, number|string|undefined> }} [opts]
+ * The support desk is listed only when `support` says this server has it.
+ * @param {{ counts?: Record<string, number|string|undefined>, support?: boolean }} [opts]
  */
-export function resolveNav({ counts = {} } = {}) {
+export function resolveNav({ counts = {}, support = false } = {}) {
   const usdc = usdcOn();
   const shown = (/** @type {any} */ i) => usdc || !i.cryptoOnly || (i.count && waiting(counts[i.count]));
   return DOMAINS.map((d) => ({
     ...d,
-    groups: d.groups.map((g) => ({
+    groups: d.groups.filter((g) => support || g.id !== 'support').map((g) => ({
       ...g,
       items: g.items.filter(shown).map((i) => ({ ...i, badge: i.count ? counts[i.count] : undefined })),
     })).filter((g) => g.items.length > 0),

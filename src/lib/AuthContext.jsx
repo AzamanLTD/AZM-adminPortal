@@ -3,24 +3,10 @@ import api, { clearAccessToken } from './api';
 import { connectAdminSocket, disconnectAdminSocket } from './adminSocket';
 import { createRightsKeeper } from './rightsKeeper';
 import { toast } from 'sonner';
-
-// Decode JWT payload for display/role hints only. Authentication and role
-// authorization are performed by the backend session endpoint.
-function decodeJwtPayload(token) {
-  try {
-    const base64Url = token.split('.')[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonStr = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    return JSON.parse(jsonStr);
-  } catch {
-    return null;
-  }
-}
+import { readSession } from './session';
+import { queryClientInstance } from './query-client';
+import { SUPPORT_KEY, SUPPORT_ONLY } from './support';
+import { clearDrafts } from './supportDrafts';
 
 /** @typedef {{ success: boolean, message?: string, code?: string, statusCode?: number }} SignInResult */
 
@@ -72,35 +58,29 @@ export const AuthProvider = ({ children }) => {
     keeper.current = createRightsKeeper({ load: () => api.admin.myPermissions(), onChange: setRights });
   }
 
-  const applySession = useCallback((session) => {
-    const token = session?.accessToken;
-    if (!token) throw new Error('No access token returned from server');
-    const payload = decodeJwtPayload(token);
-    const fromSession = session.user || payload || {};
-    // Who signed in is read from the signed token first: the login answer's
-    // `user` can lack role, username and email (authController.login's normal
-    // path answers with the lockout check's row).
-    if (String(payload?.role || fromSession.role || '').toUpperCase() !== 'ADMIN') {
-      throw new Error('Access denied. Admin credentials required.');
-    }
+  const applySession = useCallback(async (session) => {
+    const { token, access, user } = readSession(session);
 
     // Session restoration does not pass through api.auth.login(), so it must
     // explicitly establish the realtime handshake after the fresh access JWT
     // has been validated. connectAdminSocket also rotates credentials on an
     // already-connected singleton when the backend issues a fresh access JWT.
-    connectAdminSocket(token);
+    // A support person has no admin feed.
+    if (access === 'admin') connectAdminSocket(token);
 
-    // A permission list the login answer may carry is not the server's word
-    // on rights: only the rights read is.
-    const { permissions: _ignored, ...rest } = fromSession;
-    setSessionUser({
-      ...rest,
-      role: 'ADMIN',
-      id: payload?.id ?? fromSession.id,
-      username: payload?.username ?? fromSession.username,
-    });
+    setSessionUser(user);
     setIsAuthenticated(true);
     setAuthError(null);
+
+    if (access === 'admin') {
+      // A restored session reads the rights again.
+      await keeper.current?.start();
+    } else {
+      // Their session opens the support desk only, so there are no admin
+      // rights to read, and the portal shows that desk only (App.jsx).
+      keeper.current?.stop();
+      setRights(SUPPORT_ONLY);
+    }
   }, []);
 
   const checkAuth = useCallback(async () => {
@@ -109,9 +89,7 @@ export const AuthProvider = ({ children }) => {
       // No localStorage token is trusted. The backend validates and rotates the
       // HttpOnly refresh cookie, then returns a short-lived access JWT.
       const session = await api.auth.restore();
-      applySession(session);
-      // A restored session reads the rights again.
-      await keeper.current?.start();
+      await applySession(session);
     } catch (error) {
       keeper.current?.stop();
       setRights(NOT_READ);
@@ -149,9 +127,8 @@ export const AuthProvider = ({ children }) => {
     try {
       const data = await asked;
       if (!data.success) throw new Error(data.message || 'Login failed');
-      applySession(data);
+      await applySession(data);
       if (typeof data.backupCodesLeft === 'number') tellBackupCodeUsed(data.backupCodesLeft);
-      await keeper.current?.start();
       return { success: true };
     } catch (error) {
       return { success: false, message: error.message, code: error.code, statusCode: error.statusCode };
@@ -170,6 +147,9 @@ export const AuthProvider = ({ children }) => {
       keeper.current?.stop();
       setRights(NOT_READ);
       disconnectAdminSocket();
+      // The next person here must not find this one's desk or unsent answers.
+      queryClientInstance.removeQueries({ queryKey: SUPPORT_KEY });
+      clearDrafts();
       setSessionUser(null);
       setIsAuthenticated(false);
       setAuthError({ type: 'auth_required', message: 'Logged out' });

@@ -5,6 +5,7 @@ import { Suspense, lazy, memo } from 'react';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { ForgeLayout } from '@/components/forge/ForgeLayout';
 import ErrorBoundary from '@/components/ErrorBoundary';
+import SupportShell from '@/components/support/SupportShell';
 import Login from '@/pages/Login';
 import { Toaster } from 'sonner';
 import { ThemeProvider, useTheme } from '@/lib/theme';
@@ -19,6 +20,8 @@ const System = lazy(() => import('@/pages/System'));
 const MoneyChecks = lazy(() => import('@/pages/MoneyChecks'));
 const Reports = lazy(() => import('@/pages/Reports'));
 const AccountDeletions = lazy(() => import('@/pages/AccountDeletions'));
+const Support = lazy(() => import('@/pages/Support'));
+const SupportPeople = lazy(() => import('@/pages/SupportPeople'));
 const Launch = lazy(() => import('@/pages/Launch'));
 const ControlPlane = lazy(() => import('@/pages/ControlPlane'));
 const ExecutiveControlPlane = lazy(() => import('@/pages/ExecutiveControlPlane'));
@@ -77,6 +80,8 @@ const AdminPages = memo(function AdminPages({ location }) {
         <Route path="/system" element={<Page><System /></Page>} />
         <Route path="/money-checks" element={<Page><MoneyChecks /></Page>} />
         <Route path="/reports" element={<Page><Reports /></Page>} />
+        <Route path="/support/people" element={<Page><SupportPeople /></Page>} />
+        <Route path="/support/:id?" element={<Page><Support /></Page>} />
         <Route path="/account-deletions" element={<Page><AccountDeletions /></Page>} />
         <Route path="/launch" element={<Page><Launch /></Page>} />
         <Route path="/control-plane" element={<Page><ControlPlane /></Page>} />
@@ -114,10 +119,22 @@ const AdminPages = memo(function AdminPages({ location }) {
   );
 });
 
+/** The pages of someone with the support right who is not an admin. */
+export function SupportPages() {
+  return (
+    <Routes>
+        <Route path="/support/people" element={<Page><SupportPeople /></Page>} />
+        <Route path="/support/:id?" element={<Page><Support /></Page>} />
+        <Route path="/appearance" element={<Page><Appearance /></Page>} />
+        <Route path="*" element={<Navigate to="/support" replace />} />
+    </Routes>
+  );
+}
+
 export const renderAdminPage = (location) => <AdminPages location={location} />;
 
 const AuthenticatedApp = () => {
-  const { isLoadingAuth, isAuthenticated } = useAuth();
+  const { isLoadingAuth, isAuthenticated, user, logout } = useAuth();
   const { pathname } = useLocation();
   useAdminRealtime();
 
@@ -125,6 +142,8 @@ const AuthenticatedApp = () => {
   if (pathname === '/reset-password') return <Suspense fallback={null}><ResetPassword /></Suspense>;
   if (isLoadingAuth) return <div className="fixed inset-0 flex items-center justify-center bg-bg"><div className="text-center"><div className="h-8 w-8 rounded-md bg-surface-sunken mx-auto" /><p className="text-sm text-ink-3 mt-4">Verifying credentials</p></div></div>;
   if (!isAuthenticated) return <Routes><Route path="/login" element={<Login />} /><Route path="*" element={<Navigate to="/login" replace />} /></Routes>;
+
+  if (/** @type {any} */ (user)?.access === 'support') return <SupportShell user={user} onLogout={logout}><SupportPages /></SupportShell>;
 
   return <ForgeLayout renderPage={renderAdminPage} />;
 };

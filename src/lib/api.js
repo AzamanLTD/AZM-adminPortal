@@ -201,7 +201,8 @@ export { request as apiRequest };
 const opened = (data) => {
   if (data.accessToken) {
     setAccessToken(data.accessToken);
-    connectAdminSocket(data.accessToken);
+    // The realtime feed is the admins'. A support person's session has none.
+    if (data.user?.access !== 'support') connectAdminSocket(data.accessToken);
   }
   return data;
 };
@@ -486,6 +487,11 @@ export const businesses = {
   unsuspend: (bizId) => request(`/api/admin/businesses/${bizId}/unsuspend`, { method: 'POST' }),
   // body: { featured: true, featuredUntil?: ISO date-time | null } or { featured: false }
   feature: (bizId, body) => request(`/api/admin/businesses/${encodeURIComponent(bizId)}/featured`, { method: 'PUT', body: JSON.stringify(body) }),
+  // Azaman's own testing businesses, all behind business.manage.
+  testing: () => request('/api/admin/testing-businesses'),
+  createTesting: (body) => request('/api/admin/testing-businesses', { method: 'POST', body: JSON.stringify(body) }),
+  setTesting: (bizId, testing) => request(`/api/admin/businesses/${encodeURIComponent(bizId)}/testing`, { method: 'PUT', body: JSON.stringify({ testing }) }),
+  renameTesting: (bizId, businessName) => request(`/api/admin/businesses/${encodeURIComponent(bizId)}/name`, { method: 'PATCH', body: JSON.stringify({ businessName }) }),
   // The admin list, filtered (q matches the name or the BIZ id); its `total`
   // is the count of every match, so limit=1 answers "how many".
   find: (params = {}) => request(`/api/admin/businesses?${new URLSearchParams(params)}`),
