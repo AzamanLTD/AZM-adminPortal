@@ -539,6 +539,14 @@ export const reconciliation = {
   stuckDeposits: (params) => request(`/api/admin/reconciliation/stuck-deposits${opsQuery(params)}`),
 };
 
+// What businesses confirmed as received straight from their customers, and what
+// they owe back. Read only: this money never was in Azaman.
+export const paidDirect = {
+  totals: (params) => request(`/api/admin/outside-payments/totals${opsQuery(params)}`),
+  rows: (params) => request(`/api/admin/outside-payments/rows${opsQuery(params)}`),
+  refunds: (params) => request(`/api/admin/outside-refunds${opsQuery(params)}`),
+};
+
 // Reports of people and content. Each list read is written to the audit log
 // (a report can hold a private message), so it is never polled.
 export const contentReports = {

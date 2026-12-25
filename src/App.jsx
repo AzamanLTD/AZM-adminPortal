@@ -18,6 +18,7 @@ const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Overview = lazy(() => import('@/pages/Overview'));
 const System = lazy(() => import('@/pages/System'));
 const MoneyChecks = lazy(() => import('@/pages/MoneyChecks'));
+const PaidDirect = lazy(() => import('@/pages/PaidDirect'));
 const Reports = lazy(() => import('@/pages/Reports'));
 const AccountDeletions = lazy(() => import('@/pages/AccountDeletions'));
 const Support = lazy(() => import('@/pages/Support'));
@@ -79,6 +80,7 @@ const AdminPages = memo(function AdminPages({ location }) {
         <Route path="/" element={<Page><Landing /></Page>} />
         <Route path="/system" element={<Page><System /></Page>} />
         <Route path="/money-checks" element={<Page><MoneyChecks /></Page>} />
+        <Route path="/paid-direct" element={<Page><PaidDirect /></Page>} />
         <Route path="/reports" element={<Page><Reports /></Page>} />
         <Route path="/support/people" element={<Page><SupportPeople /></Page>} />
         <Route path="/support/:id?" element={<Page><Support /></Page>} />

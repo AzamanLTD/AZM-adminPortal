@@ -31,7 +31,7 @@ import {
   Gauge, Gift, House, Landmark, Layers, LayoutDashboard, Lock, MapPin, MessageSquare, Network, Palette,
   Percent, PiggyBank, QrCode, Scale, ScrollText, Server, Settings, ShieldCheck,
   Siren, SlidersHorizontal, Store, Swords, TrendingUp, UserCheck, UserCog, Users,
-  Timer, Hourglass, UserX, Wallet, Workflow, Smartphone, ScanSearch,
+  Timer, HandCoins, Hourglass, UserX, Wallet, Workflow, Smartphone, ScanSearch,
 } from '@/components/icons';
 import { usdcOn } from '@/lib/cryptoScope';
 
@@ -98,6 +98,9 @@ export const DOMAINS = [
   {
     id: 'money', label: 'Money', icon: Wallet, verticals: null,
     groups: [
+      { id: 'paid-direct', label: 'Paid to businesses', icon: HandCoins, items: [
+        { to: '/paid-direct', label: 'Paid to businesses', icon: HandCoins },
+      ] },
       { id: 'revenue', label: 'Revenue', icon: TrendingUp, items: [
         { to: '/profits', label: 'Revenue', icon: TrendingUp },
       ] },

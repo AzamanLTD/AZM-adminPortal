@@ -93,14 +93,20 @@ describe('Vertical tile', () => {
   it('says plainly that a vertical with no server route is not reported', () => {
     const out = html(<VerticalTile vertical={{ ...VERTICALS[4], icon: Fuel }} data={fig.fuel} onOpen={noop} />);
     expect(out).toContain('data-state="not-reported"');
-    expect(out).toContain('The server does not report this vertical yet.');
-    expect(out.match(/>—</g)).toHaveLength(3);
+    expect(out).toContain('Orders are not reported for this vertical yet.');
+    expect(out.match(/>—</g)).toHaveLength(4);
     expect(out).not.toMatch(/>0</);
+  });
+  it('shows what was paid to businesses today where orders are not reported', () => {
+    const paid = { value: { byVertical: [{ key: 'FUEL', payments: 2, amountGhs: '300.00' }] } };
+    const out = html(<VerticalTile vertical={{ ...VERTICALS[4], icon: Fuel }} data={verticalFigures(undefined, paid).fuel} onOpen={noop} />);
+    expect(out).toContain('GH₵ 300.00');
+    expect(out.match(/>—</g)).toHaveLength(3);
   });
   it('shows dashes, not zeros, while Eat is loading or failed', () => {
     const loading = html(<VerticalTile vertical={{ ...VERTICALS[0], icon: Utensils }} data={verticalFigures({ loading: true }).eat} onOpen={noop} />);
     expect(loading).toContain('data-state="loading"');
-    expect(loading.match(/>—</g)).toHaveLength(3);
+    expect(loading.match(/>—</g)).toHaveLength(4);
     const failed = html(<VerticalTile vertical={{ ...VERTICALS[0], icon: Utensils }} data={verticalFigures({ failed: true }).eat} onOpen={noop} />);
     expect(failed).toContain('data-state="failed"');
   });

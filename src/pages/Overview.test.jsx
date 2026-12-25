@@ -16,6 +16,8 @@ vi.mock('@/lib/useAdminData', () => ({
     : { isPending: false, data: { totalUsers: 1200, activeDisputes: 2, totalFiatVolume: 90000, fiatVolume24h: 5400.5, cryptoVolume24h: 300, currencies: { fiat: 'GHS', crypto: 'USDC' } } }),
   useSystemHealth: () => q(h.mode === 'down' ? { isPending: false, isError: true, error: new Error('Network down') } : { isPending: true }),
   useProfitBreakdown: () => q(h.mode === 'down' ? { isPending: false, isError: true, error: new Error('Network down') } : { isPending: true }),
+  usePaidToday: () => q(h.mode === 'down' ? { isPending: false, isError: true, error: new Error('Network down') }
+    : { isPending: false, data: { confirmed: { payments: 12, amountGhs: '1840.50' }, waiting: { payments: 3, amountGhs: '96.00' }, byVertical: [{ key: 'EAT', payments: 12, amountGhs: '1840.50' }] } }),
   useDineInOverview: () => q(h.mode === 'down' ? { isPending: false, isError: true, error: new Error('Network down') } : { isPending: true }),
 }));
 vi.mock('@/lib/readers/ops.hooks', async (importOriginal) => {
@@ -71,7 +73,9 @@ describe('Overview with answers', () => {
   it('shows the cedi volume in cedis as sent, and the unread ones as dashes', () => {
     expect(out).toContain('GH₵ 5,400.50');
     expect(out).toContain('Eat');
-    expect(out).toContain('The server does not report this vertical yet.');
+    expect(out).toContain('Orders are not reported for this vertical yet.');
+    expect(out).toContain('GH₵ 1,840.50');
+    expect(out).toContain('12 confirmed. 3 more wait for the business to answer.');
   });
   it('shows the newest audit event', () => {
     expect(out).toContain('Ama');

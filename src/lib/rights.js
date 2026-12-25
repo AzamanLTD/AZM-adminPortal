@@ -103,6 +103,7 @@ export const PAGE_READ_RIGHT = Object.freeze({
   '/profits': 'fees.manage',
   '/withdrawals': 'withdrawals.review',
   '/money-checks': 'reconciliation.view',
+  '/paid-direct': 'reports.view',
   '/pools': 'reports.view',
   '/fee-lab': 'fees.manage',
   '/fee-engine': 'platform.settings',

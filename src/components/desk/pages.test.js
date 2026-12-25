@@ -19,7 +19,7 @@ describe('which page an address belongs to', () => {
       '/fee-engine', '/money-settings', '/fee-lab', '/fee-profiles', '/smart-escrow', '/ride-timings', '/expiry-windows', '/war-room', '/escrow-disputes',
       '/susu', '/susu-incidents', '/residency-queue', '/business-kyb', '/storefronts', '/businesses', '/notifications',
       '/users', '/withdrawals', '/audit-log', '/config', '/ai-ops', '/qr-forge', '/store-rewards', '/appearance',
-      '/system', '/money-checks', '/reports', '/account-deletions', '/launch', '/support', '/support/people'];
+      '/system', '/money-checks', '/paid-direct', '/reports', '/account-deletions', '/launch', '/support', '/support/people'];
     const listed = DOMAINS.flatMap((d) => d.groups.flatMap((g) => g.items.map((i) => i.to)));
     expect([...listed].sort()).toEqual([...routed].sort());
   });

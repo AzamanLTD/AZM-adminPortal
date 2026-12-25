@@ -196,7 +196,7 @@ export function QueueList({ lines, onOpen }) {
  * server has no route for is "—", and the foot says so.
  * @param {{
  *   vertical: { key: string, label: string, what: string, icon: any },
- *   data: { source: string | null, figures: Array<{ label: string, value: number | null }>, read: any },
+ *   data: { source: string | null, figures: Array<{ label: string, value: number | null }>, read: any, paid?: { payments: number, amountGhs: string } | null },
  *   onOpen: (to: string) => void,
  * }} props
  */
@@ -216,6 +216,10 @@ export function VerticalTile({ vertical, data, onOpen }) {
         </div>
       </div>
       <dl className="ov-vt__rows">
+        <div>
+          <dt>Paid today</dt>
+          <dd style={{ whiteSpace: 'nowrap' }} {...(data.paid ? {} : { 'data-unknown': '' })}>{data.paid ? money(data.paid.amountGhs, 'GHS') : '—'}</dd>
+        </div>
         {data.figures.map((f) => {
           const unknown = state !== 'ready' || f.value === null;
           return (
@@ -227,7 +231,7 @@ export function VerticalTile({ vertical, data, onOpen }) {
         })}
       </dl>
       <div className="ov-vt__foot">
-        {state === 'not-reported' ? 'The server does not report this vertical yet.'
+        {state === 'not-reported' ? 'Orders are not reported for this vertical yet.'
           : state === 'failed' ? 'Could not be loaded just now.'
             : state === 'loading' ? 'Loading.'
               : usdcOn() ? 'Dine-in tabs kept in USDC only.' : 'Dine-in tabs at every restaurant.'}
