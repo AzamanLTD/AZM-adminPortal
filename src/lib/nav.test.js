@@ -34,7 +34,7 @@ describe('the map', () => {
     expect(sectionIds('home')).toEqual(['today', 'system', 'executive', 'notifications']);
     expect(sectionIds('operations')).toEqual(['disputes', 'susu', 'control-plane', 'ai-ops']);
     expect(sectionIds('compliance')).toEqual(['business-kyb', 'users', 'reports', 'residency']);
-    expect(sectionIds('money')).toEqual(['revenue', 'withdrawals', 'pools', 'fees', 'rules']);
+    expect(sectionIds('money')).toEqual(['paid-direct', 'revenue', 'withdrawals', 'pools', 'fees', 'rules']);
     expect(sectionIds('merchants')).toEqual(['businesses', 'storefronts', 'store-rewards', 'qr']);
     expect(sectionIds('settings')).toEqual(['platform', 'team', 'look']);
   });

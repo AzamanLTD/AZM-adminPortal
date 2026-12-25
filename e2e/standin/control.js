@@ -11,7 +11,7 @@
 //   ?older    a server from before the System routes and the reports (404)
 //   ?down     no route of the overview answers and /readyz does not either
 //   ?empty    the lists are empty
-//   Feeds for ?fail=: overview, attention, checks, reports, deletions, launch
+//   Feeds for ?fail=: overview, attention, checks, paid, reports, deletions, launch
 // =============================================================================
 import { ok, refused, notFound, invalid, minutesAgo, hoursAgo, daysAgo, inDays } from './kit.js';
 
@@ -131,6 +131,28 @@ export function controlStandIn(q, who = {}) {
     return ok({ success: true, limit, offset, maxLimit: 100, items: rows.slice(offset, offset + limit) });
   });
 
+  // Paid straight to businesses (services/outsidePayments/totals.js, refunds.js).
+  const SHOPS = [['BIZ-100200300', 'Osu Kitchen', 'EAT', 'TABLE'], ['BIZ-100200301', 'Makola Fabrics', 'SHOP', 'ORDER'], ['BIZ-100200302', 'Volta View Hotel', 'STAY', 'STAY'], ['BIZ-100200303', 'Kumasi Coaches', 'RIDE', 'SEAT']];
+  const paidOn = (day) => (empty ? [] : SHOPS.flatMap(([bizId, businessName, vertical, kind], i) => ((day + i) % 3 === 2 ? [] : [{
+    billId: `b-${day}-${i}`, kind, vertical, amountGhs: (38 + ((day * 53 + i * 197) % 420) + 0.5).toFixed(2), method: ['MOMO', 'MOMO', 'BANK', 'CASH'][(day + i) % 4], at: daysAgo(day), takenBack: day === 4 && i === 0, bizId, businessName }])));
+  const paidIn = (url) => {
+    const p = params(url); const last = Date.parse(p.get('to')); const span = Math.round((last - Date.parse(p.get('from'))) / 86400000) + 1;
+    return { from: p.get('from'), to: p.get('to'), rows: Array.from({ length: span }, (_, d) => paidOn(d)).flat() };
+  };
+  const added = (rows) => ({ payments: rows.length, amountGhs: rows.reduce((s, r) => s + Number(r.amountGhs), 0).toFixed(2) });
+  const parted = (rows, name, pick) => [...new Set(rows.map(pick))].map((v) => ({ [name]: v, ...added(rows.filter((r) => pick(r) === v)) })).sort((a, b) => b.amountGhs - a.amountGhs);
+  const paidTotals = (url) => {
+    const { from, to, rows } = paidIn(url); const good = rows.filter((r) => !r.takenBack);
+    return ok({ success: true, source: 'OUTSIDE', currency: 'GHS', from, to, confirmed: { ...added(good), takenBack: added(rows.filter((r) => r.takenBack)) },
+      byDay: parted(good, 'day', (r) => r.at.slice(0, 10)), byVertical: parted(good, 'vertical', (r) => r.vertical), byKind: parted(good, 'kind', (r) => r.kind), byMethod: parted(good, 'method', (r) => r.method),
+      byBusiness: SHOPS.map(([bizId, name], id) => ({ id, bizId, name, ...added(good.filter((r) => r.bizId === bizId)) })).filter((b) => b.payments).sort((a, b) => b.amountGhs - a.amountGhs),
+      unconfirmed: empty ? added([]) : { payments: 3, amountGhs: '212.00' }, refundsOwed: empty ? added([]) : { payments: 2, amountGhs: '145.00' }, generatedAt: new Date().toISOString() });
+  };
+  const refunds = empty ? [] : [
+    { kind: 'ORDER', billId: 'o-7', billReference: 'AZM-20261221-104233-7K2M', state: 'OWED', amount: '85.00', reference: null, owedAt: daysAgo(4), sentAt: null, long: true, openForHours: 96, business: { id: 2, bizId: 'BIZ-100200301', name: 'Makola Fabrics' }, customer: { id: 102, username: 'efua_mensah' } },
+    { kind: 'SEAT', billId: 's-3', billReference: 'TRN-40211', state: 'SENT', amount: '60.00', reference: '88213', owedAt: hoursAgo(9), sentAt: hoursAgo(2), long: false, openForHours: 9, business: { id: 4, bizId: 'BIZ-100200303', name: 'Kumasi Coaches' }, customer: { id: 107, username: 'kojo_appiah' } },
+  ];
+
   const reports = empty ? [] : [
     { id: 'rep-1', targetType: 'DIRECT_MESSAGE', targetId: 'm-88', reason: 'SCAM', details: 'Asked me to pay outside the app for a phone.', snapshot: { text: 'Send the 600 to my momo first then I bring it', messageType: 'TEXT', sentAt: hoursAgo(21) }, status: 'OPEN', note: null, reviewedAt: null, createdAt: hoursAgo(20), updatedAt: hoursAgo(20), reporter: { id: 102, username: 'efua_mensah' }, targetUser: { id: 107, username: 'kojo_appiah' }, reviewedBy: null },
     { id: 'rep-2', targetType: 'STORY', targetId: 's-12', reason: 'NUDITY', details: null, snapshot: { caption: 'Last night', mediaUrl: 'https://files.example/one.jpg' }, status: 'OPEN', note: null, reviewedAt: null, createdAt: hoursAgo(6), updatedAt: hoursAgo(6), reporter: { id: 104, username: 'akosua_asante' }, targetUser: { id: 111, username: 'nana_agyeman' }, reviewedBy: null },
@@ -155,6 +177,10 @@ export function controlStandIn(q, who = {}) {
     { verb: 'GET', pattern: /^\/api\/admin\/reconciliation\/exceptions$/, feed: 'checks', answer: paged(exceptions) },
     { verb: 'GET', pattern: /^\/api\/admin\/reconciliation\/quarantined$/, feed: 'checks', answer: paged([]) },
     { verb: 'GET', pattern: /^\/api\/admin\/reconciliation\/stuck-deposits$/, feed: 'checks', answer: paged(deposits) },
+
+    { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/totals$/, feed: 'paid', answer: needs('reports.view', (_m, _b, url) => paidTotals(url)) },
+    { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/rows$/, feed: 'paid', answer: needs('reports.view', (_m, _b, url) => { const { from, to, rows } = paidIn(url); const page = Number(params(url).get('page')) || 0; return ok({ success: true, source: 'OUTSIDE', from, to, rows: rows.slice(page * 100, page * 100 + 100), more: rows.length > page * 100 + 100 }); }) },
+    { verb: 'GET', pattern: /^\/api\/admin\/outside-refunds$/, feed: 'paid', answer: needs('disputes.view', () => ok({ success: true, refunds, more: false })) },
 
     { verb: 'GET', pattern: /^\/api\/admin\/reports$/, feed: 'reports', answer: unlessOlder(needs('messages.view', (_m, _b, url) => { const status = params(url).get('status'); return ok({ success: true, reports: reports.filter((r) => !status || r.status === status), nextCursor: null }); })) },
     { verb: 'PATCH', pattern: /^\/api\/admin\/reports\/([^/]+)$/, feed: null, answer: unlessOlder(needs('users.ban', (m, b) => {

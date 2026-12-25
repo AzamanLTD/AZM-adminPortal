@@ -25,6 +25,8 @@ const ROUTES = [
   [/^\/api\/admin\/audit-log(\/general)?$/, 'audit.view'],
   [/^\/api\/admin\/trade-accounts\/pending$/, 'trades.view'],
   [/^\/api\/admin\/reconciliation\//, 'reconciliation.view'],
+  [/^\/api\/admin\/outside-payments\/(totals|rows)$/, 'reports.view'],
+  [/^\/api\/admin\/outside-refunds$/, 'disputes.view'],
 ];
 
 /** The permission a route needs, or null when the suite does not know one. @param {string} url */

@@ -119,7 +119,7 @@ describe('Three bars, one level each', () => {
   it('the side bar holds the pages of a section that has more than one', () => {
     vi.stubEnv('VITE_ADMIN_USDC', 'on');
     const d = desk('/fee-engine');
-    expect(labels(d.top)).toEqual(['Revenue', 'Withdrawals', 'Pools', 'Fees', 'Rules']);
+    expect(labels(d.top)).toEqual(['Paid to businesses', 'Revenue', 'Withdrawals', 'Pools', 'Fees', 'Rules']);
     expect(byHref(d.top, '/fee-lab').current).toBe('true'); // the section is in use, not its first page
     expect(labels(d.side)).toEqual(['Fee lab', 'Fee engine', 'Fee profiles']);
     expect(byHref(d.side, '/fee-engine').current).toBe('page');

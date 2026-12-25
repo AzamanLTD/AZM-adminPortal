@@ -3,8 +3,19 @@
  * live in src/lib/readers/<area>.
  */
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import api from './api';
+import api, { paidDirect } from './api';
+import { readAs } from './readers/ops.hooks';
+import { periodDays, readPaidTotals } from './readers/paidDirect';
 import { fetchPendingWithdrawalQueue } from './withdrawalQueue';
+
+/** What businesses confirmed today as received straight from their customers. */
+export function usePaidToday() {
+  return useQuery({
+    queryKey: ['admin', 'paid-direct', 'today'],
+    queryFn: () => readAs(() => paidDirect.totals(periodDays(1)), readPaidTotals, 'the confirmed payments'),
+    refetchInterval: 60000,
+  });
+}
 
 export function useStats() {
   return useQuery({

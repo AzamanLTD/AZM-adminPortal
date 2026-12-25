@@ -16,6 +16,7 @@
  *   GET /api/admin/system-health/operations    reports.view     every 20 s in view, when the server offers it
  *   GET /api/admin/system-health/traces        reports.view     only when the admin loads the sample
  *   GET /api/admin/dine-in/overview            admin            the Eat tile
+ *   GET /api/admin/outside-payments/totals     reports.view     what businesses confirmed today
  *   GET /api/admin/disputes?page=1&limit=100   disputes.view    newest disputes (and the count)
  *   GET /api/admin/escrow-disputes?status=X&limit=1   disputes.view
  *   GET /api/admin/withdrawals/pending?limit=1 withdrawals.review
@@ -41,7 +42,7 @@ import {
 } from '@/components/icons';
 import { PageHead, Empty, refusedBy } from '@/components/kit';
 import { Button, Card, CardBody, Segmented, AXIS, GRID } from '@/components/forge';
-import { useStats, useSystemHealth, useProfitBreakdown, useDineInOverview } from '@/lib/useAdminData';
+import { useStats, useSystemHealth, useProfitBreakdown, useDineInOverview, usePaidToday } from '@/lib/useAdminData';
 import {
   useRead, useDisputeQueue, useOpenDisputeCount, useEscrowStatusCounts, usePendingWithdrawalCount,
   useNeedsReviewCount, usePendingKycCount, useKybWaiting, useAuditPage,
@@ -107,6 +108,7 @@ export default function Overview() {
   const profit = useRead(useProfitBreakdown(range), readProfit);
   const health = useRead(useSystemHealth(), readHealth);
   const dineIn = useRead(useDineInOverview(), readDineIn);
+  const paid = useRead(usePaidToday());
   const disputes = useDisputeQueue();
   const disputeCount = useOpenDisputeCount();
   const escrow = useEscrowStatusCounts();
@@ -139,11 +141,11 @@ export default function Overview() {
 
   const chartRows = (p?.days || []).map((d) => ({ label: dayLabel(d.date), profit: d.profit }));
   const noRevenue = p && p.days.every((d) => !d.profit);
-  const vt = verticalFigures(dineIn);
+  const vt = verticalFigures(dineIn, paid);
   const open = (to) => navigate(to);
 
   const refreshAll = () => {
-    [stats, profit, health, dineIn, disputes, disputeCount, escrow, withdrawals, review, kyc, kyb, audit].forEach((q) => q.refetch && q.refetch());
+    [stats, profit, health, dineIn, paid, disputes, disputeCount, escrow, withdrawals, review, kyc, kyb, audit].forEach((q) => q.refetch && q.refetch());
   };
 
   const usdc = usdcOn();
@@ -151,8 +153,14 @@ export default function Overview() {
   const showTrades = usdc || tradeLine.state === 'waiting' || tradeLine.state === 'failed';
   const periodLabel = PERIODS.find((x) => x.value === range)?.label;
 
+  const paidNow = paid.value;
+  const paidState = stateOf(paid, refusedBy(paid.error, 'reports.view'));
+  const waitingNote = paidNow?.waiting ? (paidNow.waiting.payments ? `${count(paidNow.waiting.payments)} more wait for the business to answer` : 'None waits for an answer') : 'What waits was not sent';
   const money24 = [
-    { key: 'fiat-24h', label: usdc ? 'Fiat volume, 24 h' : 'Cedi volume, 24 h', state: stateOf(stats, statsRefused), value: s && s.fiatVolume24h !== null ? money(s.fiatVolume24h, s.fiatCurrency) : null,
+    { key: 'paid-today', label: 'Paid to businesses today', state: paidState, value: paidNow ? money(paidNow.confirmed.amountGhs, 'GHS') : null,
+      note: paidNow ? `${count(paidNow.confirmed.payments)} confirmed. ${waitingNote}.` : '' },
+    // Trades that Azaman itself settled: nothing, until Azaman holds money.
+    { key: 'fiat-24h', label: usdc ? 'Fiat volume, 24 h' : 'Cedi trades, 24 h', state: stateOf(stats, statsRefused), value: s && s.fiatVolume24h !== null ? money(s.fiatVolume24h, s.fiatCurrency) : null,
       note: s && s.totalFiatVolume !== null ? `All time ${money(s.totalFiatVolume, s.fiatCurrency)}` : 'Completed trades' },
     ...(usdc ? [
       { key: 'revenue', label: `Revenue, ${periodLabel}`, state: stateOf(shownProfit, profitRefused), value: p ? money(p.totalProfit, 'USDC') : null,
@@ -189,7 +197,10 @@ export default function Overview() {
       <div className="ov-grid">
         <Panel title="Money flow" span="ov-span-8" testId="ov-money"
           lede={`Cedis as the server reports them.${usdc ? ' Revenue is kept in USDC.' : ''} ${PERIOD_WORDS[range][0].toUpperCase()}${PERIOD_WORDS[range].slice(1)} shown.`}
-          action={<Segmented options={PERIODS} value={range} onChange={setRange} ariaLabel="Revenue period" />}>
+          action={<span className="flex items-center gap-2 flex-wrap">
+            <Button size="sm" variant="ghost" iconRight={ChevronRight} onClick={() => open('/paid-direct')}>Paid to businesses</Button>
+            <Segmented options={PERIODS} value={range} onChange={setRange} ariaLabel="Revenue period" />
+          </span>}>
           <div className="i-stack">
             <Figures items={money24} />
             {usdc && <Card>

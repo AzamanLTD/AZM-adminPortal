@@ -117,10 +117,19 @@ export const VERTICALS = Object.freeze([
  * What the server reports for each vertical today. Only Eat has a route
  * (the dine-in overview); the others have none, so their figures are "—".
  * When the server adds a per-vertical route, it is read here and nowhere else.
+ * What businesses confirmed today as received from their customers is known
+ * for all five: the server leaves out a vertical where nothing was confirmed,
+ * so once it has answered, one it does not name is a true 0.
  * @param {Read} dineIn   the dine-in overview read
+ * @param {Read} [paid]   today's confirmed payments (readers/paidDirect)
  */
-export function verticalFigures(dineIn) {
+export function verticalFigures(dineIn, paid) {
   const d = dineIn?.value;
+  const p = paid && !paid.failed ? paid.value : null;
+  const paidToday = (/** @type {string} */ key) => {
+    const v = p?.byVertical.find((/** @type {{ key: string }} */ x) => x.key === key.toUpperCase());
+    return p ? { payments: v ? v.payments : 0, amountGhs: v ? v.amountGhs : '0.00' } : null;
+  };
   const dineInFigures = [
     { label: 'Open tabs', value: d ? d.openTabs : null },
     { label: 'Waiting to be paid', value: d ? d.finalizedTabs : null },
@@ -128,11 +137,11 @@ export function verticalFigures(dineIn) {
   ];
   const none = [{ label: 'Businesses', value: null }, { label: 'Orders today', value: null }, { label: 'Open now', value: null }];
   return {
-    eat: { source: 'dine-in', figures: dineInFigures, read: dineIn },
-    shop: { source: null, figures: none, read: null },
-    stay: { source: null, figures: none, read: null },
-    ride: { source: null, figures: none, read: null },
-    fuel: { source: null, figures: none, read: null },
+    eat: { source: 'dine-in', figures: dineInFigures, read: dineIn, paid: paidToday('eat') },
+    shop: { source: null, figures: none, read: null, paid: paidToday('shop') },
+    stay: { source: null, figures: none, read: null, paid: paidToday('stay') },
+    ride: { source: null, figures: none, read: null, paid: paidToday('ride') },
+    fuel: { source: null, figures: none, read: null, paid: paidToday('fuel') },
   };
 }
 
