@@ -87,8 +87,23 @@ export function readLaunch(body) {
   // The stored list is what counts while the edition is off: the app is told none then.
   const locked = strings(s?.storedLockedFeatures) || strings(s?.lockedFeatures);
   if (!s || typeof s.launchEdition !== 'boolean' || !features || !locked) return null;
-  return { on: s.launchEdition, locked, features, configured: s.configured !== false };
+  return { on: s.launchEdition, locked, features, configured: s.configured !== false, money: moneyOf(s) };
 }
+
+const phaseIn = (v) => (v === 1 || v === 2 || v === 3 ? v : null);
+/** How customers pay now, what was chosen, and how far this server release can go. Null: the server did not say. */
+function moneyOf(s) {
+  const now = phaseIn(s.moneyPhase);
+  const highest = phaseIn(s.highestMoneyPhase);
+  if (now === null || highest === null) return null;
+  return { now, chosen: phaseIn(s.storedMoneyPhase) ?? now, highest };
+}
+
+export const MONEY_PHASES = [
+  { phase: 1, label: 'Customers pay the business directly', what: 'Azaman keeps the bill, the proof of payment and the answer. No money passes through Azaman.' },
+  { phase: 2, label: 'A payment provider takes the payment', what: 'Customers pay inside the app and the provider passes the money on. Azaman still holds none of it.' },
+  { phase: 3, label: 'Azaman holds money', what: 'Balances, payments held until delivery, savings and Susu.' },
+];
 
 /** How many asked to be told about each feature. @returns {Record<string, number | null> | null} */
 export function readWaiting(body) {
