@@ -8,6 +8,8 @@
  *   POST /api/admin/businesses/:bizId/suspend         business.manage   { reason }
  *   POST /api/admin/businesses/:bizId/unsuspend       business.manage
  *   PUT  /api/admin/businesses/:bizId/featured        business.manage   { featured, featuredUntil? }
+ *   PUT  /api/admin/businesses/:bizId/testing         business.manage   { testing }  (TestingCard)
+ *   PATCH /api/admin/businesses/:bizId/name           business.manage   { businessName }, a testing business only
  *   GET  /api/admin/businesses/:bizId/{orders,employees,hotel/…,restaurant/…,transit/…}
  *        the operations tabs: the server has none of these yet (404), and the
  *        tabs say so.
@@ -26,6 +28,7 @@ import { Button, Card, STATUS, Segmented, Skel, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { FeaturedCard } from '@/components/compliance/FeaturedCard';
+import { TestingCard, TestingTag, standingWords } from '@/components/compliance/TestingBusinesses';
 import { useRights } from '@/components/compliance/useRights';
 import {
   CATEGORY_LABELS, CONTACTS_HIDDEN, day, failureText, findBusinessRow, isMissingRoute, moment, ownerContacts, price, readBusinessProfile,
@@ -211,6 +214,7 @@ export default function BusinessDetail() {
   });
   const p = readBusinessProfile(profileQ.data);
 
+  const words = standingWords(row);
   const act = useMutation({
     mutationFn: /** @param {{ act: 'suspend' | 'unsuspend', reason?: string }} v */ (v) => (
       v.act === 'suspend' ? bizApi.suspend(bizId, v.reason) : bizApi.unsuspend(bizId)),
@@ -218,8 +222,9 @@ export default function BusinessDetail() {
       qc.invalidateQueries({ queryKey: ['compliance', 'business'] });
       qc.invalidateQueries({ queryKey: ['compliance', 'businesses'] });
       qc.invalidateQueries({ queryKey: ['compliance', 'biz-count'] });
+      qc.invalidateQueries({ queryKey: ['compliance', 'testing'] });
       setDialog(null);
-      toast.success(v.act === 'suspend' ? 'Business suspended' : 'Business reinstated');
+      toast.success(v.act === 'suspend' ? words.suspendDone : words.backDone);
     },
     onError: (e) => { rights.heard('business.manage', e); setError(e.message); },
   });
@@ -265,13 +270,14 @@ export default function BusinessDetail() {
           {back}
           <Button icon={RefreshCw} onClick={() => { lookup.refetch(); profileQ.refetch(); }}>Refresh</Button>
           {may ? (suspended
-            ? <Button variant="primary" icon={ShieldCheck} onClick={() => { setError(null); setDialog('unsuspend'); }}>Reinstate</Button>
-            : <Button variant="danger" icon={Ban} onClick={() => { setError(null); setDialog('suspend'); }}>Suspend</Button>) : null}
+            ? <Button variant="primary" icon={ShieldCheck} onClick={() => { setError(null); setDialog('unsuspend'); }}>{words.back}</Button>
+            : <Button variant="danger" icon={Ban} onClick={() => { setError(null); setDialog('suspend'); }}>{words.suspend}</Button>) : null}
         </>}
       >
         <div className="flex flex-wrap items-center gap-2">
+          {row.isTesting && <TestingTag />}
           <Tag status={row.kybStatus || undefined} />
-          {suspended ? <Tag tone="bad">Suspended{suspendReason ? `: ${suspendReason}` : ''}</Tag> : <Tag tone="ok">Active</Tag>}
+          {suspended ? <Tag tone="bad">{words.suspended}{suspendReason ? `: ${suspendReason}` : ''}</Tag> : <Tag tone="ok">Active</Tag>}
           {p?.isPausedByOwner && <Tag tone="warn">Paused by owner</Tag>}
           {p?.storefrontDisabled && <Tag tone="bad">Storefront switched off</Tag>}
           {p && p.isPubliclyDiscoverable === false && <Tag tone="neutral">Hidden from discovery</Tag>}
@@ -291,6 +297,8 @@ export default function BusinessDetail() {
         <StatCard label="Followers" icon={Users} loading={profileQ.isLoading} failed={profileQ.isError || (profileQ.isSuccess && (!p || p.counts.followers == null))}
           value={p?.counts.followers != null ? p.counts.followers.toLocaleString('en-US') : null} />
       </div>
+
+      <TestingCard bizId={row.bizId} name={row.businessName} testing={row.isTesting} verified={row.kybStatus === 'VERIFIED'} rights={rights} />
 
       {profileQ.isError || (profileQ.isSuccess && !p) ? (
         <section className="i-section" style={{ marginTop: 26 }}>
@@ -328,7 +336,8 @@ export default function BusinessDetail() {
             </div>
           </section>
 
-          <FeaturedCard bizId={row.bizId} name={row.businessName} featured={p.isFeatured} until={p.featuredUntil} suspended={suspended} rights={rights} />
+          {/* A testing business is never featured: the server refuses it. */}
+          {!row.isTesting && <FeaturedCard bizId={row.bizId} name={row.businessName} featured={p.isFeatured} until={p.featuredUntil} suspended={suspended} rights={rights} />}
 
           <section className="i-section">
             <div className="i-section__head"><div><h2 className="i-h2 inline-flex items-center gap-2">Places <span className="i-count">{p.locations.length}</span></h2></div></div>
@@ -388,11 +397,11 @@ export default function BusinessDetail() {
       <DecisionDialog
         open={dialog === 'suspend'}
         onClose={() => setDialog(null)}
-        title={`Suspend ${row.businessName}`}
-        body="The business is hidden and takes no new orders or bookings until it is reinstated."
-        reason="required"
+        title={words.suspendTitle}
+        body={words.suspendBody}
+        reason={words.reason}
         reasonLabel="Reason (kept with the business)"
-        confirmLabel="Suspend business"
+        confirmLabel={words.suspend}
         tone="danger"
         pending={act.isPending}
         error={error}
@@ -401,9 +410,9 @@ export default function BusinessDetail() {
       <DecisionDialog
         open={dialog === 'unsuspend'}
         onClose={() => setDialog(null)}
-        title={`Reinstate ${row.businessName}`}
+        title={words.backTitle}
         body={suspendReason ? `It was suspended because: ${suspendReason}` : 'It can take orders and bookings again straight away.'}
-        confirmLabel="Reinstate business"
+        confirmLabel={words.back}
         pending={act.isPending}
         error={error}
         onConfirm={() => act.mutateAsync({ act: 'unsuspend' }).catch(() => undefined)}

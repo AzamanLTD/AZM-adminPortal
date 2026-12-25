@@ -439,6 +439,8 @@ function readBusinessRow(b, hiddenForAll = false) {
     bizId: b.bizId,
     businessName: str(b.businessName) || b.bizId,
     kybStatus: str(b.kybStatus),
+    // One of Azaman's own, for trying the app; null from a server without the mark.
+    isTesting: bool(b.isTesting),
     isVerified: bool(b.isVerified),
     isSuspended: b.isSuspended === true,
     suspendReason: str(b.suspendReason),
@@ -466,6 +468,31 @@ export function readBusinessesPage(body) {
   if (rows == null || total == null) return null;
   const p = isObj(body.pagination) ? body.pagination : {};
   return { rows, total, page: int(p.page ?? body.page) ?? 1, totalPages: Math.max(1, int(p.totalPages) ?? 1) };
+}
+
+/** @param {any} b */
+const testingBusiness = (b) => (isObj(b) && str(b.id) && str(b.bizId) ? { id: b.id, bizId: b.bizId, businessName: str(b.businessName) || b.bizId } : null);
+
+/**
+ * GET /api/admin/testing-businesses  (services/testingBusinessStarter listVerticals)
+ * → { success, verticals: [{ vertical, category, suggestedName, available, business, takenDown }] }
+ * `business` is the one the vertical has; `takenDown` the newest one suspended.
+ */
+export function readTestingVerticals(body) {
+  if (!isObj(body)) return null;
+  return each(body.verticals, (v) => (isObj(v) && str(v.vertical) && str(v.suggestedName) ? {
+    vertical: v.vertical, suggestedName: v.suggestedName, available: v.available === true,
+    business: testingBusiness(v.business), takenDown: testingBusiness(v.takenDown),
+  } : null));
+}
+
+/** POST /api/admin/testing-businesses → { success, business, starter: { made, missing } } */
+export function readTestingCreated(body) {
+  if (!isObj(body) || !isObj(body.starter) || body.business?.isTesting !== true) return null;
+  const words = (list) => each(list, str);
+  const made = words(body.starter.made);
+  const missing = words(body.starter.missing);
+  return made && missing && testingBusiness(body.business) ? { business: testingBusiness(body.business), made, missing } : null;
 }
 
 /** What stands where a business owner's contacts would be, for an admin without users.view. */
