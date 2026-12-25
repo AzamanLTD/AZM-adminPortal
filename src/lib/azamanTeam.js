@@ -12,6 +12,9 @@
 //   POST   /api/admin/team/roles                the same and { role }
 //                                               → { success, member, given }
 //   DELETE /api/admin/team/:userId/roles/:role  → { success, removed }
+//   GET    /api/admin/team/numbers              → { success, people, next }
+//   POST   /api/admin/team/numbers              { email } or { azamanId }, and
+//                                               { number } → { success, person, given }
 //
 // A reader answers null for a shape it does not recognise: a failure to read,
 // never an empty list.
@@ -20,6 +23,7 @@ import { apiRequest as request } from './api';
 
 export const TEAM_RIGHT = 'users.role_change';
 export const TEAM_KEY = ['admin', 'team'];
+export const NUMBERS_KEY = ['admin', 'special-numbers'];
 
 const PATH = '/api/admin/team';
 const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body) });
@@ -29,6 +33,8 @@ export const teamApi = {
   find: (/** @type {Lookup} */ by) => post(`${PATH}/find`, by),
   give: (/** @type {Lookup} */ by, /** @type {string} */ role) => post(`${PATH}/roles`, { ...by, role }),
   remove: (/** @type {number} */ userId, /** @type {string} */ role) => request(`${PATH}/${userId}/roles/${role}`, { method: 'DELETE' }),
+  numbers: () => request(`${PATH}/numbers`),
+  giveNumber: (/** @type {Lookup} */ by, /** @type {string} */ number) => post(`${PATH}/numbers`, { ...by, number }),
 };
 
 /** @typedef {{ email: string } | { azamanId: string }} Lookup */
@@ -79,6 +85,29 @@ export function readFound(res) {
   const person = isObj(res) ? readPerson(res.person) : null;
   if (!person || !isObj(res) || !Array.isArray(res.roles) || !res.roles.every(str)) return null;
   return { person, roles: res.roles };
+}
+
+/** Who has a special number, and the lowest free one. @param {unknown} res @returns {{ people: Person[], next: string|null }|null} */
+export function readNumbers(res) {
+  if (!isObj(res) || !Array.isArray(res.people)) return null;
+  const people = res.people.map(readPerson);
+  return people.includes(null) ? null : { people: /** @type {Person[]} */ (people), next: numberFrom(str(res.next) || '') };
+}
+
+/** @param {unknown} res @returns {{ person: Person, given: boolean }|null} */
+export function readNumberGiven(res) {
+  const person = isObj(res) ? readPerson(res.person) : null;
+  return person?.azamanId && isObj(res) && typeof res.given === 'boolean' ? { person, given: res.given } : null;
+}
+
+/**
+ * 7, 000000007 or AZM-000000007 as AZM-000000007. The server decides which
+ * numbers may be given. Null when it is not a number yet.
+ * @param {string} typed @returns {string|null}
+ */
+export function numberFrom(typed) {
+  const digits = /^(?:azm-?)?(\d{1,9})$/i.exec(typed.trim().replace(/,/g, ''));
+  return digits ? `AZM-${digits[1].padStart(9, '0')}` : null;
 }
 
 /**

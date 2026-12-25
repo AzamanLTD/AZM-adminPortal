@@ -3,7 +3,8 @@
  * what authority, in which department, with which duties), and their
  * lifecycle. Routes: routes/adminControlPlaneRoutes.js under
  * /api/admin/control-plane; read by src/lib/readers/system.js. The Azaman team,
- * whose names carry a badge in the apps, is the last section (AzamanTeam).
+ * whose names carry a badge in the apps (AzamanTeam), and the special Azaman
+ * numbers (SpecialNumbers) come last.
  */
 import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +22,7 @@ import {
 import { PageHead, StatCard, Empty, Failed, refusedBy } from '@/components/kit';
 import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
 import AzamanTeam from '@/components/system/AzamanTeam';
+import SpecialNumbers from '@/components/system/SpecialNumbers';
 
 const EMPTY_FORM = { userId: '', employeeType: '', departmentId: '', supervisorId: '' };
 /** @param {string|null} v */
@@ -224,6 +226,7 @@ export default function Workforce() {
         </div>
 
         <AzamanTeam />
+        <SpecialNumbers />
       </div>
 
       {/* A person's profile */}

@@ -9,15 +9,16 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { BadgeCheck, Plus, Search } from '@/components/icons';
+import { BadgeCheck, Plus } from '@/components/icons';
 import {
-  Avatar, Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, Input, Tag,
+  Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Tag,
 } from '@/components/forge';
 import { Empty, Failed, refusedBy } from '@/components/kit';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { useAuth } from '@/lib/AuthContext';
 import { whyNot } from '@/lib/rights';
-import { TEAM_KEY, TEAM_RIGHT, lookupFrom, notOnThisServer, readFound, readTeam, teamApi } from '@/lib/azamanTeam';
+import { TEAM_KEY, TEAM_RIGHT, notOnThisServer, readTeam, teamApi } from '@/lib/azamanTeam';
+import FindPerson, { PersonRow } from './FindPerson';
 import { SectionHead, failMessage, fmtDate, words } from './parts';
 
 /** @typedef {import('@/lib/azamanTeam').Person} Person */
@@ -25,20 +26,6 @@ import { SectionHead, failMessage, fmtDate, words } from './parts';
 const DEV = 'DEV';
 /** @param {string} role */
 const roleName = (role) => (role === DEV ? 'Developer' : words(role));
-
-/** @param {{ person: Person, meta?: string, children?: import('react').ReactNode }} props */
-function PersonRow({ person, meta, children }) {
-  return (
-    <div className="i-row">
-      <Avatar name={person.name} src={person.picture} size={36} />
-      <div className="i-row__main">
-        <span className="i-row__title">{person.name}</span>
-        <span className="i-row__meta">{[person.username && `@${person.username}`, person.azamanId, meta].filter(Boolean).join(' · ')}</span>
-      </div>
-      {children && <div className="i-row__end">{children}</div>}
-    </div>
-  );
-}
 
 /** What people see beside this name now. @param {{ shows: 'ADMIN'|'DEV'|null }} props */
 function Shows({ shows }) {
@@ -54,16 +41,7 @@ function Shows({ shows }) {
  */
 export function AddDeveloper({ onClose }) {
   const qc = useQueryClient();
-  const [typed, setTyped] = useState('');
-  const by = lookupFrom(typed);
-
-  const find = useMutation({
-    mutationFn: async (/** @type {import('@/lib/azamanTeam').Lookup} */ lookup) => {
-      const found = readFound(await teamApi.find(lookup));
-      if (!found) throw new Error('The server sent a person this page could not read.');
-      return found;
-    },
-  });
+  const [found, setFound] = useState(/** @type {import('./FindPerson').Found|null} */ (null));
   const give = useMutation({
     mutationFn: (/** @type {import('@/lib/azamanTeam').Lookup} */ by) => teamApi.give(by, DEV),
     onSuccess: (res) => {
@@ -72,12 +50,7 @@ export function AddDeveloper({ onClose }) {
       onClose();
     },
   });
-
-  const found = find.data;
-  const person = found?.person;
   const already = Boolean(found?.roles.includes(DEV));
-  const lookup = person?.azamanId ? { azamanId: person.azamanId } : find.variables;
-  const search = () => { if (by && !find.isPending) { give.reset(); find.mutate(by); } };
 
   return (
     <Dialog open onOpenChange={(/** @type {boolean} */ o) => { if (!o) onClose(); }}>
@@ -86,31 +59,21 @@ export function AddDeveloper({ onClose }) {
           <DialogTitle>Add a developer</DialogTitle>
           <DialogDescription>The person must already have an Azaman account. The apps then show Dev beside their name. It changes nothing they can do.</DialogDescription>
         </DialogHeader>
-        <form className="i-stack" onSubmit={(e) => { e.preventDefault(); search(); }}>
-          <Field label="Email or Azaman ID" hint="An Azaman ID looks like AZM-123456789" required>
-            {({ id }) => (
-              <Input id={id} value={typed} autoComplete="off" spellCheck={false} maxLength={254}
-                onChange={(/** @type {any} */ e) => { setTyped(e.target.value); find.reset(); give.reset(); }} />
-            )}
-          </Field>
-          {!person && <Button type="submit" icon={Search} loading={find.isPending} disabled={!by}>Find the person</Button>}
-        </form>
-        {find.isError && <Failed inline title={failMessage(find.error, 'The person could not be looked up.')} />}
-        {person && (
-          <div className="i-stack">
-            <PersonRow person={person} meta={`joined ${fmtDate(person.joinedAt)}`} />
+        <div className="i-stack">
+          <FindPerson found={found} onFound={(f) => { setFound(f); give.reset(); }} />
+          {found && (
             <p className="i-small">
               {already
                 ? 'This person is already a developer on the team.'
                 : 'Check with the person that this is their Azaman ID. An email alone does not prove whose account it is.'}
             </p>
-          </div>
-        )}
-        {give.isError && <Failed inline title={failMessage(give.error, 'The developer was not added.')} />}
+          )}
+          {give.isError && <Failed inline title={failMessage(give.error, 'The developer was not added.')} />}
+        </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={give.isPending} disabled={!person || already}
-            onClick={() => lookup && give.mutate(lookup)}>Add to the team</Button>
+          <Button variant="primary" loading={give.isPending} disabled={!found || already}
+            onClick={() => found && give.mutate(found.by)}>Add to the team</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
