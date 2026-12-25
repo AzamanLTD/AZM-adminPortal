@@ -1,6 +1,7 @@
 /**
- * Holds and time limits: how long unpaid orders, stays and coach seats are
- * kept, for the whole platform or for one business (lib/expiryWindows.js).
+ * Holds and limits: how long unpaid orders, stays and coach seats are
+ * kept, and how many stories a shop may sell from in a day, for the whole
+ * platform or for one business (lib/expiryWindows.js).
  *
  * One limit is changed at a time: it is read back in words, confirmed, sent,
  * and shown as changed only when the server's answer says so.
@@ -162,8 +163,8 @@ export default function ExpiryWindows() {
   return (
     <div>
       <PageHead
-        title="Holds and time limits"
-        lede="How long unpaid orders, stays and coach seats are kept before they are released, and how many unpaid seats one passenger may keep."
+        title="Holds and limits"
+        lede="How long unpaid orders, stays and coach seats are kept before they are released, how many unpaid seats one passenger may keep, and how many stories a shop may sell from in a day."
       />
 
       {why && failure?.kind !== 'unavailable' && (
@@ -224,7 +225,7 @@ export default function ExpiryWindows() {
               </Card>
             </section>
           ))}
-          <p className="i-muted">Orders and coach seats already made keep the time they were given. A room already asked for is measured by the new number at once.</p>
+          <p className="i-muted">Orders and coach seats already made keep the time they were given. A room already asked for is measured by the new number at once, and so are today’s stories.</p>
         </>
       )}
 

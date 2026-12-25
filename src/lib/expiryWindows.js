@@ -1,6 +1,7 @@
 /**
- * Holds and time limits: how long unpaid orders, stays and seats are kept, and
- * how many unpaid seats one passenger may keep (AzamanLTD/AZM-backend#571).
+ * Holds and limits: how long unpaid orders, stays and seats are kept, how many
+ * unpaid seats one passenger may keep (AzamanLTD/AZM-backend#571), and how many
+ * stories a shop may sell from in one day.
  *
  * GET /api/admin/expiry-windows?businessProfileId=   (platform.settings)
  *   { success, businessProfileId, windows: [{ key, default, min, max, unit:
@@ -14,7 +15,8 @@
  * A server without the route answers 404 with no code.
  *
  * What each limit does is read from the server's own services
- * (orderExpiryService, bookingExpiryService, transitReservationService). A key
+ * (orderExpiryService, bookingExpiryService, transitReservationService,
+ * itemHold, storyDailyLimit). A key
  * this page has no words for is still listed, under its own name.
  */
 
@@ -42,6 +44,16 @@ export const EXPIRY_GROUPS = Object.freeze([
     keys: {
       'shop.payNowMinutes': { label: 'An unpaid order is cancelled after', hint: 'For orders paid in the app.' },
       'shop.payAtPickupHoldMinutes': { label: 'An order paid to the store directly is kept for', hint: 'For orders of every store, food included, that are paid at the store or on delivery. Without proof of payment by then, the order is cancelled.' },
+      'shop.itemHoldMinutes': { label: 'The last of an item is kept while somebody pays for', hint: 'Nobody else can buy it in that time.' },
+    },
+  },
+  {
+    id: 'stories', title: 'Stories', lede: 'What shops may post for sale on their stories.',
+    keys: {
+      'story.productsPerDay': {
+        label: 'Stories one shop may sell from in a day', one: 'story', many: 'stories',
+        hint: 'Stories with products, rooms or trips on them. Other stories never count. One that was deleted still does. The day ends at midnight in Accra.',
+      },
     },
   },
   {

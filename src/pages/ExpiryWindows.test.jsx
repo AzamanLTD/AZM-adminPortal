@@ -15,6 +15,7 @@ const WINDOWS = readWindows({
     { key: 'ride.reserveHoldMinutes', default: 240, min: 30, max: 2880, unit: 'minutes', minutes: 270 },
     { key: 'ride.reserveOpenTrips', default: 3, min: 1, max: 10, platformOnly: true, unit: 'count', minutes: 3 },
     { key: 'eat.payNowMinutes', default: 15, min: 5, max: 60, unit: 'minutes' },
+    { key: 'story.productsPerDay', default: 5, min: 1, max: 50, unit: 'count', minutes: 5 },
     { key: 'boat.newRule', default: 1, min: 1, max: 9, unit: 'count', minutes: 2 },
   ],
 });
@@ -43,6 +44,9 @@ describe('the holds and time limits page', () => {
     expect(text(html)).toContain('One number for everyone');
     expect(text(html)).toContain('boat.newRule');
     expect(html).toContain('aria-label="Reserved seats are kept for: hours"');
+    expect(text(html)).toContain('5 stories');
+    expect(text(html)).toContain('From 1 story to 50 stories. Default: 5 stories.');
+    expect(html).toContain('aria-label="Stories one shop may sell from in a day: number"');
   });
 
   it('a limit the server gave no number for is a dash, never 0 or the default', () => {

@@ -208,6 +208,7 @@ export function systemStandIn(q, who = {}) {
     { key: 'momo.promptMinutes', default: 3, min: 1, max: 10, unit: 'minutes' },
     { key: 'ride.reserveSeatsPerTrip', default: 4, min: 1, max: 10, unit: 'count' },
     { key: 'ride.reserveOpenTrips', default: 3, min: 1, max: 10, platformOnly: true, unit: 'count' },
+    { key: 'story.productsPerDay', default: 5, min: 1, max: 50, unit: 'count' },
   ];
   const expirySet = {};
   const gs = {

@@ -29,7 +29,7 @@ describe('reading the limits', () => {
     const keys = EXPIRY_GROUPS.flatMap((g) => Object.keys(g.keys)).sort();
     expect(keys).toEqual(['eat.merchantAcceptMinutes', 'eat.payNowMinutes', 'fuel.pumpRequestMinutes', 'momo.promptMinutes', 'request.friendMinutes',
       'ride.reserveCutoffMinutes', 'ride.reserveHoldMinutes', 'ride.reserveOpenTrips', 'ride.reserveSeatsPerTrip', 'ride.seatHoldMinutes',
-      'shop.payAtPickupHoldMinutes', 'shop.payNowMinutes', 'stay.merchantAcceptMinutes', 'stay.unpaidHoldMinutes']);
+      'shop.itemHoldMinutes', 'shop.payAtPickupHoldMinutes', 'shop.payNowMinutes', 'stay.merchantAcceptMinutes', 'stay.unpaidHoldMinutes', 'story.productsPerDay']);
   });
 });
 
@@ -63,6 +63,15 @@ describe('typing a new number', () => {
     expect(checkWindow(hold, { hours: '48', rest: '1' }).ok).toBe(false);
     for (const rest of ['', '1.5', '-3', 'ten']) expect(checkWindow(seats, { hours: '', rest }).ok).toBe(false);
     expect(checkWindow(seats, { hours: '', rest: '11' })).toEqual({ ok: false, error: 'It must be from 1 seat to 10 seats.' });
+  });
+  it('stories a shop may sell from: a number of stories, for everybody or for one shop', () => {
+    const [stories] = read({ key: 'story.productsPerDay', default: 5, min: 1, max: 50, unit: 'count', minutes: 5 });
+    expect(formOf(stories)).toEqual({ hours: '', rest: '5' });
+    expect(checkWindow(stories, { hours: '', rest: '0' })).toEqual({ ok: false, error: 'It must be from 1 story to 50 stories.' });
+    expect(savePlan(stories, 8, null).lines).toEqual([
+      'Stories one shop may sell from in a day: 8 stories.', 'In force now: 5 stories.', 'For every business without its own number.',
+    ]);
+    expect(savePlan(stories, 20, 'Adwoa Leather').lines[2]).toMatch(/^For Adwoa Leather only\./);
   });
   it('the confirmation says the new number, the one in force, and for whom', () => {
     expect(savePlan(hold, 360, null).lines).toEqual([

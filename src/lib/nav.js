@@ -117,7 +117,7 @@ export const DOMAINS = [
         { to: '/money-settings', label: 'Money settings', icon: Landmark },
         { to: '/smart-escrow', label: 'Smart escrow', icon: ShieldCheck },
         { to: '/ride-timings', label: 'Ride payouts', icon: Timer },
-        { to: '/expiry-windows', label: 'Holds and time limits', icon: Hourglass },
+        { to: '/expiry-windows', label: 'Holds and limits', icon: Hourglass },
       ] },
     ],
   },
