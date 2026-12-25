@@ -77,6 +77,21 @@ describe('launch and features', () => {
     expect(confirmed(setting, { launchEdition: false })).toBe(false);
     expect(confirmed(null, { launchEdition: false })).toBe(false);
   });
+  it('how customers pay is read as sent, and not guessed when it is missing', () => {
+    const read = (/** @type {object} */ more) => readLaunch({ setting: { launchEdition: true, lockedFeatures: [], ...more }, features: [] })?.money;
+    expect(read({})).toBeNull();
+    expect(read({ moneyPhase: 4, highestMoneyPhase: 1 })).toBeNull();
+    // Chosen on a later release, then the server went back: what counts is what it can do now.
+    expect(read({ moneyPhase: 1, storedMoneyPhase: 2, highestMoneyPhase: 1 })).toEqual({ now: 1, chosen: 2, highest: 1 });
+  });
+  it('changing how customers pay sends that alone, and is always asked as serious', () => {
+    const money = { now: 1, chosen: 1, highest: 2 };
+    const plan = changeFor({ ...setting, money }, { kind: 'money', phase: 2 });
+    expect(plan).toMatchObject({ body: { moneyPhase: 2 }, danger: true, words: expect.stringContaining('checklist') });
+    expect(changeFor({ ...setting, money: { ...money, now: 2, chosen: 2 } }, { kind: 'money', phase: 1 })).toMatchObject({ body: { moneyPhase: 1 }, words: expect.stringContaining('given back') });
+    expect(confirmed({ ...setting, money }, { moneyPhase: 2 })).toBe(false);
+    expect(confirmed({ ...setting, money: { ...money, chosen: 2 } }, { moneyPhase: 2 })).toBe(true);
+  });
 });
 
 describe('small truths', () => {

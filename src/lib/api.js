@@ -549,7 +549,7 @@ export const contentReports = {
 // The launch edition the app reads before sign-in, and who asked to be told.
 export const launch = {
   get: () => request('/api/early-access/admin/launch-edition'),
-  // body: { launchEdition?: boolean, lockedFeatures?: string[] }
+  // body: { launchEdition?: boolean, lockedFeatures?: string[], moneyPhase?: 1 | 2 | 3 }
   update: (body) => request('/api/early-access/admin/launch-edition', { method: 'PUT', body: JSON.stringify(body) }),
   waiting: () => request('/api/early-access/admin/summary'),
 };
