@@ -67,7 +67,10 @@ export function systemStandIn(q, who = {}) {
   // ── Azaman team (services/azamanTeamService.js) ───────────────────────────
   const devGiven = new Map([[4, daysAgo(12)], [7, daysAgo(40)]]);
   const SUSPENDED = 7;
-  const azamanId = (id) => `AZM-${String(100000000 + id)}`;
+  // services/identity/specialNumbers.js: the first numbers, given by hand; one that was given is not given to somebody else.
+  const special = new Map([[1, 'AZM-000000001']]);
+  const usedBefore = new Map([['AZM-000000003', 0]]);
+  const azamanId = (id) => special.get(id) || `AZM-${String(100000000 + id)}`;
   const teamPerson = ({ id, name, username }) => ({ id, azamanId: azamanId(id), username, displayName: name, profilePictureUrl: null });
   const teamRow = (id) => ({
     user: teamPerson(userById.get(id)), teamBadge: id === SUSPENDED ? null : 'DEV',
@@ -577,6 +580,22 @@ export function systemStandIn(q, who = {}) {
       return (given ? created : ok)({ success: true, member: teamRow(u.id), given });
     }) },
     { verb: 'DELETE', pattern: /^\/api\/admin\/team\/(\d+)\/roles\/DEV$/, feed: null, answer: teamRoute((m) => ok({ success: true, removed: devGiven.delete(Number(m[1])) })) },
+    { verb: 'GET', pattern: /^\/api\/admin\/team\/numbers$/, feed: 'special-numbers', answer: teamRoute(() => {
+      const taken = new Set([...special.values(), ...usedBefore.keys()]);
+      let next = 2;
+      while (taken.has(`AZM-${String(next).padStart(9, '0')}`)) next += 1;
+      return ok({ success: true, people: [...special.keys()].map((id) => teamPerson(userById.get(id))), next: `AZM-${String(next).padStart(9, '0')}` });
+    }) },
+    { verb: 'POST', pattern: /^\/api\/admin\/team\/numbers$/, feed: null, answer: teamAccount((u, b) => {
+      const n = Number(/^(?:AZM-)?(\d{1,9})$/i.exec(String(b.number ?? ''))?.[1] ?? NaN);
+      const to = `AZM-${String(n).padStart(9, '0')}`;
+      if (!(n >= 2 && (n < 10_000 || n % 1_000_000 === 0 || /^(\d)\1{8}$/.test(String(n))))) return coded(400, 'NOT_A_SPECIAL_NUMBER', 'Choose a number from 2 to 9,999, or one that is easy to remember.');
+      if (azamanId(u.id) === to) return ok({ success: true, person: teamPerson(u), given: false });
+      if (usedBefore.has(to) && usedBefore.get(to) !== u.id) return coded(409, 'NUMBER_USED_BEFORE', 'Somebody had this number before. Choose another.');
+      if ([...special.values()].includes(to)) return coded(409, 'NUMBER_TAKEN', 'Somebody has this number. Choose another.');
+      special.set(u.id, to); usedBefore.set(to, u.id);
+      return created({ success: true, person: teamPerson(u), given: true });
+    }) },
     { verb: 'GET', pattern: /^\/api\/admin\/control-plane\/staff$/, feed: 'cp-staff', answer: control('staff.view', () => ok({ success: true, staff: staff.map(staffRow).sort((x, y) => y.createdAt.localeCompare(x.createdAt)) })) },
     { verb: 'GET', pattern: /^\/api\/admin\/control-plane\/staff\/(\d+)$/, feed: 'cp-staff-detail', answer: control('staff.view', (m) => {
       const s = staff.find((x) => x.id === Number(m[1]));
