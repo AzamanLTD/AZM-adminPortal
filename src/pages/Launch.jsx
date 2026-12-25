@@ -1,9 +1,10 @@
 /**
  * Launch and features (/launch): the launch edition, which features the app
- * shows as "coming soon", and how many people asked to be told about each.
+ * shows as "coming soon", how customers pay, and how many people asked to be
+ * told about each feature.
  *
  *   GET /api/early-access/admin/launch-edition   platform.settings
- *   PUT /api/early-access/admin/launch-edition   { launchEdition?, lockedFeatures? }   audited
+ *   PUT /api/early-access/admin/launch-edition   { launchEdition?, lockedFeatures?, moneyPhase? }   audited
  *   GET /api/early-access/admin/summary          the waiting list, counts only
  *
  * The page shows what the server sent. A change is confirmed first, and is
@@ -22,7 +23,7 @@ import { useRights } from '@/components/compliance/useRights';
 import { SectionHead } from '@/components/system/parts';
 import { readAs, useRead } from '@/lib/readers/ops.hooks';
 import { count } from '@/lib/readers/ops';
-import { FEATURES, readLaunch, readWaiting } from '@/lib/readers/controls';
+import { FEATURES, MONEY_PHASES, readLaunch, readWaiting } from '@/lib/readers/controls';
 import { sayCode } from '@/lib/codeWords';
 
 const KEY = ['ops', 'launch-edition'];
@@ -31,12 +32,23 @@ const nameOf = (f) => FEATURES[f]?.label || sayCode(f);
 /**
  * What one press would send, and what it means for people using the app.
  * @param {NonNullable<ReturnType<typeof readLaunch>>} setting
- * @param {{ kind: 'edition' } | { kind: 'feature', key: string }} change
+ * @param {{ kind: 'edition' } | { kind: 'feature', key: string } | { kind: 'money', phase: number }} change
  */
 export function changeFor(setting, change) {
+  if (change.kind === 'money') {
+    const to = MONEY_PHASES.find((p) => p.phase === change.phase);
+    const forward = change.phase > (setting.money?.chosen ?? 1);
+    return {
+      body: { moneyPhase: change.phase }, danger: true, title: `${to?.label}?`,
+      words: forward
+        ? `${to?.what} Every app and portal follows from the next time it opens. Each payment still needs its own switch and checks. Go through the checklist of the phase register first.`
+        : `${to?.what} Payments of the later step stop for new bills. Money already on its way is still released or given back.`,
+      action: 'Change how customers pay',
+    };
+  }
   if (change.kind === 'edition') {
     return setting.on
-      ? { body: { launchEdition: false }, danger: true, title: 'Open every feature?', words: `Everyone will be able to use ${setting.locked.map(nameOf).join(', ') || 'every feature'} from the next time the app opens. Do this only when each one is ready and allowed.`, action: 'Open every feature' }
+      ? { body: { launchEdition: false }, danger: true, title: 'Open every feature?', words: `Everyone will be able to use ${setting.locked.map(nameOf).join(', ') || 'every feature'} from the next time the app opens. This shows the pages; it does not change how customers pay. Do it only when each one is ready and allowed.`, action: 'Open every feature' }
       : { body: { launchEdition: true }, danger: false, title: 'Go back to the launch edition?', words: `${setting.locked.map(nameOf).join(', ') || 'No feature'} will show as “coming soon” from the next time the app opens.`, action: 'Turn the launch edition on' };
   }
   const locked = setting.locked.includes(change.key);
@@ -51,6 +63,7 @@ export function changeFor(setting, change) {
 export function confirmed(saved, body) {
   if (!saved) return false;
   if ('launchEdition' in body && saved.on !== body.launchEdition) return false;
+  if ('moneyPhase' in body && saved.money?.chosen !== body.moneyPhase) return false;
   return !('lockedFeatures' in body) || (saved.locked.length === body.lockedFeatures.length && body.lockedFeatures.every((f) => saved.locked.includes(f)));
 }
 
@@ -90,7 +103,7 @@ export default function Launch() {
                 <div className="i-row sys-wrap">
                   <div className="i-row__main">
                     <div className="i-row__title">Launch edition</div>
-                    <div className="i-row__meta">{s.on ? 'On. The features marked “coming soon” below are closed to everyone.' : 'Off. Every feature is open to everyone.'}</div>
+                    <div className="i-row__meta">{s.on ? 'On. The features marked “coming soon” below are closed to everyone.' : 'Off. Every feature is shown to everyone. How customers pay is set below.'}</div>
                   </div>
                   <div className="i-row__end">
                     <Tag tone={s.on ? 'ok' : 'warn'}>{s.on ? 'On' : 'Off'}</Tag>
@@ -121,6 +134,32 @@ export default function Launch() {
                     })}
                   </div>
                   {waiting.failed && <ReadFailed inline error={waiting.error} what="the waiting list" onRetry={() => waiting.refetch()} />}
+                </CardBody></Card>
+              </section>
+
+              <section className="i-section">
+                <SectionHead title="How customers pay" lede="The app and the portals follow this. It allows nothing by itself: every payment keeps its own switch and checks." />
+                <Card><CardBody style={{ padding: '4px 20px' }}>
+                  {!s.money ? <p className="i-small" style={{ padding: '14px 0', margin: 0 }}>This server does not report it yet. Customers pay the business directly.</p> : (
+                    <div className="i-rows">
+                      {MONEY_PHASES.map(({ phase, label, what }) => {
+                        const now = s.money.now === phase;
+                        const ready = phase <= s.money.highest;
+                        return (
+                          <div className="i-row sys-wrap" key={phase} data-testid={`money-${phase}`}>
+                            <div className="i-row__main">
+                              <div className="i-row__title">{phase}. {label}</div>
+                              <div className="i-row__meta">{what}{ready ? '' : ' Not built into this server release.'}</div>
+                            </div>
+                            <div className="i-row__end">
+                              <Tag tone={now ? 'ok' : 'neutral'}>{now ? 'Now' : ready ? 'Can be chosen' : 'Later'}</Tag>
+                              {may && ready && s.money.chosen !== phase && <Button size="sm" onClick={() => open({ kind: 'money', phase })}>Choose</Button>}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </CardBody></Card>
               </section>
             </>
