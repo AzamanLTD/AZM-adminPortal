@@ -618,6 +618,27 @@ export function readTwoFactorStatus(res) {
 }
 
 /**
+ * GET /api/security/2fa/backup-codes → { success, authenticatorOn, left, total, madeAt }
+ * How many backup codes are left, or null for an answer without that.
+ * @param {unknown} res
+ */
+export function readBackupCodesLeft(res) {
+  return isObj(res) ? num(res.left) : null;
+}
+
+/**
+ * The codes themselves, in the one answer that carries them: POST
+ * /api/security/2fa/backup-codes, and /2fa/verify when it turns the
+ * authenticator on. null when it has none (an older server).
+ * @param {unknown} res
+ * @returns {string[] | null}
+ */
+export function readBackupCodes(res) {
+  const codes = isObj(res) && Array.isArray(res.backupCodes) ? res.backupCodes : [];
+  return codes.length > 0 && codes.every((c) => typeof c === 'string' && c) ? codes : null;
+}
+
+/**
  * POST /api/security/2fa/setup → { success, message, secret, qrCodeDataURL }
  * (the admin route /api/admin/2fa/setup sends the picture as `qrCode`).
  * @param {unknown} res

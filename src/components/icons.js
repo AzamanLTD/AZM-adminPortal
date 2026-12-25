@@ -3,6 +3,7 @@ import {
   ActivityIcon as HActivity,
   AlertCircleIcon as HAlertCircle,
   Alert02Icon as HAlertTriangle,
+  AppleIcon as HApple,
   ArrowDownIcon as HArrowDown,
   ArrowDownRightIcon as HArrowDownRight,
   ArrowDownToLineIcon as HArrowDownToLine,
@@ -60,6 +61,7 @@ import {
   GaugeIcon as HGauge,
   GiftIcon as HGift,
   GlobeIcon as HGlobe,
+  GoogleIcon as HGoogle,
   HandIcon as HHand,
   HandCoinsIcon as HHandCoins,
   HistoryIcon as HHistory,
@@ -178,6 +180,7 @@ function make(data, displayName) {
 export const Activity = make(HActivity, 'Activity');
 export const AlertCircle = make(HAlertCircle, 'AlertCircle');
 export const AlertTriangle = make(HAlertTriangle, 'AlertTriangle');
+export const Apple = make(HApple, 'Apple');
 export const ArrowDown = make(HArrowDown, 'ArrowDown');
 export const ArrowDownRight = make(HArrowDownRight, 'ArrowDownRight');
 export const ArrowDownToLine = make(HArrowDownToLine, 'ArrowDownToLine');
@@ -235,6 +238,7 @@ export const FlaskConical = make(HFlaskConical, 'FlaskConical');
 export const Gauge = make(HGauge, 'Gauge');
 export const Gift = make(HGift, 'Gift');
 export const Globe = make(HGlobe, 'Globe');
+export const Google = make(HGoogle, 'Google');
 export const Hand = make(HHand, 'Hand');
 export const HandCoins = make(HHandCoins, 'HandCoins');
 export const History = make(HHistory, 'History');

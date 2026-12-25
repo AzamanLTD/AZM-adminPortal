@@ -2,10 +2,13 @@ import React, { createContext, useState, useContext, useEffect, useCallback, use
 import api, { clearAccessToken } from './api';
 import { connectAdminSocket, disconnectAdminSocket } from './adminSocket';
 import { createRightsKeeper } from './rightsKeeper';
+import { toast } from 'sonner';
 import { readSession } from './session';
 import { queryClientInstance } from './query-client';
 import { SUPPORT_KEY, SUPPORT_ONLY } from './support';
 import { clearDrafts } from './supportDrafts';
+
+/** @typedef {{ success: boolean, message?: string, code?: string, statusCode?: number }} SignInResult */
 
 /** @typedef {{
  * user: object | null,
@@ -18,7 +21,8 @@ import { clearDrafts } from './supportDrafts';
  * rightsState?: 'loading' | 'known' | 'unknown',
  * rightsError?: string | null,
  * retryRights?: () => void,
- * login: (email: string, password: string, totpToken?: string) => Promise<{ success: boolean, message?: string, code?: string }>,
+ * login: (email: string, password: string, totpToken?: string) => Promise<SignInResult>,
+ * loginWithProvider?: (proof: { provider: string, idToken: string, password?: string, totpToken?: string }) => Promise<SignInResult>,
  * logout: () => Promise<void>,
  * navigateToLogin: () => void,
  * checkUserAuth: () => Promise<void>,
@@ -26,6 +30,13 @@ import { clearDrafts } from './supportDrafts';
  * }} AuthContextValue */
 // Exported so a harness can stand in a signed-in admin without a server.
 export const AuthContext = createContext(/** @type {AuthContextValue | null} */ (null));
+
+/** A backup code opened this session: say what is left while they can act on it. */
+function tellBackupCodeUsed(/** @type {number} */ left) {
+  const description = left > 3 ? `You have ${left} left.`
+    : `${left === 0 ? 'You have none left.' : `You have only ${left} left.`} Make new ones in System config, under Your two-step sign-in.`;
+  (left > 3 ? toast.info : toast.warning)('You signed in with a backup code', { description, duration: 12_000 });
+}
 
 /** @type {import('./rightsKeeper').RightsSnapshot} */
 const NOT_READ = { state: 'loading', role: null, permissions: null, error: null };
@@ -112,16 +123,19 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => () => keeper.current?.stop(), []);
 
-  const login = async (email, password, totpToken) => {
+  const enter = async (/** @type {Promise<any>} */ asked) => {
     try {
-      const data = await api.auth.login(email, password, totpToken);
+      const data = await asked;
       if (!data.success) throw new Error(data.message || 'Login failed');
       await applySession(data);
+      if (typeof data.backupCodesLeft === 'number') tellBackupCodeUsed(data.backupCodesLeft);
       return { success: true };
     } catch (error) {
-      return { success: false, message: error.message, code: error.code };
+      return { success: false, message: error.message, code: error.code, statusCode: error.statusCode };
     }
   };
+  const login = (email, password, totpToken) => enter(api.auth.login(email, password, totpToken));
+  const loginWithProvider = (proof) => enter(api.auth.loginWithProvider(proof));
 
   const logout = async () => {
     try {
@@ -165,6 +179,7 @@ export const AuthProvider = ({ children }) => {
       rightsError: rights.error,
       retryRights,
       login,
+      loginWithProvider,
       logout,
       navigateToLogin: () => {},
       checkUserAuth: checkAuth,
