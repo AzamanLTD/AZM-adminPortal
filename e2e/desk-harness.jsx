@@ -17,6 +17,7 @@
 //   /e2e/desk-harness.html?fail=stats,kyc     those feeds answer 500 (each stand-in names its feeds)
 //   /e2e/desk-harness.html?perms=users.view   an admin whose role grants only these rights
 //                                             (absent: a legacy full ADMIN)
+//   /e2e/desk-harness.html?support#/support   someone with the support right who is not an admin
 //   /e2e/desk-harness.html?calm#/system       everything works; ?older and ?down are a server
 //                                             without the System routes, and none at all
 //
@@ -35,7 +36,8 @@ import { ThemeProvider } from '../src/lib/theme';
 import { presetLook } from '../src/lib/look/looks';
 import { TooltipProvider } from '../src/components/forge/Tooltip';
 import { ForgeLayout } from '../src/components/forge/ForgeLayout';
-import { renderAdminPage } from '../src/App.jsx';
+import { SupportPages, renderAdminPage } from '../src/App.jsx';
+import SupportShell from '../src/components/support/SupportShell';
 
 import { serve } from './standin/serve.js';
 import { opsStandIn } from './standin/ops.js';
@@ -43,11 +45,12 @@ import { complianceStandIn } from './standin/compliance.js';
 import { financeStandIn } from './standin/finance.js';
 import { systemStandIn } from './standin/system.js';
 import { controlStandIn } from './standin/control.js';
+import { supportStandIn } from './standin/support.js';
 
 const q = new URLSearchParams(window.location.search);
 const failing = new Set((q.get('fail') || '').split(',').filter(Boolean));
 const permissions = (q.get('perms') || '').split(',').filter(Boolean);
-const who = { isAdmin: true, permissions };
+const who = { isAdmin: true, permissions: q.has('support') ? ['support.desk'] : permissions };
 
 // Some routes are read by more than one area's pages. The area whose page
 // acts on the route answers it; the others' copies are left out, so one
@@ -74,6 +77,7 @@ const areas = {
   compliance: complianceStandIn(q, who),
   finance: financeStandIn(q, who),
   system: systemStandIn(q, who),
+  support: supportStandIn(q, who),
 };
 const routes = Object.entries(areas).flatMap(([area, { routes: own }]) => own.filter((route) => {
   const owner = OWNER[keyOf(route)];
@@ -99,6 +103,7 @@ const auth = {
   user: {
     id: 1, role: 'ADMIN', username: 'ops', fullName: 'Ama Owusu', email: 'ama@azaman.example',
     rights: 'known', permissions: permissions.length ? permissions : ['*'],
+    ...(q.has('support') && { role: 'USER', access: 'support', permissions: ['support.desk'] }),
   },
   isAuthenticated: true, isLoadingAuth: false, authError: null, rightsState: 'known', rightsError: null, retryRights: () => {},
   login: async () => {}, logout: () => window.alert('Signed out (harness).'),
@@ -111,7 +116,9 @@ createRoot(document.getElementById('root')).render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}>
           <ThemeProvider>
             <HashRouter>
-              <ForgeLayout renderPage={renderAdminPage} />
+              {q.has('support')
+                ? <SupportShell user={auth.user} onLogout={auth.logout}><SupportPages /></SupportShell>
+                : <ForgeLayout renderPage={renderAdminPage} />}
             </HashRouter>
           </ThemeProvider>
         </QueryClientProvider>

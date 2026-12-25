@@ -100,7 +100,7 @@ export function whoIs(user) {
  * @param {string} [props.settingsLabel]
  * @param {string} props.appearanceTo
  * @param {() => void} props.onClose        a choice was made: the menu closes
- * @param {() => void} props.onShortcuts
+ * @param {() => void} [props.onShortcuts]  absent where the frame has none
  * @param {() => void} [props.onLogout]
  */
 export function AccountMenu({
@@ -123,9 +123,11 @@ export function AccountMenu({
           <Link to={settingsTo} className="az-menu__item" onClick={onClose}><Settings size={17} strokeWidth={1.75} /> {settingsLabel}</Link>
         ) : null}
         <Link to={appearanceTo} className="az-menu__item" onClick={onClose}><Palette size={17} strokeWidth={1.75} /> Appearance</Link>
-        <button type="button" className="az-menu__item" onClick={() => { onClose(); onShortcuts(); }}>
-          <Keyboard size={17} strokeWidth={1.75} /> Keyboard shortcuts
-        </button>
+        {onShortcuts ? (
+          <button type="button" className="az-menu__item" onClick={() => { onClose(); onShortcuts(); }}>
+            <Keyboard size={17} strokeWidth={1.75} /> Keyboard shortcuts
+          </button>
+        ) : null}
       </div>
       <div className="az-menu__group">
         <p className="az-menu__label" id="az-mode-label">Theme</p>
@@ -146,7 +148,7 @@ export function AccountMenu({
   );
 }
 
-function Account({ user, role, onLogout, settingsTo, settingsLabel, appearanceTo }) {
+function Account({ user, role, onLogout, settingsTo, settingsLabel, appearanceTo, jump }) {
   const [open, setOpen] = useState(false);
   const [keys, setKeys] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
@@ -166,7 +168,7 @@ function Account({ user, role, onLogout, settingsTo, settingsLabel, appearanceTo
               settingsLabel={settingsLabel}
               appearanceTo={appearanceTo}
               onClose={() => setOpen(false)}
-              onShortcuts={() => setKeys(true)}
+              onShortcuts={jump ? () => setKeys(true) : undefined}
               onLogout={onLogout}
             />
           </m.div>
@@ -188,9 +190,10 @@ function Account({ user, role, onLogout, settingsTo, settingsLabel, appearanceTo
  * @param {any} props.user
  * @param {string} [props.role]
  * @param {() => void} props.onLogout
+ * @param {boolean} [props.jump]                    the frame has the search and the desk's keys
  */
 export function HeaderTools({
-  chip, alerts, alertsTo, appearanceTo = '/appearance', settingsTo, settingsLabel, user, role, onLogout,
+  chip, alerts, alertsTo, appearanceTo = '/appearance', settingsTo, settingsLabel, user, role, onLogout, jump = true,
 }) {
   const palette = useCommandPalette();
   const { theme, toggle } = useTheme();
@@ -199,11 +202,13 @@ export function HeaderTools({
   return (
     <>
       {chip}
-      <button type="button" className="az-search" aria-label="Search" aria-keyshortcuts={isMac() ? 'Meta+K' : 'Control+K'} onClick={() => palette?.open()}>
-        <Search size={16} strokeWidth={1.75} />
-        <span className="az-search__words">Search</span>
-        <span className="az-search__keys"><kbd className="i-kbd">{mod}</kbd><kbd className="i-kbd">K</kbd></span>
-      </button>
+      {jump ? (
+        <button type="button" className="az-search" aria-label="Search" aria-keyshortcuts={isMac() ? 'Meta+K' : 'Control+K'} onClick={() => palette?.open()}>
+          <Search size={16} strokeWidth={1.75} />
+          <span className="az-search__words">Search</span>
+          <span className="az-search__keys"><kbd className="i-kbd">{mod}</kbd><kbd className="i-kbd">K</kbd></span>
+        </button>
+      ) : null}
       {alertsTo ? (
         <Link to={alertsTo} data-tour="notification-bell" className="az-icon-btn" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}>
           <Bell size={18} strokeWidth={1.75} />
@@ -213,7 +218,7 @@ export function HeaderTools({
       <button type="button" className="az-icon-btn az-theme-btn" onClick={toggle} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
         {theme === 'dark' ? <Sun size={18} strokeWidth={1.75} /> : <Moon size={18} strokeWidth={1.75} />}
       </button>
-      <Account user={user} role={role} onLogout={onLogout} settingsTo={settingsTo} settingsLabel={settingsLabel} appearanceTo={appearanceTo} />
+      <Account user={user} role={role} onLogout={onLogout} settingsTo={settingsTo} settingsLabel={settingsLabel} appearanceTo={appearanceTo} jump={jump} />
     </>
   );
 }

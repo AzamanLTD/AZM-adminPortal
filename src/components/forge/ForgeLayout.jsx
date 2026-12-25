@@ -4,6 +4,7 @@ import { AdminDesk } from '@/components/desk/AdminDesk';
 import { CommandProvider } from '@/lib/command';
 import { useQueueCounts, badgeFor } from '@/lib/readers/queueCounts';
 import { useAuth } from '@/lib/AuthContext';
+import { doorOf, useDesk } from '@/lib/support.hooks';
 import SystemStatusRail from '@/components/forge/SystemStatusRail';
 import { Failed } from '@/components/kit';
 
@@ -37,9 +38,11 @@ export function ForgeLayout({ renderPage }) {
   const { user, logout, rightsState, rightsError, retryRights } = useAuth();
 
   // Only a count the server gave is a badge; one that failed shows none.
-  const counts = useMemo(() => Object.fromEntries(
-    Object.entries(queues).map(([key, c]) => [key, badgeFor(c)]),
-  ), [queues]);
+  const door = doorOf(useDesk());
+  const counts = useMemo(() => ({
+    ...Object.fromEntries(Object.entries(queues).map(([key, c]) => [key, badgeFor(c)])),
+    support: door.waiting,
+  }), [queues, door.waiting]);
 
   // A page as it lies in a sheet, under the notice shown while a system is degraded.
   const renderSheet = useCallback((location) => (
@@ -53,7 +56,7 @@ export function ForgeLayout({ renderPage }) {
   return (
     <CommandProvider>
       <TooltipProvider>
-        <AdminDesk counts={counts} user={user} onLogout={logout} renderPage={renderSheet} />
+        <AdminDesk counts={counts} support={door} user={user} onLogout={logout} renderPage={renderSheet} />
       </TooltipProvider>
     </CommandProvider>
   );

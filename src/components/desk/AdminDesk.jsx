@@ -35,15 +35,19 @@ export function AdminCard({ user }) {
 /**
  * @param {object} props
  * @param {Record<string, number|string|undefined>} props.counts   what is waiting, by the map's count keys (absent when not known)
+ * @param {{ listed: boolean, refusal: string|null }} [props.support]   the support desk's place on the map (lib/support.hooks doorOf)
  * @param {object} props.user
  * @param {() => void} props.onLogout
  * @param {(location: object) => import('react').ReactNode} props.renderPage
  */
-export function AdminDesk({ counts, user, onLogout, renderPage }) {
-  const nav = useMemo(() => resolveNav({ counts }), [counts]);
+export function AdminDesk({ counts, support, user, onLogout, renderPage }) {
+  const nav = useMemo(() => resolveNav({ counts, support: support?.listed }), [counts, support?.listed]);
   // A page the admin's role cannot read stays in its bar, switched off, with
   // the reason (from the rights the server sent; lib/rights).
-  const refusal = useCallback((/** @type {string} */ to) => pageRefusal(user, to), [user]);
+  // The support desk is also open to people without an admin role that names
+  // it, so whether it is refused is the server's word.
+  const deskRefusal = support?.refusal || null;
+  const refusal = useCallback((/** @type {string} */ to) => (/^\/support(\/|$)/.test(to) ? deskRefusal : pageRefusal(user, to)), [user, deskRefusal]);
   // A count this admin is refused is left off its spine by the count itself.
   const may = useCallback(() => true, []);
   return (
