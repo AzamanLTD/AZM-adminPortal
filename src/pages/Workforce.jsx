@@ -22,8 +22,7 @@ import { PageHead, StatCard, Empty, Failed, refusedBy } from '@/components/kit';
 import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
 import AzamanTeam from '@/components/system/AzamanTeam';
 
-const ADMIN_TYPES = ['SUPER_ADMIN', 'FINANCE_ADMIN', 'SUPPORT_ADMIN', 'COMPLIANCE_ADMIN', 'READ_ONLY_ADMIN'];
-const EMPTY_FORM = { userId: '', authorityClass: 'EMPLOYEE', adminType: 'SUPPORT_ADMIN', employeeType: '', departmentId: '', supervisorId: '' };
+const EMPTY_FORM = { userId: '', employeeType: '', departmentId: '', supervisorId: '' };
 /** @param {string|null} v */
 const tone = (v) => (v === 'ACTIVE' || v === 'ONLINE' ? 'ok' : v === 'SUSPENDED' || v === 'AWAY' ? 'warn' : v === 'INACTIVE' ? 'bad' : 'neutral');
 
@@ -82,8 +81,10 @@ export default function Workforce() {
   const create = useMutation({
     mutationFn: () => controlPlaneApi.staff.create({
       userId: Number(form.userId),
-      authorityClass: form.authorityClass,
-      ...(form.authorityClass === 'ADMIN' ? { adminType: form.adminType } : { employeeType: form.employeeType.trim() }),
+      // An administrator is not made here: this form could name one and the
+      // sign-in would still not know them. Employees only, until it does.
+      authorityClass: 'EMPLOYEE',
+      employeeType: form.employeeType.trim(),
       departmentId: form.departmentId ? Number(form.departmentId) : null,
       supervisorId: form.supervisorId ? Number(form.supervisorId) : null,
     }),
@@ -108,7 +109,7 @@ export default function Workforce() {
   });
 
   const userIdOk = /^\d+$/.test(form.userId) && Number(form.userId) > 0;
-  const formOk = userIdOk && (form.authorityClass === 'ADMIN' ? ADMIN_TYPES.includes(form.adminType) : form.employeeType.trim().length > 0);
+  const formOk = userIdOk && form.employeeType.trim().length > 0;
   const reasonOk = reason.trim().length >= 3 && reason.trim().length <= 500;
   const d = detail.data;
 
@@ -299,32 +300,14 @@ export default function Workforce() {
             <Field label="User number" required error={form.userId && !userIdOk ? 'A whole number above 0.' : undefined}>
               {({ id, invalid }) => <Input id={id} invalid={invalid} inputMode="numeric" value={form.userId} onChange={(e) => setForm({ ...form, userId: e.target.value.trim() })} />}
             </Field>
-            <Field label="Authority">
+            <Field label="Kind of employee" required hint="For example CUSTOMER_SUPPORT">
               {({ id }) => (
-                <select id={id} className="f-input" value={form.authorityClass} onChange={(e) => setForm({ ...form, authorityClass: e.target.value })}>
-                  <option value="EMPLOYEE">Employee</option>
-                  <option value="ADMIN">Administrator</option>
-                </select>
+                <>
+                  <Input id={id} list="employee-kinds" value={form.employeeType} onChange={(e) => setForm({ ...form, employeeType: e.target.value })} />
+                  <datalist id="employee-kinds">{(duties.data || []).map((x) => <option key={x.key} value={x.key} />)}</datalist>
+                </>
               )}
             </Field>
-            {form.authorityClass === 'ADMIN' ? (
-              <Field label="Kind of administrator">
-                {({ id }) => (
-                  <select id={id} className="f-input" value={form.adminType} onChange={(e) => setForm({ ...form, adminType: e.target.value })}>
-                    {ADMIN_TYPES.map((x) => <option key={x} value={x}>{words(x)}</option>)}
-                  </select>
-                )}
-              </Field>
-            ) : (
-              <Field label="Kind of employee" required hint="For example CUSTOMER_SUPPORT">
-                {({ id }) => (
-                  <>
-                    <Input id={id} list="employee-kinds" value={form.employeeType} onChange={(e) => setForm({ ...form, employeeType: e.target.value })} />
-                    <datalist id="employee-kinds">{(duties.data || []).map((x) => <option key={x.key} value={x.key} />)}</datalist>
-                  </>
-                )}
-              </Field>
-            )}
             <Field label="Department">
               {({ id }) => (
                 <select id={id} className="f-input" value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })}>

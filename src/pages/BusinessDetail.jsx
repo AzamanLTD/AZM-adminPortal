@@ -10,9 +10,8 @@
  *   PUT  /api/admin/businesses/:bizId/featured        business.manage   { featured, featuredUntil? }
  *   PUT  /api/admin/businesses/:bizId/testing         business.manage   { testing }  (TestingCard)
  *   PATCH /api/admin/businesses/:bizId/name           business.manage   { businessName }, a testing business only
- *   GET  /api/admin/businesses/:bizId/{orders,employees,hotel/…,restaurant/…,transit/…}
- *        the operations tabs: the server has none of these yet (404), and the
- *        tabs say so.
+ * Its orders, people, rooms, tables and vehicles are looked at in the business
+ * portal, where an admin opens any business; this page links there.
  * (GET /api/business/:bizId is the public profile: it hides a suspended
  * business, so the admin page does not use it.)
  */
@@ -21,18 +20,17 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  ArrowLeft, Ban, Building2, ChevronRight, Construction, Globe, MapPin, Package, RefreshCw, ShieldCheck, Star, TrendingUp, Users,
+  ArrowLeft, Ban, Building2, ChevronRight, Globe, MapPin, Package, RefreshCw, ShieldCheck, Star, TrendingUp, Users,
 } from '@/components/icons';
 import { businesses as bizApi } from '@/lib/api';
-import { Button, Card, STATUS, Segmented, Skel, Tag } from '@/components/forge';
+import { Button, Card, Skel, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { FeaturedCard } from '@/components/compliance/FeaturedCard';
 import { TestingCard, TestingTag, standingWords } from '@/components/compliance/TestingBusinesses';
 import { useRights } from '@/components/compliance/useRights';
 import {
-  CATEGORY_LABELS, CONTACTS_HIDDEN, day, failureText, findBusinessRow, isMissingRoute, moment, ownerContacts, price, readBusinessProfile,
-  readOpsList, refusalOf, usdc,
+  CATEGORY_LABELS, CONTACTS_HIDDEN, day, failureText, findBusinessRow, ownerContacts, readBusinessProfile, refusalOf, usdc,
 } from '@/lib/readers/compliance';
 import { usdcOn } from '@/lib/cryptoScope';
 import { safeUrl } from '@/lib/safeUrl';
@@ -52,11 +50,6 @@ const words = (v) => {
 /** A category as words. @param {string | null} c */
 const categoryWords = (c) => (c ? CATEGORY_LABELS[c] || words(c) : null);
 
-/** A status as a tag: the house's word for it, or the server's, as words. @param {{ status: string | null | undefined }} props */
-const StatusTag = ({ status }) => (
-  <Tag status={status || undefined}>{status && !STATUS[status] ? words(status) : undefined}</Tag>
-);
-
 /** A code a person may copy (an order reference, a plate). @param {{ children: import('react').ReactNode }} props */
 const Code = ({ children }) => <span className="i-code text-[var(--text-2)]">{children}</span>;
 
@@ -75,116 +68,8 @@ function Website({ value }) {
   );
 }
 
-/** @typedef {{ label: string, numeric?: boolean, cell: (r: any) => import('react').ReactNode }} Col */
-/** @type {Record<string, { label: string, fetch: (bizId: string) => Promise<any>, key: string, cols: Col[] }>} */
-const OPS = {
-  orders: {
-    label: 'Orders', fetch: (b) => bizApi.orders(b), key: 'orders',
-    cols: [
-      { label: 'Order', cell: (r) => <Code>{r.orderRef || r.id}</Code> },
-      { label: 'What', cell: (r) => r.title || '—' },
-      { label: 'Amount', numeric: true, cell: (r) => price(r.amountGhs, r.amountUsdc) ?? '—' },
-      { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
-      { label: 'Placed', cell: (r) => moment(r.createdAt) ?? '—' },
-    ],
-  },
-  employees: {
-    label: 'Staff', fetch: (b) => bizApi.employees(b), key: 'employees',
-    cols: [
-      { label: 'Role', cell: (r) => r.title || words(r.role) || '—' },
-      { label: 'Department', cell: (r) => words(r.department) || '—' },
-      { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
-      { label: 'Hired', cell: (r) => day(r.hireDate) ?? '—' },
-    ],
-  },
-  rooms: {
-    label: 'Rooms', fetch: (b) => bizApi.hotelRooms(b), key: 'rooms',
-    cols: [
-      { label: 'Room', cell: (r) => r.roomNumber },
-      { label: 'Type', cell: (r) => words(r.roomType) || '—' },
-      { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
-      { label: 'Night', numeric: true, cell: (r) => price(r.basePriceGhs, r.basePriceUsdc) ?? '—' },
-    ],
-  },
-  housekeeping: {
-    label: 'Housekeeping', fetch: (b) => bizApi.housekeeping(b), key: 'tasks',
-    cols: [
-      { label: 'Task', cell: (r) => words(r.taskType) || '—' },
-      { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
-      { label: 'Made', cell: (r) => moment(r.createdAt) ?? '—' },
-    ],
-  },
-  kitchen: {
-    label: 'Kitchen', fetch: (b) => bizApi.kitchenOrders(b), key: 'orders',
-    cols: [
-      { label: 'Ticket', cell: (r) => <span className="i-num">#{r.ticketNumber ?? '?'}</span> },
-      { label: 'Table', cell: (r) => r.tableNumber || '—' },
-      { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
-      { label: 'Sent', cell: (r) => moment(r.sentAt) ?? '—' },
-    ],
-  },
-  tables: {
-    label: 'Tables', fetch: (b) => bizApi.tables(b), key: 'tables',
-    cols: [
-      { label: 'Table', cell: (r) => r.label || '—' },
-      { label: 'In use', cell: (r) => (r.isActive === false ? 'No' : 'Yes') },
-    ],
-  },
-  fleet: {
-    label: 'Fleet', fetch: (b) => bizApi.fleet(b), key: 'vehicles',
-    cols: [
-      { label: 'Plate', cell: (r) => (r.licensePlate ? <Code>{r.licensePlate}</Code> : '—') },
-      { label: 'Vehicle', cell: (r) => [r.make, r.model].filter(Boolean).join(' ') || words(r.type) || '—' },
-      { label: 'Seats', numeric: true, cell: (r) => r.capacity ?? '—' },
-      { label: 'In service', cell: (r) => (r.isActive === false ? 'No' : 'Yes') },
-    ],
-  },
-  drivers: {
-    label: 'Drivers', fetch: (b) => bizApi.drivers(b), key: 'drivers',
-    cols: [
-      { label: 'Route', cell: (r) => r.routeName || '—' },
-      { label: 'Shift', cell: (r) => r.shiftLabel || '—' },
-      { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
-      { label: 'Day', cell: (r) => day(r.assignmentDate) ?? '—' },
-    ],
-  },
-  trips: {
-    label: 'Trips', fetch: (b) => bizApi.trips(b), key: 'trips',
-    cols: [
-      { label: 'Route', cell: (r) => r.routeName || `${r.origin || '?'} to ${r.destination || '?'}` },
-      { label: 'Leaves', cell: (r) => moment(r.departureAt) ?? '—' },
-      { label: 'Fare', numeric: true, cell: (r) => price(r.fareGhs, r.fareUsdc) ?? '—' },
-      { label: 'Status', cell: (r) => <StatusTag status={r.status} /> },
-    ],
-  },
-};
-/** The extra tabs a business of a category has (BusinessCategory values). */
-const VERTICAL = { HOSPITALITY: ['rooms', 'housekeeping'], FOOD_BEVERAGE: ['kitchen', 'tables'], LOGISTICS: ['fleet', 'drivers', 'trips'] };
-
-/** @param {{ bizId: string, tab: string }} props */
-function OpsPanel({ bizId, tab }) {
-  const def = OPS[tab];
-  const q = useQuery({ queryKey: ['compliance', 'business', 'ops', bizId, tab], queryFn: () => def.fetch(bizId), retry: false });
-  if (q.isLoading) return <div className="p-5"><Skel h={120} /></div>;
-  if (q.isError) {
-    return isMissingRoute(q.error)
-      ? <Empty icon={Construction} title="This is not available yet." body={`The server has no admin view of a business's ${def.label.toLowerCase()} yet.`} />
-      : <div className="p-5"><Failed inline title={failureText(q.error)} onRetry={() => q.refetch()} /></div>;
-  }
-  const rows = readOpsList(q.data, def.key);
-  if (!rows) return <div className="p-5"><Failed inline title={`The ${def.label.toLowerCase()} came back in a shape this page does not read.`} onRetry={() => q.refetch()} /></div>;
-  if (!rows.length) return <Empty icon={Package} title={`No ${def.label.toLowerCase()} yet`} />;
-  return (
-    <div className="i-table-wrap rounded-[inherit]">
-      <table className="i-table">
-        <thead><tr>{def.cols.map((c) => <th key={c.label} data-numeric={c.numeric || undefined}>{c.label}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => (
-          <tr key={r?.id ?? i}>{def.cols.map((c) => <td key={c.label} data-numeric={c.numeric || undefined}>{c.cell(r)}</td>)}</tr>
-        ))}</tbody>
-      </table>
-    </div>
-  );
-}
+/** Where a business is looked into: its own portal, opened by an admin on the picker with this business found. */
+const portalOf = (bizId) => `https://azm-business-portal.vercel.app/admin-marketplace?find=${encodeURIComponent(bizId)}`;
 
 /** One fact in a list of facts (`<dl className="i-kv">`). @param {{ label: string, value: import('react').ReactNode }} props */
 function Fact({ label, value }) {
@@ -196,7 +81,6 @@ export default function BusinessDetail() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const rights = useRights();
-  const [tab, setTab] = useState(/** @type {string | null} */ (null));
   const [dialog, setDialog] = useState(/** @type {null | 'suspend' | 'unsuspend'} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
 
@@ -255,8 +139,6 @@ export default function BusinessDetail() {
   const suspended = p ? p.isSuspended : row.isSuspended;
   const suspendReason = p ? p.suspendReason : row.suspendReason;
   const category = p?.category || null;
-  const tabs = ['orders', 'employees', ...(category && VERTICAL[category] ? VERTICAL[category] : [])];
-  const currentTab = tab && tabs.includes(tab) ? tab : tabs[0];
   const may = rights.can('business.manage');
   const owner = ownerContacts(row, rights.can('users.view'));
 
@@ -388,10 +270,12 @@ export default function BusinessDetail() {
 
       <section className="i-section" style={{ marginTop: 26 }}>
         <div className="i-section__head">
-          <div><h2 className="i-h2">Operations</h2><p className="i-section__lede">The business's day-to-day records, as its own staff see them.</p></div>
-          <Segmented ariaLabel="Operations" options={tabs.map((t) => ({ value: t, label: OPS[t].label }))} value={currentTab} onChange={setTab} />
+          <div>
+            <h2 className="i-h2">Orders, people and places</h2>
+            <p className="i-section__lede">The day-to-day records are kept in the business portal. Sign in there with this same account to look in on them.</p>
+          </div>
+          <a className="i-btn" href={portalOf(row.bizId)} target="_blank" rel="noopener noreferrer"><Globe size={16} strokeWidth={1.75} aria-hidden />Open this business</a>
         </div>
-        <Card><OpsPanel key={currentTab} bizId={bizId} tab={currentTab} /></Card>
       </section>
 
       <DecisionDialog

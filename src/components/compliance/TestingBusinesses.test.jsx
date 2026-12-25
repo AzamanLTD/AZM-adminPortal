@@ -112,7 +112,7 @@ describe('taking down', () => {
   it('both pages carry the tag, and a testing business has no featured card', () => {
     const list = { success: true, businesses: [{ ...EATS, isTesting: true, kybStatus: 'UNVERIFIED', isSuspended: false }], total: 1, page: 1, pagination: { page: 1, limit: 20, total: 1, totalPages: 1 } };
     const all = page(<Businesses />, { [JSON.stringify(['compliance', 'businesses', 1, { limit: '20' }])]: list });
-    expect(all).toMatch(/Azaman Eats<span class="f-tag f-tag--info">/);
+    expect(all).toMatch(/Azaman Eats<\/a><span class="f-tag f-tag--info">/);
     const one = page(<Routes><Route path="/businesses/:bizId" element={<BusinessDetail />} /></Routes>, {
       [JSON.stringify(['compliance', 'business', 'row', EATS.bizId])]: list,
       [JSON.stringify(['compliance', 'business', 'profile', EATS.id])]: { success: true, business: { ...EATS, user: null, locations: [], products: [], _count: {}, isFeatured: false } },

@@ -264,6 +264,17 @@ describe('Escrow readers', () => {
     expect(v.items[0].escrow.ticketName).toBe('Kente order');
     expect(v.items[0].assignedTo).toBeNull();
   });
+  it('keeps the pictures sent with a dispute, and what it is about when the server says', () => {
+    const [plain] = readEscrowDisputes(BODY).items;
+    expect(plain.pictures).toEqual([]);
+    expect(plain.about).toBeNull();
+    const [full] = readEscrowDisputes({ ...BODY, disputes: [{
+      ...BODY.disputes[0], evidenceUrls: ['https://res.cloudinary.com/a.jpg', '', 4],
+      about: { kind: 'ORDER', id: 'o1', reference: 'AZM-20261225-AB12CD', businessName: 'Kente House' },
+    }] }).items;
+    expect(full.pictures).toEqual(['https://res.cloudinary.com/a.jpg']);
+    expect(full.about).toEqual({ kind: 'ORDER', reference: 'AZM-20261225-AB12CD', businessName: 'Kente House' });
+  });
   it('does not recognise the old cursor envelope or a bare list', () => {
     expect(readEscrowDisputes({ success: true, disputes: [] })).toBeNull();
     expect(readEscrowDisputes([])).toBeNull();

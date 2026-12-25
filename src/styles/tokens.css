@@ -349,6 +349,13 @@ html { -webkit-text-size-adjust: 100%; }
 .i-btn:active { transform: scale(0.98); transition-duration: var(--t-press); }
 .i-btn:disabled { opacity: 0.45; pointer-events: none; }
 .i-btn > svg { flex: none; }
+/* Fingers get 44 points to land on, whatever size a button is drawn. */
+@media (pointer: coarse) {
+  .i-btn::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); translate: -50% -50%; }
+}
+/* The name in a row that opens: the row answers the mouse, this answers the keyboard. */
+.i-name-link { color: inherit; text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .i-name-link:hover { text-decoration: underline; text-underline-offset: 3px; } }
 
 .i-btn--primary {
   --btn-bg: var(--text); --btn-fg: var(--surface); --btn-line: var(--text);
