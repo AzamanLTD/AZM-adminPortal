@@ -235,6 +235,7 @@ body {
   transition: color var(--t-hover) var(--ease);
 }
 .f-seg button[aria-selected='true'] { color: var(--text); }
+@media (pointer: coarse) { .f-seg button { height: 40px; } }
 .f-seg__pill {
   position: absolute; inset: 0; z-index: 0; border-radius: inherit;
   background: var(--surface); box-shadow: 0 0 0 1px var(--line);

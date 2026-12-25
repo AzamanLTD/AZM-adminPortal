@@ -39,6 +39,7 @@ import { financialApi } from '@/lib/financialApi';
 import { useAuth } from '@/lib/AuthContext';
 import { useEscrowDisputeList, useEscrowStatusCounts } from '@/lib/readers/ops.hooks';
 import { money, moneyHeld, count, adminMay, escrowRulingBody, isExtremeSplit, toNumber } from '@/lib/readers/ops';
+import { safeUrl } from '@/lib/safeUrl';
 import { ReadFailed, Ago, Fact, Notice, Who, RulingChoice, sayEnum } from '@/components/ops/OpsBits';
 
 const PAGE_SIZE = 25;
@@ -56,6 +57,29 @@ const RULINGS = [
   { value: 'SPLIT', label: 'Split', desc: 'Share it by percent.' },
 ];
 const RULING_WORDS = { FULL_RELEASE: 'Released to the payee', FULL_REFUND: 'Refunded to the payer', SPLIT: 'Split' };
+
+const ABOUT = { ORDER: 'An order', RESERVATION: 'A stay or booking', TRIP: 'A trip', TABLE: 'A table', AGREEMENT: 'An agreement between two people' };
+
+/** The pictures sent with a dispute, each opened whole in its own tab. @param {{ pictures: string[] }} props */
+function Pictures({ pictures }) {
+  if (!pictures.length) return <p className="i-small" style={{ margin: 0 }}>No picture was sent with it.</p>;
+  return (
+    <ul className="flex flex-wrap gap-2" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+      {pictures.map((raw, i) => {
+        const url = safeUrl(raw);
+        if (!url) return <li key={i} className="i-small">Picture {i + 1} is not a web address, so it is not opened.</li>;
+        return (
+          <li key={i}>
+            <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open picture ${i + 1} of ${pictures.length}`}
+              style={{ display: 'block', width: 88, height: 88, borderRadius: 'var(--r3)', overflow: 'hidden', border: '1px solid var(--line)', background: 'var(--surface-sunk)' }}>
+              <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
   const qc = useQueryClient();
@@ -138,6 +162,9 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
         <div style={{ borderTop: '1px solid var(--line)', padding: 16 }} className="grid gap-5 lg:grid-cols-2">
           <div className="grid gap-4 content-start">
             <dl className="i-kv">
+              {d.about && (
+                <Fact label="About">{[ABOUT[d.about.kind] || sayEnum(d.about.kind), d.about.businessName].filter(Boolean).join(' at ')}{d.about.reference && <> <span className="i-code">{d.about.reference}</span></>}</Fact>
+              )}
               <Fact label="Held in escrow"><span className="i-num">{moneyHeld(held?.amount, held?.currency)}</span></Fact>
               <Fact label="Escrow fee"><span className="i-num">{moneyHeld(held?.fee, held?.currency)}</span></Fact>
               <Fact label="Payer (buyer)"><Who party={e?.payer} /></Fact>
@@ -150,6 +177,10 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
             <div className="i-well" style={{ padding: '12px 14px' }}>
               <p className="i-caption">Why it was disputed</p>
               <p style={{ margin: '4px 0 0', font: '400 14px/1.5 var(--font)', color: 'var(--text)' }}>{d.reason || 'No reason was given.'}</p>
+            </div>
+            <div className="grid gap-2">
+              <p className="i-caption">Pictures sent with it</p>
+              <Pictures pictures={d.pictures} />
             </div>
           </div>
 

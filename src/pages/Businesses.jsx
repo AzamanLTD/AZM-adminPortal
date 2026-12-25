@@ -14,7 +14,7 @@
  * The list sends no category and filters by none, so there is no category filter.
  */
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { keepWhilePaging } from '@/lib/readers/ops.hooks';
 import { toast } from 'sonner';
@@ -183,7 +183,7 @@ export default function Businesses() {
                   {read.rows.map((b) => (
                     <tr key={b.id} className="cursor-pointer" onClick={() => navigate(`/businesses/${encodeURIComponent(b.bizId)}`)}>
                       <td className="py-2.5">
-                        <span className="flex flex-wrap items-center gap-2 text-[14px] font-medium text-[var(--text)]">{b.businessName}{b.isTesting && <TestingTag />}</span>
+                        <span className="flex flex-wrap items-center gap-2 text-[14px] font-medium text-[var(--text)]"><Link to={`/businesses/${encodeURIComponent(b.bizId)}`} onClick={(e) => e.stopPropagation()} className="i-name-link">{b.businessName}</Link>{b.isTesting && <TestingTag />}</span>
                         <span className="i-small block whitespace-nowrap"><span className="i-code text-[var(--text-2)]">{b.bizId}</span> · since {day(b.createdAt) ?? '—'}</span>
                       </td>
                       <td className="py-2.5"><OwnerCell row={b} mayViewUsers={mayViewUsers} /></td>

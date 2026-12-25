@@ -625,6 +625,10 @@ export function readEscrowDispute(d) {
     escrowId: str(String(d.escrowId ?? '')),
     status: str(d.status),
     reason: str(d.reason),
+    // Pictures the person sent with the dispute. Kept as sent: the page opens only web addresses.
+    pictures: Array.isArray(d.evidenceUrls) ? d.evidenceUrls.filter((u) => typeof u === 'string' && u.trim()) : [],
+    // What the money was for, by the number both sides know. Null on a server that does not send it.
+    about: isObj(d.about) ? { kind: str(d.about.kind), reference: str(d.about.reference), businessName: str(d.about.businessName) } : null,
     ruling: str(d.ruling),
     rulingNotes: str(d.rulingNotes),
     payerPct: toNumber(d.payerPct),
