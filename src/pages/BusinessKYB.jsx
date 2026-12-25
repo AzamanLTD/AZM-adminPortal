@@ -17,7 +17,7 @@ import { Building2, CheckCircle2, ChevronRight, Clock, FileCheck, FileX, Refresh
 import { businessKyb, businesses } from '@/lib/api';
 import { Button, Card, CardBody, Segmented, Skel, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
-import { DocPreview } from '@/components/compliance/DocPreview';
+import { PaperPreview } from '@/components/compliance/PaperPreview';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import { countLabel, day, failureText, kybReady, readBusinessCount, readKybQueue, refusalOf } from '@/lib/readers/compliance';
@@ -88,7 +88,8 @@ export function DocumentCard({ doc, open, rights }) {
         </div>
         <DocTag status={doc.status} />
       </div>
-      <DocPreview url={doc.documentUrl} label={doc.label} />
+      <PaperPreview of={`business:${doc.id}`} url={doc.documentUrl} label={doc.label}
+        locked={may || rights.can('users.kyc_reject') ? null : 'Only somebody who decides on papers can open it.'} />
       {doc.reviewNotes && (
         <p className="rounded-[var(--r2)] bg-[var(--surface-sunk)] px-3 py-2 text-[13px] text-[var(--text-2)]">{doc.reviewNotes}</p>
       )}
