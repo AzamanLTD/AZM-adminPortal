@@ -12,7 +12,7 @@ import { CheckCircle2, Clock, Home, RefreshCw, XCircle } from '@/components/icon
 import api from '@/lib/api';
 import { Button, Card, Skel } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
-import { DocPreview } from '@/components/compliance/DocPreview';
+import { PaperPreview } from '@/components/compliance/PaperPreview';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { countLabel, day, failureText, moment, readResidencyQueue, refusalOf } from '@/lib/readers/compliance';
 
@@ -83,7 +83,7 @@ export default function ResidencyQueue() {
           <div className="grid gap-3" data-testid="residency-queue">
             {read.rows.map((r) => (
               <Card key={r.id} className="grid items-center gap-4 p-5 sm:grid-cols-[120px_1fr_auto]">
-                <DocPreview url={r.url} label={`@${r.username}: residency document`} height={84} />
+                <PaperPreview of={`residency:${r.id}`} url={r.url} label={`@${r.username}: residency document`} height={84} />
                 <div className="grid min-w-0 gap-0.5">
                   <h3 className="i-h3">@{r.username || r.id}</h3>
                   <p className="i-small truncate">{r.email || 'No email'}</p>

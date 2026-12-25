@@ -437,6 +437,12 @@ export const proofOfResidency = {
   reject: (userId, reason) => request(`/api/admin/proof-of-residency/${userId}/review`, { method: 'POST', body: JSON.stringify({ decision: 'reject', reason }) }),
 };
 
+// Identity and business papers. Each call is an opening: the server writes down
+// who asked, and the address it answers ends after five minutes.
+export const papers = {
+  link: (of) => request(`/api/papers/link?of=${encodeURIComponent(of)}`),
+};
+
 export const versionGate = {
   get: () => request('/api/admin/version-gate'),
   update: (data) => request('/api/admin/version-gate', { method: 'PUT', body: JSON.stringify(data) }),
@@ -619,6 +625,6 @@ export const expiryWindows = {
 export default {
   auth, admin, settings, feeProfiles, trades, users, kyc, withdrawals,
   payouts, vendors, tradeAccounts, warRoom, susuIncidents, susuAdmin,
-  proofOfResidency, versionGate, auditLog, aiOps, twoFactor, passwordReset,
+  proofOfResidency, papers, versionGate, auditLog, aiOps, twoFactor, passwordReset,
   businessKyb, escrow, businesses, paymentHealth, storefronts, qr, storeRewardsAdmin, expiryWindows,
 };

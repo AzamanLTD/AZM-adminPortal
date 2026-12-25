@@ -221,6 +221,12 @@ export function complianceStandIn(q, who = {}) {
   const routes = [
     // ── Business KYB ──────────────────────────────────────────────────────────
     {
+      // routes/paperRoutes.js: the signed address of one paper, for five minutes. The page takes
+      // web addresses only, so a picture of this site stands for the paper.
+      verb: 'GET', pattern: /^\/api\/papers\/link$/, feed: 'papers',
+      answer: () => ok({ success: true, url: `${location.origin}/azaman-logo.png`, kind: 'image', expiresAt: new Date(Date.now() + 300000).toISOString(), outside: false }),
+    },
+    {
       verb: 'GET', pattern: /^\/api\/admin\/business-kyb$/, feed: 'kyb',
       answer: needs(['users.view'], (_m, _b, url) => {
         const p = queryOf(url);

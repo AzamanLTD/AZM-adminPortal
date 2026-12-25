@@ -3,11 +3,11 @@
 // history across every Susu. Only Susu groups opens it.
 // GET /api/admin/susu/members/:userId (read by readSusuMember).
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, TrendingDown, Hand, FileText, Eye, Link2Off } from '@/components/icons';
+import { AlertTriangle, TrendingDown, Hand, FileText, Eye } from '@/components/icons';
 import api from '@/lib/api';
 import { usdcOn } from '@/lib/cryptoScope';
 import { readSusuMember, money } from '@/lib/readers/system';
-import { safeUrl } from '@/lib/safeUrl';
+import { PaperPreview } from '@/components/compliance/PaperPreview';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Tag, Skel } from '@/components/forge';
 import { Failed } from '@/components/kit';
 import { fmtDate, words, failMessage } from '@/components/system/parts';
@@ -101,20 +101,15 @@ export default function MemberDetailDialog({ userId, open, onOpenChange }) {
                   : (u.idNumberOnFile ? 'On file, but it could not be decrypted' : 'Not on file')}</dd>
               </dl>
               {(u.idImageFront || u.idImageBack || u.proofOfResidencyUrl) && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {[['ID front', u.idImageFront], ['ID back', u.idImageBack], ['Residency document', u.proofOfResidencyUrl]]
-                    .filter(([, href]) => href)
-                    .map(([label, raw]) => {
-                      const href = safeUrl(raw);
-                      return href
-                        ? <a key={label} href={href} target="_blank" rel="noopener noreferrer" className="f-btn f-btn--sm">{label}</a>
-                        : (
-                          <span key={label} role="status" className="i-small inline-flex items-center gap-1.5" style={{ color: 'var(--stop)' }}>
-                            <Link2Off size={16} strokeWidth={1.75} aria-hidden />
-                            {`${label}: not opened, its link is not a web address`}
-                          </span>
-                        );
-                    })}
+                <div className="grid grid-cols-3 gap-2">
+                  {[['ID front', u.idImageFront, `user:${u.id}:front`], ['ID back', u.idImageBack, `user:${u.id}:back`], ['Residency document', u.proofOfResidencyUrl, `residency:${u.id}`]]
+                    .filter(([, sent]) => sent)
+                    .map(([label, sent, of]) => (
+                      <div key={label} className="grid content-start gap-1">
+                        <PaperPreview of={of} url={sent} label={label} height={64} />
+                        <span className="i-small text-center">{label}</span>
+                      </div>
+                    ))}
                 </div>
               )}
             </div>

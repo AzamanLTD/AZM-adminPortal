@@ -26,6 +26,7 @@ import { Button, Card, Input, Segmented, Skel, Tag, TableSkeleton } from '@/comp
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import UserDetailDrawer from '@/components/UserDetailDrawer';
 import { DocPreview } from '@/components/compliance/DocPreview';
+import { PaperPreview } from '@/components/compliance/PaperPreview';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import {
@@ -196,8 +197,8 @@ function KycQueue({ query, rights }) {
               </p>
             </div>
             <div className="grid max-w-md grid-cols-2 gap-2">
-              <DocPreview url={k.idImageFront} label={`${k.legalName || k.username}: ID front`} height={110} />
-              <DocPreview url={k.idImageBack} label={`${k.legalName || k.username}: ID back`} height={110} />
+              <PaperPreview of={`user:${k.id}:front`} url={k.idImageFront} label={`${k.legalName || k.username}: ID front`} height={110} />
+              <PaperPreview of={`user:${k.id}:back`} url={k.idImageBack} label={`${k.legalName || k.username}: ID back`} height={110} />
             </div>
           </div>
           <div className="flex flex-wrap items-start gap-2 md:flex-col md:items-stretch">
@@ -279,10 +280,10 @@ function VendorQueue({ query }) {
               </div>
             </div>
             <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-4">
-              <DocPreview url={a.idImageFront} label="ID front" height={96} />
-              <DocPreview url={a.idImageBack} label="ID back" height={96} />
-              <DocPreview url={a.selfieWithId} label="Selfie with ID" height={96} />
-              <DocPreview url={a.proofOfAddress} label="Proof of address" height={96} />
+              <PaperPreview of={`application:${a.id}:front`} url={a.idImageFront} label="ID front" height={96} />
+              <PaperPreview of={`application:${a.id}:back`} url={a.idImageBack} label="ID back" height={96} />
+              <PaperPreview of={`application:${a.id}:selfie`} url={a.selfieWithId} label="Selfie with ID" height={96} />
+              <PaperPreview of={`application:${a.id}:address`} url={a.proofOfAddress} label="Proof of address" height={96} />
             </div>
           </div>
           <div className="flex flex-wrap items-start gap-2 md:flex-col md:items-stretch">

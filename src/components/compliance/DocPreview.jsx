@@ -67,10 +67,10 @@ export function DocPreview({ url, label, height = 120 }) {
 /**
  * A PDF: its name and type, and a link that opens it in a new tab. `href`
  * must already be a checked web address (lib/safeUrl).
- * @param {{ href: string, label: string, height?: number }} props
+ * @param {{ href: string, label: string, height?: number, name?: string }} props
  */
-export function PdfCard({ href, label, height = 120 }) {
-  const name = docFileName(href) || label;
+export function PdfCard({ href, label, height = 120, name: given }) {
+  const name = given || docFileName(href) || label;
   return (
     <div className="flex flex-col items-center justify-center gap-1 rounded-[var(--r2)] border border-[var(--line)] bg-[var(--surface-sunk)] px-3 py-2 text-center"
       style={{ minHeight: height }} data-testid="doc-pdf">
@@ -83,7 +83,7 @@ export function PdfCard({ href, label, height = 120 }) {
 }
 
 /** @param {{ href: string, label: string }} props */
-function NewTabLink({ href, label }) {
+export function NewTabLink({ href, label }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${label} in a new tab`}
       className="i-link inline-flex items-center gap-1 text-[13px] font-medium">
@@ -96,12 +96,12 @@ function NewTabLink({ href, label }) {
  * An image document, whole, inside the dialog. `href` must already be a
  * checked web address (lib/safeUrl). Only images are drawn here; a PDF is
  * never framed (PdfCard).
- * @param {{ href: string, label: string }} props
+ * @param {{ href: string, label: string, onError?: () => void }} props
  */
-export function DocFrame({ href, label }) {
+export function DocFrame({ href, label, onError }) {
   return (
     <div className="i-well flex min-h-[320px] items-center justify-center overflow-hidden">
-      <img src={href} alt={label} referrerPolicy="no-referrer" className="max-h-[60vh] w-auto object-contain" />
+      <img src={href} alt={label} referrerPolicy="no-referrer" onError={onError} className="max-h-[60vh] w-auto object-contain" />
     </div>
   );
 }

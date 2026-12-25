@@ -12,6 +12,7 @@
 
 import { NOT_IN_CEDIS, hidesCurrency } from '../cryptoScope';
 import { mayOffer } from '../rights';
+import { safeUrl } from '../safeUrl';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' ? v : null);
@@ -401,6 +402,18 @@ export function readResidencyQueue(body) {
 }
 
 /** A document link that is a PDF (opened in a new tab, never framed or drawn). */
+/**
+ * GET /api/papers/link?of=<record>  (routes/paperRoutes.js)
+ * → { success, url, expiresAt, kind: 'image' | 'pdf', outside }
+ * Null when the address is not a web address.
+ */
+export function readPaperLink(body) {
+  if (!isObj(body)) return null;
+  const url = safeUrl(body.url);
+  if (!url) return null;
+  return { url, kind: body.kind === 'pdf' ? 'pdf' : 'image', expiresAt: str(body.expiresAt), outside: body.outside === true };
+}
+
 export const isPdf = (url) => typeof url === 'string' && /\.pdf(\?|#|$)/i.test(url);
 
 /**
