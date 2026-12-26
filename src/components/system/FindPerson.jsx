@@ -17,7 +17,7 @@ import { failMessage, fmtDate } from './parts';
 /** @param {{ person: Person, meta?: string, children?: import('react').ReactNode }} props */
 export function PersonRow({ person, meta, children }) {
   return (
-    <div className="i-row">
+    <div className={children ? 'i-row i-row--acts' : 'i-row'}>
       <Avatar name={person.name} src={person.picture} size={36} />
       <div className="i-row__main">
         <span className="i-row__title">{person.name}</span>

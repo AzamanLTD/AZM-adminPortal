@@ -447,6 +447,20 @@ export function opsStandIn(q, who = {}) {
       return ok({ success: true, data: { alerts: rows.slice(0, take) } });
     }) },
 
+    // services/auditSearch.js → GET /audit-log/search (audit.view): both logs as one
+    { verb: 'GET', pattern: /^\/api\/admin\/audit-log\/search$/, feed: 'audit', answer: adminOnly(gate('audit.view', (m, b, url) => {
+      const p = sp(url);
+      const page = int(p.get('page')) || 0;
+      const words = (p.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
+      const rows = [
+        ...s.audit.map((r) => ({ id: r.id, log: 'ACTS', action: r.action, actorId: r.actorId, actorName: r.actorName, targetType: r.targetType, targetId: r.targetId, details: r.metadata, createdAt: r.createdAt })),
+        ...s.settingsAudit.map((r) => ({ id: r.id, log: 'SETTINGS', action: r.action, actorId: r.adminId, actorName: r.adminName, targetType: r.targetType, targetId: r.targetId, details: r.changes, createdAt: r.createdAt })),
+      ].filter((r) => words.every((w) => `${r.action.replace(/_/g, ' ')} ${JSON.stringify(r)}`.toLowerCase().includes(w))
+          && (!p.get('from') || r.createdAt.slice(0, 10) >= p.get('from')) && (!p.get('to') || r.createdAt.slice(0, 10) <= p.get('to'))
+          && (!p.get('by') || r.actorId === int(p.get('by'))) && (!p.get('about') || (['USER', 'USER_RISK_TIER'].includes(r.targetType) && r.targetId === p.get('about'))))
+        .sort((a, z) => z.createdAt.localeCompare(a.createdAt));
+      return ok({ success: true, rows: rows.slice(page * 50, page * 50 + 50), more: rows.length > page * 50 + 50 });
+    })) },
     // adminController.getAuditLog → GET /audit-log/general (audit.view)
     { verb: 'GET', pattern: /^\/api\/admin\/audit-log\/general$/, feed: 'audit', answer: adminOnly(gate('audit.view', (m, b, url) => {
       const p = sp(url);

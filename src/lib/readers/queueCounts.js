@@ -15,6 +15,7 @@ import { useMemo } from 'react';
 import {
   useEscrowStatusCounts, usePendingKycCount, usePendingWithdrawalCount, useKybWaiting, useOpenDisputeCount,
 } from './ops.hooks';
+import { useAttention } from './systemView.hooks';
 
 /** @typedef {{ state: 'ready'|'loading'|'failed'|'refused', figure?: number, more?: boolean }} QueueCount */
 
@@ -37,7 +38,22 @@ export function countOf(q, ready) {
 }
 
 /**
- * @returns {Record<'disputes'|'escrow_disputes'|'kyc'|'withdrawals'|'biz_kyb', QueueCount>}
+ * One badge from the server's answer about every queue: these queues together,
+ * known only when each of them was counted.
+ * @param {{ data?: import('./systemView.hooks').Attention, isError?: boolean, error?: any }} q
+ * @param {...string} keys
+ * @returns {QueueCount}
+ */
+export function waitingIn(q, ...keys) {
+  if (!q.data) return countOf({ failed: q.isError, error: q.error }, () => null);
+  const items = keys.map((k) => q.data?.find((i) => i.key === k));
+  if (items.some((i) => i && !i.allowed)) return { state: 'refused' };
+  if (items.some((i) => !i || i.count === null)) return { state: 'failed' };
+  return { state: 'ready', figure: items.reduce((sum, i) => sum + (i?.count ?? 0), 0) };
+}
+
+/**
+ * @returns {Record<'disputes'|'escrow_disputes'|'kyc'|'withdrawals'|'biz_kyb'|'reports'|'deletions'|'paid_direct', QueueCount>}
  */
 export function useQueueCounts() {
   const disputes = useOpenDisputeCount();
@@ -45,6 +61,7 @@ export function useQueueCounts() {
   const kyc = usePendingKycCount();
   const withdrawals = usePendingWithdrawalCount();
   const kyb = useKybWaiting();
+  const attention = useAttention();
 
   return useMemo(() => ({
     disputes: countOf(disputes, () => (typeof disputes.value === 'number' ? { figure: disputes.value } : null)),
@@ -54,8 +71,11 @@ export function useQueueCounts() {
     kyc: countOf(kyc, () => (typeof kyc.value === 'number' ? { figure: kyc.value } : null)),
     withdrawals: countOf(withdrawals, () => (typeof withdrawals.value === 'number' ? { figure: withdrawals.value } : null)),
     biz_kyb: countOf(kyb, () => (kyb.value ? { figure: kyb.value.count, more: kyb.value.more } : null)),
+    reports: waitingIn(attention, 'reports'),
+    deletions: waitingIn(attention, 'deletions'),
+    paid_direct: waitingIn(attention, 'shopSaysNotPaid', 'refundsOwed'),
   }), [disputes.value, disputes.failed, escrow.value, escrow.failed, kyc.value, kyc.failed,
-    withdrawals.value, withdrawals.failed, kyb.value, kyb.failed]);
+    withdrawals.value, withdrawals.failed, kyb.value, kyb.failed, attention.data, attention.isError]);
 }
 
 /**

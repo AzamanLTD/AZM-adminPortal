@@ -76,6 +76,9 @@ describe('the map', () => {
       '/users': 'kyc',
       '/withdrawals': 'withdrawals',
       '/support': 'support',
+      '/reports': 'reports',
+      '/account-deletions': 'deletions',
+      '/paid-direct': 'paid_direct',
     });
   });
 

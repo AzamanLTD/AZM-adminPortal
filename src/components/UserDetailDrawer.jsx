@@ -5,7 +5,7 @@
  *   GET  /api/admin/users/:id/detail       users.view  → { success, data: { user, recent… } }
  *   POST /api/admin/users/:id/credit       fees.manage + Idempotency-Key   { amount (exact decimal text), reason }
  *        one key per credit until its outcome is known (lib/creditFlow)
- *   POST /api/admin/users/:id/role         users.role_change               { role }
+ *   POST /api/admin/users/:id/role         users.role_change               { role, reason }
  *   POST /api/admin/users/:id/ban          users.ban / users.unban         { action, reason? }
  *   POST /api/admin/users/:id/risk-tier    users.risk_tier                 { tier }
  *
@@ -21,6 +21,7 @@ import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Ban, Clock, Copy, Gauge, HandCoins, ShieldCheck, UserCog } from '@/components/icons';
+import { Link } from 'react-router-dom';
 import api from '@/lib/api';
 import { Button, Input, STATUS, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Skel, Tag } from '@/components/forge';
 import { Failed } from '@/components/kit';
@@ -112,6 +113,8 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   const [changed, setChanged] = useState(/** @type {Record<string, any>} */ ({}));
   const [amount, setAmount] = useState('');
   const [role, setRole] = useState('USER');
+  // Once somebody leads the team, the server sends administrators to its page.
+  const [onTeamPage, setOnTeamPage] = useState(false);
   const [banAction, setBanAction] = useState('BAN_24H');
   const [tier, setTier] = useState('STANDARD');
   // A credit sent whose outcome is not known yet: resent only as it was (same
@@ -168,9 +171,9 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
     return credit.mutateAsync(attempt).catch(() => undefined);
   };
   const changeRole = useMutation({
-    mutationFn: () => api.users.changeRole(userId, role),
+    mutationFn: /** @param {string} reason */ (reason) => api.users.changeRole(userId, role, reason),
     onSuccess: (data) => done(data?.message || 'Role changed', { role: data?.data?.newRole || role }),
-    onError: failed('users.role_change'),
+    onError: (e) => { setOnTeamPage(/** @type {any} */ (e)?.code === 'USE_AZAMAN_TEAM'); failed('users.role_change')(e); },
   });
   const ban = useMutation({
     mutationFn: /** @param {{ action: string, reason?: string }} v */ (v) => api.users.ban(userId, v.action, v.reason),
@@ -188,6 +191,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
 
   const open = (/** @type {'credit' | 'role' | 'ban' | 'unban' | 'risk'} */ d) => {
     setError(null);
+    setOnTeamPage(false);
     if (d === 'role') setRole(who.role || 'USER');
     if (d === 'risk') setTier(who.withdrawalRiskTier || 'STANDARD');
     if (d === 'ban') setBanAction('BAN_24H');
@@ -373,12 +377,15 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
             : 'They are signed out everywhere and sign in again with the new role.'}
           confirmLabel={`Make ${(ROLE_LABEL[role] || words(role) || role).toLowerCase()}`}
           tone={role === 'ADMIN' ? 'danger' : 'primary'}
+          reason="required"
+          reasonLabel="Why"
           disabled={role === who.role}
           pending={changeRole.isPending}
           error={error}
-          onConfirm={() => changeRole.mutateAsync().catch(() => undefined)}
+          onConfirm={(reason) => changeRole.mutateAsync(reason).catch(() => undefined)}
         >
-          <Segmented ariaLabel="Role" options={ROLES.map((r) => ({ value: r, label: r === who.role ? `${ROLE_LABEL[r] || r} (now)` : ROLE_LABEL[r] || r }))} value={role} onChange={setRole} />
+          <Segmented ariaLabel="Role" options={ROLES.map((r) => ({ value: r, label: r === who.role ? `${ROLE_LABEL[r] || r} (now)` : ROLE_LABEL[r] || r }))} value={role} onChange={(/** @type {string} */ r) => { setRole(r); setError(null); setOnTeamPage(false); }} />
+          {onTeamPage && <Link to="/control-plane/workforce" className="i-link">Open Staff and access</Link>}
         </DecisionDialog>
 
         <DecisionDialog

@@ -53,7 +53,8 @@ const OLDER_QUEUES = [
   { key: 'businesses', label: 'Businesses waiting to be verified', needs: 'users.view', ask: (r) => r.businessKyb({ status: 'PENDING', limit: 50 }), read: R.readKybWaiting },
 ];
 
-/** @returns {Promise<NonNullable<ReturnType<typeof readAttention>>>} */
+/** @typedef {NonNullable<ReturnType<typeof readAttention>>} Attention */
+/** @returns {Promise<Attention>} */
 export async function fetchAttention(api = { admin, opsReads, reconciliation }) {
   try {
     const items = readAttention(await api.admin.systemAttention());
@@ -80,10 +81,16 @@ export async function fetchAttention(api = { admin, opsReads, reconciliation }) 
 const every = (ms) => (/** @type {any} */ query) => (query.state.error?.statusCode === 403 ? false : ms);
 const live = /** @type {const} */ ({ retry: false, staleTime: 0, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
 
+/** What is waiting in each queue: the System page, the To do list and the menu's badges read the same answer. */
+export function useAttention() {
+  const active = usePaneActive();
+  return useQuery({ queryKey: ['ops', 'system-attention'], queryFn: () => fetchAttention(), ...live, enabled: active, refetchInterval: every(ATTENTION_POLL_MS) });
+}
+
 export function useSystemView() {
   const active = usePaneActive();
   const overview = useQuery({ queryKey: ['ops', 'system-overview'], queryFn: () => fetchOverview(), ...live, enabled: active, refetchInterval: every(OVERVIEW_POLL_MS) });
-  const attention = useQuery({ queryKey: ['ops', 'system-attention'], queryFn: () => fetchAttention(), ...live, enabled: active, refetchInterval: every(ATTENTION_POLL_MS) });
+  const attention = useAttention();
   // Asked only while the overview fails for a reason that is not this admin's rights.
   const broken = overview.isError && /** @type {any} */ (overview.error)?.statusCode !== 403;
   const reach = useQuery({ queryKey: ['ops', 'readiness'], queryFn: () => admin.readiness(), ...live, enabled: active && broken, refetchInterval: OVERVIEW_POLL_MS });

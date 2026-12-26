@@ -318,15 +318,15 @@ export function useResidencyFeed() {
 // ── Audit log ────────────────────────────────────────────────────────────────
 
 /**
- * @param {'general'|'settings'} kind
+ * @param {'search'|'general'|'settings'} kind   both logs as one, or one of them
  * @param {number} page
- * @param {{ action?: string, targetType?: string, actor?: string }} filters
+ * @param {Record<string, string>} filters   for a search the server's own names: q, from, to, by, about
  */
 export function useAuditPage(kind, page, filters) {
   const queryKey = ['admin', 'audit-log', 'ops', kind, page, filters];
   return useRead(useQuery({
     queryKey,
-    queryFn: () => (kind === 'general'
+    queryFn: () => (kind === 'search' ? read(() => opsReads.auditSearch({ page: page - 1, ...filters }), R.readAuditSearch, 'the audit log') : kind === 'general'
       ? read(() => opsReads.generalAuditLog({ page, limit: 50, action: filters.action, targetType: filters.targetType, actorId: filters.actor }), R.readGeneralAudit, 'the audit log')
       : read(() => opsReads.settingsAuditLog({ page, limit: 50, action: filters.action, targetType: filters.targetType, adminId: filters.actor }), R.readSettingsAudit, 'the settings log')),
     placeholderData: keepWhilePaging(queryKey, 4),

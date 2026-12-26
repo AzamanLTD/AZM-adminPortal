@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { everyDay, kindWord, methodWord, periodDays, readPaidRefunds, readPaidRows, readPaidTotals } from '@/lib/readers/paidDirect';
+import { answerWord, becauseWord, everyDay, kindWord, methodWord, periodDays, readPaidHistory, readPaidProblems, readPaidRefunds, readPaidRows, readPaidTotals } from '@/lib/readers/paidDirect';
 import { verticalFigures } from '@/lib/overview';
 
 const sum = (payments, amountGhs) => ({ payments, amountGhs });
@@ -18,8 +18,12 @@ const TOTALS = {
 };
 
 const h = vi.hoisted(() => ({ query: {} }));
+vi.mock('@/components/forge', async (importOriginal) => {
+  const Pass = (/** @type {any} */ { children }) => children ?? null;
+  return { .../** @type {any} */ (await importOriginal()), Dialog: Pass, DialogContent: Pass, DialogHeader: Pass, DialogTitle: Pass, DialogDescription: Pass, DialogFooter: Pass };
+});
 vi.mock('@tanstack/react-query', async (importOriginal) => ({ .../** @type {any} */ (await importOriginal()), useQuery: () => h.query }));
-const { default: PaidDirect } = await import('./PaidDirect');
+const { default: PaidDirect, BillHistory } = await import('./PaidDirect');
 const draw = (query) => { h.query = { data: undefined, error: null, isPending: false, isError: false, isFetching: false, refetch: () => {}, ...query }; return renderToStaticMarkup(<MemoryRouter><PaidDirect /></MemoryRouter>); };
 
 describe('reading the answers', () => {
@@ -84,5 +88,28 @@ describe('the five verticals on the Overview', () => {
     expect(f.fuel.paid).toEqual({ payments: 0, amountGhs: '0.00' });
     expect(verticalFigures(undefined, { failed: true }).eat.paid).toBe(null);
     expect(verticalFigures(undefined).shop.paid).toBe(null);
+  });
+});
+
+describe('a payment the business says did not come', () => {
+  const PROBLEM = { kind: 'ORDER', billId: 'o-9', reference: 'AZM-1', settled: false, amountGhs: '250.00', receivedGhs: '40.00', method: 'MOMO', proofs: 2, answer: { reason: 'LESS', note: 'Only 40', at: '2026-12-24T10:00:00.000Z' }, business: { bizId: 'BIZ-1', name: 'Osu Kitchen' }, customer: { username: 'efua' } };
+  it('keeps what each side said, and an unknown shape is not an empty list', () => {
+    expect(readPaidProblems({ problems: [PROBLEM], more: false }).rows[0]).toMatchObject({ amountGhs: '250.00', receivedGhs: '40.00', reason: 'LESS', note: 'Only 40', customer: 'efua' });
+    expect(answerWord('LESS')).toBe('Less came');
+    expect(becauseWord('MOMO')).toBe('Mobile money');
+    expect(readPaidProblems({ problems: [{ billId: 'a' }] })).toBe(null);
+    expect(readPaidProblems({})).toBe(null);
+  });
+  it('a server that does not count them shows no card for them, never a 0', () => {
+    expect(draw({ data: readPaidTotals(TOTALS) })).not.toContain('paid-problems');
+    expect(draw({ data: readPaidTotals({ ...TOTALS, problems: { payments: 2, amountGhs: '310.00' } }) })).toContain('310.00');
+  });
+  it('the record says when a step of it was changed later', () => {
+    const steps = [{ hash: 'a', username: 'efua', action: 'PROOF_SENT', amount: '250.00', reason: 'PICTURE', at: '2026-12-24T09:00:00.000Z' }];
+    const story = (intact) => { h.query = { data: readPaidHistory({ reference: 'AZM-1', intact, history: steps }), isPending: false, isError: false, error: null, refetch: () => {} }; return renderToStaticMarkup(<MemoryRouter><BillHistory kind="ORDER" billId="o-9" title="AZM-1" onClose={() => {}} /></MemoryRouter>); };
+    expect(story(true)).toContain('Customer sent proof');
+    expect(story(true)).not.toContain('was changed after');
+    expect(story(false)).toContain('was changed after it was written');
+    expect(readPaidHistory({ history: steps })).toBe(null);
   });
 });

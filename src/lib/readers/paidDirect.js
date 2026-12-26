@@ -1,7 +1,8 @@
 // src/lib/readers/paidDirect.js
 // =============================================================================
 // Reads what businesses confirmed as received straight from their customers
-// (GET /api/admin/outside-payments/{totals,rows}, GET /api/admin/outside-refunds).
+// (GET /api/admin/outside-payments/{totals,rows,problems,:kind/:id/history},
+// GET /api/admin/outside-refunds).
 // None of this money passed through Azaman.
 //
 // Each returns null for an answer it does not recognise, so a page shows a
@@ -39,7 +40,7 @@ export function readPaidTotals(body) {
   if (!businesses.every(Boolean)) return null;
   return {
     from: body.from, to: body.to, confirmed, takenBack: sumOf(body.confirmed.takenBack),
-    waiting: sumOf(body.unconfirmed), owed: sumOf(body.refundsOwed),
+    waiting: sumOf(body.unconfirmed), owed: sumOf(body.refundsOwed), problems: sumOf(body.problems),
     byDay, byVertical, byMethod, businesses, at: when(body.generatedAt),
   };
 }
@@ -62,6 +63,33 @@ export function readPaidRefunds(body) {
   return rows.every(Boolean) ? { rows, more: body.more === true } : null;
 }
 
+/** Paid, the customer says, and the business says it did not come or came short. */
+export function readPaidProblems(body) {
+  if (!isObj(body) || !Array.isArray(body.problems)) return null;
+  const rows = body.problems.map((r) => (isObj(r) && str(r.billId) && str(r.kind) && toNumber(r.amountGhs) !== null ? {
+    id: `${r.kind}-${r.billId}`, kind: r.kind, billId: r.billId, reference: str(r.reference), settled: r.settled === true,
+    amountGhs: r.amountGhs, receivedGhs: r.receivedGhs ?? null, method: str(r.method), proofs: Number.isInteger(r.proofs) ? r.proofs : null, picture: r.proofHasPicture === true,
+    sentAt: when(r.sentAt), reason: str(r.answer?.reason), note: str(r.answer?.note), answeredAt: when(r.answer?.at),
+    bizId: str(r.business?.bizId), business: str(r.business?.name), customer: str(r.customer?.username),
+  } : null));
+  return rows.every(Boolean) ? { rows, more: body.more === true } : null;
+}
+
+/** Everything that happened to one bill, oldest first. `intact` false: a row was changed after it was written. */
+export function readPaidHistory(body) {
+  if (!isObj(body) || !Array.isArray(body.history) || typeof body.intact !== 'boolean') return null;
+  return {
+    reference: str(body.reference), intact: body.intact,
+    steps: body.history.filter(isObj).map((h, i) => ({ id: str(h.hash) || String(i), who: str(h.username), action: str(h.action) || '—', amountGhs: h.amount ?? null, reason: str(h.reason), at: when(h.at) })),
+  };
+}
+
+const ANSWER_WORDS = { NOT_RECEIVED: 'It did not come', LESS: 'Less came', MORE: 'More came', OTHER: 'Something else' };
+const STEP_WORDS = {
+  ISSUED: 'Bill made', DETAILS_SHOWN: 'Customer saw how to pay', PROOF_SENT: 'Customer sent proof', LATE_PROOF_SENT: 'Customer sent proof after the bill was closed',
+  NUDGED: 'Business reminded', CONFIRMED: 'Business said it came', PROBLEM: 'Business said there is a problem', RELEASED: 'Bill closed by Azaman',
+  REFUND_OWED: 'Money to be given back', REFUND_SENT: 'Business sent it back', REFUND_RECEIVED: 'Customer got it back', REFUND_MISSING: 'Customer says it did not come back',
+};
 const VERTICAL_WORDS = { EAT: 'Eat', SHOP: 'Shop', STAY: 'Stay', RIDE: 'Ride', FUEL: 'Fuel' };
 const KIND_WORDS = { INVOICE: 'Invoice', TABLE: 'Table bill', TABLE_SHARE: 'Part of a table bill', ORDER: 'Order', STAY: 'Stay', SEAT: 'Seat' };
 const METHOD_WORDS = { MOMO: 'Mobile money', BANK: 'Bank', CASH: 'Cash', UNKNOWN: 'Not said' };
@@ -69,6 +97,10 @@ const plain = (words) => (v) => words[v] || (v ? v.charAt(0) + v.slice(1).toLowe
 export const verticalWord = plain(VERTICAL_WORDS);
 export const kindWord = plain(KIND_WORDS);
 export const methodWord = plain(METHOD_WORDS);
+export const answerWord = plain(ANSWER_WORDS);
+/** The word beside a step: the answer given, how it was paid, or what kind of proof. */
+export const becauseWord = plain({ ...METHOD_WORDS, ...ANSWER_WORDS, PICTURE: 'With a picture', DETAILS: 'Without a picture' });
+export const stepWord = plain(STEP_WORDS);
 
 /** The days of a period that ends today. Ghana's days are UTC days. */
 export function periodDays(days, now = Date.now()) {

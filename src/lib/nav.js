@@ -85,10 +85,10 @@ export const DOMAINS = [
       ] },
       { id: 'users', label: 'Users and KYC', icon: UserCheck, items: [
         { to: '/users', label: 'Users and KYC', icon: UserCheck, count: 'kyc' },
-        { to: '/account-deletions', label: 'Account deletions', icon: UserX },
+        { to: '/account-deletions', label: 'Account deletions', icon: UserX, count: 'deletions' },
       ] },
       { id: 'reports', label: 'Reports', icon: Flag, items: [
-        { to: '/reports', label: 'Reports', icon: Flag },
+        { to: '/reports', label: 'Reports', icon: Flag, count: 'reports' },
       ] },
       { id: 'residency', label: 'Residency', icon: MapPin, items: [
         { to: '/residency-queue', label: 'Residency', icon: MapPin },
@@ -99,7 +99,7 @@ export const DOMAINS = [
     id: 'money', label: 'Money', icon: Wallet, verticals: null,
     groups: [
       { id: 'paid-direct', label: 'Paid to businesses', icon: HandCoins, items: [
-        { to: '/paid-direct', label: 'Paid to businesses', icon: HandCoins },
+        { to: '/paid-direct', label: 'Paid to businesses', icon: HandCoins, count: 'paid_direct' },
       ] },
       { id: 'revenue', label: 'Revenue', icon: TrendingUp, items: [
         { to: '/profits', label: 'Revenue', icon: TrendingUp },

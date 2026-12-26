@@ -3,11 +3,13 @@
  *
  *   GET   /api/admin/reports?status=&cursor=   messages.view   each read is audited
  *   PATCH /api/admin/reports/:id               users.ban       { status, note }, audited
+ *   Opened (components/ops/OpenReport.jsx): GET /reports/:id, POST /reports/:id/act,
+ *   POST /hidden/:hideId/put-back
  *
  * A report can hold a private message, and the server records who read the
  * list, so this page never reads it by itself: only when it is opened, its
  * filter is changed, or a person presses Refresh. A decision records what was
- * done; it does not remove content or ban anyone.
+ * done; hiding, warning and banning are done in the opened report.
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -18,6 +20,7 @@ import { Button, Card, Segmented, Tag } from '@/components/forge';
 import { Empty, PageHead } from '@/components/kit';
 import { Flag, RefreshCw } from '@/components/icons';
 import { Ago, Fact, ReadFailed, Who, sayEnum } from '@/components/ops/OpsBits';
+import OpenReport from '@/components/ops/OpenReport';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import { readAs } from '@/lib/readers/ops.hooks';
@@ -33,13 +36,13 @@ const STATUS_WORDS = Object.fromEntries(FILTERS.map((f) => [f.value, f.label]));
 /** What each decision asks and says. */
 export const DECISIONS = {
   REVIEWING: { button: 'Start checking', title: 'Start checking this report?', body: 'It moves to “Being checked”, so other admins know someone has it.', reason: /** @type {const} */ ('optional') },
-  ACTIONED: { button: 'Mark as acted on', title: 'Mark this report as acted on?', body: 'Use this once you have done something about it, such as banning the person. This only records it: it does not remove anything or ban anyone.', reason: /** @type {const} */ ('required') },
+  ACTIONED: { button: 'Mark as acted on', title: 'Mark this report as acted on?', body: 'Use this for something done elsewhere. This only records it. To hide it or ban the person, open the report instead.', reason: /** @type {const} */ ('required') },
   DISMISSED: { button: 'Dismiss', title: 'Dismiss this report?', body: 'Use this when nothing is wrong with what was reported. The person who reported it is not told.', reason: /** @type {const} */ ('required') },
 };
 const NEXT = { OPEN: ['REVIEWING', 'ACTIONED', 'DISMISSED'], REVIEWING: ['ACTIONED', 'DISMISSED'], ACTIONED: ['REVIEWING'], DISMISSED: ['REVIEWING'] };
 
-/** One report. @param {{ report: NonNullable<ReturnType<typeof readReports>>['items'][number], may: boolean, onDecide: (status: string) => void }} props */
-export function ReportCard({ report: r, may, onDecide }) {
+/** One report. @param {{ report: NonNullable<ReturnType<typeof readReports>>['items'][number], may: boolean, onDecide: (status: string) => void, onOpen?: () => void }} props */
+export function ReportCard({ report: r, may, onDecide, onOpen }) {
   return (
     <Card className="grid gap-3 p-5" data-testid={`report-${r.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -47,7 +50,10 @@ export function ReportCard({ report: r, may, onDecide }) {
           <h2 className="i-h3">{sayEnum(r.reason) || 'No reason given'}</h2>
           <p className="i-small" style={{ margin: '2px 0 0' }}>{sayEnum(r.type) || 'Something'} · reported by <Who party={r.reporter} fallback="someone who has left" /> · <Ago iso={r.createdAt} /></p>
         </div>
-        <Tag tone={TONE[r.status] || 'neutral'}>{STATUS_WORDS[r.status] || 'Not known'}</Tag>
+        <span className="flex flex-wrap gap-2">
+          {r.hidden && <Tag tone="info">Hidden</Tag>}
+          <Tag tone={TONE[r.status] || 'neutral'}>{STATUS_WORDS[r.status] || 'Not known'}</Tag>
+        </span>
       </div>
       {r.details && <p className="i-text" style={{ margin: 0, overflowWrap: 'anywhere' }}>“{r.details}”</p>}
       <dl className="i-kv">
@@ -57,7 +63,8 @@ export function ReportCard({ report: r, may, onDecide }) {
         {r.reviewedAt && <Fact label="Decided"><Ago iso={r.reviewedAt} /> by <Who party={r.reviewedBy} /></Fact>}
       </dl>
       <div className="flex flex-wrap items-center gap-2">
-        {may && (NEXT[r.status] || []).map((s) => <Button key={s} size="sm" variant={s === 'ACTIONED' ? 'primary' : 'secondary'} onClick={() => onDecide(s)}>{r.status === 'ACTIONED' || r.status === 'DISMISSED' ? 'Open again' : DECISIONS[s].button}</Button>)}
+        {onOpen && <Button size="sm" variant="primary" onClick={onOpen}>Open</Button>}
+        {may && (NEXT[r.status] || []).map((s) => <Button key={s} size="sm" onClick={() => onDecide(s)}>{r.status === 'ACTIONED' || r.status === 'DISMISSED' ? 'Open again' : DECISIONS[s].button}</Button>)}
         {r.about?.username && <Link to={`/users?q=${encodeURIComponent(r.about.username)}`} className="i-link">Open this person</Link>}
       </div>
     </Card>
@@ -68,10 +75,11 @@ export default function Reports() {
   const [status, setStatus] = useState('OPEN');
   const [asking, setAsking] = useState(/** @type {null | { id: string, status: string }} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
+  const [opened, setOpened] = useState(/** @type {string | null} */ (null));
   const rights = useRights();
   const qc = useQueryClient();
   const list = useInfiniteQuery({
-    queryKey: ['ops', 'content-reports', status],
+    queryKey: ['ops', 'content-reports', 'list', status],
     initialPageParam: /** @type {string | undefined} */ (undefined),
     queryFn: ({ pageParam }) => readAs(() => contentReports.list({ status, cursor: pageParam }), readReports, 'the reports'),
     getNextPageParam: (last) => last.next || undefined,
@@ -110,12 +118,14 @@ export default function Reports() {
             : rows.length === 0 ? <Card><Empty icon={Flag} title={status === 'OPEN' ? 'No report is waiting' : `None ${STATUS_WORDS[status].toLowerCase()}`} body="When a member reports a person or something they saw, it appears here." /></Card>
               : (
                 <div className="space-y-3">
-                  {rows.map((r) => <ReportCard key={r.id} report={r} may={may} onDecide={(s) => { setError(null); setAsking({ id: r.id, status: s }); }} />)}
+                  {rows.map((r) => <ReportCard key={r.id} report={r} may={may} onDecide={(s) => { setError(null); setAsking({ id: r.id, status: s }); }}
+                    onOpen={r.hidden === undefined ? undefined : () => setOpened(r.id)} />)}
                   {list.isError && <ReadFailed inline error={list.error} what="more reports" onRetry={() => list.fetchNextPage()} />}
                   {list.hasNextPage && <div className="flex justify-center"><Button loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>Show more reports</Button></div>}
                 </div>
               )}
 
+      {opened && <OpenReport reportId={opened} rights={rights} onClose={() => setOpened(null)} />}
       <DecisionDialog open={Boolean(ask)} onClose={() => setAsking(null)} title={ask?.title || ''} body={ask?.body} reason={ask?.reason || null}
         reasonLabel="Note for other admins" maxLength={1000} confirmLabel={ask?.button || ''} pending={decide.isPending} error={error}
         onConfirm={(note) => (asking ? decide.mutateAsync({ ...asking, note }).catch(() => undefined) : undefined)} />

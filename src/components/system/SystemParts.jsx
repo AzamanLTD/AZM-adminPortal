@@ -59,6 +59,26 @@ export function SystemHead({ line, nodes, tier, beat, updated, onNode }) {
 
 const QUEUE_SAYS = { absent: 'Not on this server yet', unread: 'Not counted' };
 
+/** A queue with somebody waiting: what, since when, how many, and the page where it is handled. @param {{ queue: ReturnType<typeof import('@/lib/systemView').queueLines>[number] }} props */
+export function QueueRow({ queue: q }) {
+  return (
+    <Link to={q.to || '/'} className="i-row i-row--link" data-testid={`system-queue-${q.key}`}>
+      <span className="i-row__main">
+        <span className="i-row__title">{q.label}</span>
+        {(q.oldestAt || q.note) && (
+          <span className="i-row__meta">
+            {q.oldestAt && <Ago iso={q.oldestAt} prefix="Oldest from " />}{q.oldestAt && q.note ? ' · ' : ''}{q.note}
+          </span>
+        )}
+      </span>
+      <span className="i-row__end">
+        <Tag tone="warn"><span className="i-num">{count(q.count)}{q.more ? '+' : ''}</span> waiting</Tag>
+        <ChevronRight size={16} strokeWidth={1.75} className="sys-go" aria-hidden />
+      </span>
+    </Link>
+  );
+}
+
 /**
  * What a person must act on: the system's own problems first, then each queue
  * with someone waiting, then the ones that could not be counted.
@@ -87,22 +107,7 @@ export function NeedsYou({ problems, queues, loading, onSection }) {
                   </span>
                 </button>
               ))}
-              {waiting.map((q) => (
-                <Link key={q.key} to={q.to || '/'} className="i-row i-row--link" data-testid={`system-queue-${q.key}`}>
-                  <span className="i-row__main">
-                    <span className="i-row__title">{q.label}</span>
-                    {(q.oldestAt || q.note) && (
-                      <span className="i-row__meta">
-                        {q.oldestAt && <Ago iso={q.oldestAt} prefix="Oldest from " />}{q.oldestAt && q.note ? ' · ' : ''}{q.note}
-                      </span>
-                    )}
-                  </span>
-                  <span className="i-row__end">
-                    <Tag tone="warn"><span className="i-num">{count(q.count)}{q.more ? '+' : ''}</span> waiting</Tag>
-                    <ChevronRight size={16} strokeWidth={1.75} className="sys-go" aria-hidden />
-                  </span>
-                </Link>
-              ))}
+              {waiting.map((q) => <QueueRow key={q.key} queue={q} />)}
               {quiet.map((q) => (
                 <div key={q.key} className="i-row" data-testid={`system-queue-${q.key}`} data-state={q.state}>
                   <span className="i-row__main">

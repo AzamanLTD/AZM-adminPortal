@@ -4,10 +4,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { controlStandIn } from '../../../e2e/standin/control.js';
 import {
-  readChecksSummary, readDeletionDetail, readDeletionSettings, readDeletions, readExceptions, readHeldMoney, readLaunch, readReportSave, readReports, readStuckDeposits, readWaiting,
+  readChecksSummary, readDeletionDetail, readDeletionSettings, readDeletions, readExceptions, readHeldMoney, readLaunch, readHidden, readOpenReport, readPutBack, readReportSave, readReports, readStuckDeposits, readWaiting,
 } from './controls';
 import { changeFor, confirmed } from '@/pages/Launch';
 import { DECISIONS, ReportCard } from '@/pages/Reports';
+import { Before, ReportFiles, choicesFor } from '@/components/ops/OpenReport';
 import { erasureWords } from '@/pages/AccountDeletions';
 import { endOfDay, featuredState } from '@/components/compliance/FeaturedCard';
 
@@ -106,5 +107,39 @@ describe('small truths', () => {
     expect(featuredState(true, endOfDay('2026-12-24'), now).on).toBe(true);
     expect(featuredState(null, null, now).tag).toBe('—');
     expect(endOfDay('')).toBe(null);
+  });
+});
+
+describe('an opened report', () => {
+  const opened = () => readOpenReport(ask('GET', '/api/admin/reports/rep-2'));
+  it('holds the picture back until somebody asks for it', () => {
+    const html = renderToStaticMarkup(<ReportFiles files={opened().files} />);
+    expect(html).toContain('may be hard to look at');
+    expect(html).not.toContain('files.example');
+  });
+  it('keeps only web addresses, and knows a film from a picture', () => {
+    const files = (snapshot) => readOpenReport({ report: { id: 'x', snapshot }, history: { sameThing: 0, aboutPerson: 0, actedOn: 0, hides: [] } }).files;
+    expect(files({ photoUrls: ['javascript:alert(1)', 'https://a.example/b.jpg', null], mediaUrl: 'https://a.example/video/upload/c' }))
+      .toEqual([{ href: 'https://a.example/b.jpg', film: false }, { href: 'https://a.example/video/upload/c', film: true }]);
+  });
+  it('says what was done before, and never says 0 for what it could not read', () => {
+    expect(renderToStaticMarkup(<Before report={readOpenReport(ask('GET', '/api/admin/reports/rep-1'))} />)).toContain('4 times, 1 acted on');
+    expect(readOpenReport({ report: { id: 'x' }, history: { sameThing: null, aboutPerson: 0, actedOn: 0, hides: [] } })).toBe(null);
+    expect(readOpenReport({ report: { id: 'x' } })).toBe(null);
+  });
+  it('a hidden thing can go back, or its writer be banned; with nobody behind it there is nobody to ban', () => {
+    const names = (r) => choicesFor(r).map((c) => c.action);
+    expect(names(opened())).toEqual(['HIDE', 'HIDE_AND_WARN', 'HIDE_AND_BAN']);
+    expect(names({ ...opened(), hidden: { id: 'h', reason: null, at: null, by: null } })).toEqual(['PUT_BACK', 'HIDE_AND_BAN']);
+    expect(names({ ...opened(), about: null })).toEqual(['HIDE']);
+  });
+  it('is done only when the server says so', () => {
+    expect(readHidden({ success: true })).toBe(null);
+    expect(readHidden({ hideId: 'h', finished: true, banStatus: 'BANNED_24H' })).toEqual({ hideId: 'h', banned: true });
+    expect(readPutBack({ success: true })).toBe(null);
+  });
+  it('an older server that does not say what is hidden is not offered as open', () => {
+    expect(readReports({ reports: [{ id: 'a' }] }).items[0].hidden).toBe(undefined);
+    expect(readReports({ reports: [{ id: 'a', hidden: null }] }).items[0].hidden).toBe(null);
   });
 });

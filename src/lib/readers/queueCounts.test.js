@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { badgeFor, countOf } from './queueCounts';
+import { badgeFor, countOf, waitingIn } from './queueCounts';
 
 describe('what is waiting', () => {
   it('a count the server gave is shown, and "more" reads as N+', () => {
@@ -23,5 +23,19 @@ describe('what is waiting', () => {
     expect(countOf({ failed: true, error: { statusCode: 500 } }, () => ({ figure: 3 }))).toEqual({ state: 'failed' });
     expect(countOf({ failed: false }, () => ({ figure: 3 }))).toEqual({ state: 'ready', figure: 3 });
     expect(countOf({ failed: false }, () => null)).toEqual({ state: 'loading' });
+  });
+});
+
+describe('a badge from the answer about every queue', () => {
+  const line = (key, count, allowed = true) => /** @type {any} */ ({ key, count, allowed });
+  it('adds queues together only when each was counted', () => {
+    expect(waitingIn({ data: [line('a', 2), line('b', 1)] }, 'a', 'b')).toEqual({ state: 'ready', figure: 3 });
+    expect(waitingIn({ data: [line('a', 2), line('b', null)] }, 'a', 'b')).toEqual({ state: 'failed' });
+    expect(waitingIn({ data: [line('a', 2)] }, 'a', 'b')).toEqual({ state: 'failed' });
+  });
+  it('a queue this admin may not see is refused, and an answer that is not in is loading', () => {
+    expect(waitingIn({ data: [line('a', null, false)] }, 'a')).toEqual({ state: 'refused' });
+    expect(waitingIn({}, 'a')).toEqual({ state: 'loading' });
+    expect(waitingIn({ isError: true, error: { statusCode: 500 } }, 'a')).toEqual({ state: 'failed' });
   });
 });

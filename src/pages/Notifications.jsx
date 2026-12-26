@@ -15,6 +15,9 @@
  *   GET /api/vendor/applications?status=PENDING&limit=50    admin
  *   GET /api/admin/proof-of-residency/queue                 admin
  *
+ *   GET /api/admin/system-health/attention                  admin: the To do list,
+ *     one line for each queue with somebody waiting, the longest wait first
+ *
  * "Read" marks are kept in this browser only (they are not on the server).
  */
 import { useCallback, useMemo, useState } from 'react';
@@ -23,14 +26,17 @@ import {
   Bell, CheckCheck, ChevronDown, ChevronUp, ChevronRight, Wallet, Swords, Lock, PiggyBank,
   ShieldCheck, Store, Home, Circle, RefreshCw, CloudOff,
 } from '@/components/icons';
-import { PageHead, Empty } from '@/components/kit';
-import { Button, Card, Tag, Segmented } from '@/components/forge';
+import { PageHead, Empty, Failed } from '@/components/kit';
+import { Button, Card, CardBody, Tag, Segmented } from '@/components/forge';
 import {
   useWithdrawalFeed, useNeedsReviewFeed, useDisputeQueue, useResolutionFeed, useEscrowDisputeList,
   useSusuAlertFeed, useKycFeed, useVendorFeed, useResidencyFeed,
 } from '@/lib/readers/ops.hooks';
 import { buildFeed, failureOf, count } from '@/lib/readers/ops';
 import { Ago, Notice, sayEnum } from '@/components/ops/OpsBits';
+import { QueueRow } from '@/components/system/SystemParts';
+import { useAttention } from '@/lib/readers/systemView.hooks';
+import { queueLines } from '@/lib/systemView';
 
 const READ_KEY = 'admin_notifications_read';
 const READ_CAP = 500;
@@ -118,6 +124,41 @@ function NotificationRow({ n, onRead, onOpen }) {
   );
 }
 
+/**
+ * Every queue with somebody waiting, the longest wait first. A queue that could
+ * not be counted is named, so an empty list always means nothing is waiting.
+ * @param {{ items: import('@/lib/readers/systemView.hooks').Attention | undefined, failed: boolean, onRetry: () => void }} props
+ */
+export function ToDo({ items, failed, onRetry }) {
+  if (!items && !failed) return null;
+  const lines = queueLines(items);
+  const age = (/** @type {typeof lines[number]} */ q) => (q.oldestAt ? Date.parse(q.oldestAt) : Infinity);
+  const waiting = lines.filter((q) => q.state === 'waiting').sort((a, b) => age(a) - age(b));
+  const unread = lines.filter((q) => q.state === 'unread');
+  return (
+    <section className="i-section" aria-labelledby="to-do" data-testid="to-do" style={{ marginBottom: 32 }}>
+      <div className="i-section__head"><h2 className="i-h2" id="to-do">To do</h2></div>
+      <Card style={{ maxWidth: 860 }}>
+        {!items ? <Failed title="What is waiting could not be counted." onRetry={onRetry} />
+          : waiting.length === 0 && unread.length === 0 ? <Empty icon={CheckCheck} title="Nothing is waiting for you" />
+            : (
+              <CardBody style={{ padding: '4px 20px' }}>
+                <div className="i-rows">
+                  {waiting.map((q) => <QueueRow key={q.key} queue={q} />)}
+                  {unread.length > 0 && (
+                    <div className="i-row"><span className="i-row__main">
+                      <span className="i-row__title">Could not be counted</span>
+                      <span className="i-row__meta">{unread.map((q) => q.label).join(' · ')}</span>
+                    </span></div>
+                  )}
+                </div>
+              </CardBody>
+            )}
+      </Card>
+    </section>
+  );
+}
+
 export default function Notifications() {
   const navigate = useNavigate();
   const withdrawals = useWithdrawalFeed();
@@ -129,6 +170,7 @@ export default function Notifications() {
   const kyc = useKycFeed();
   const vendors = useVendorFeed();
   const residency = useResidencyFeed();
+  const attention = useAttention();
 
   const sources = [
     { key: 'withdrawals', label: 'Withdrawals waiting', read: withdrawals },
@@ -180,11 +222,13 @@ export default function Notifications() {
         lede="Everything waiting on an operator, gathered from each queue, most urgent first."
         actions={(
           <>
-            <Button icon={RefreshCw} onClick={() => sources.forEach((s) => s.read.refetch())}>Refresh</Button>
+            <Button icon={RefreshCw} onClick={() => { attention.refetch(); sources.forEach((s) => s.read.refetch()); }}>Refresh</Button>
             <Button icon={CheckCheck} disabled={unread === 0} onClick={() => markRead(openItems.map((n) => n.id))}>Mark all read</Button>
           </>
         )}
       />
+
+      <ToDo items={attention.data} failed={attention.isError} onRetry={() => attention.refetch()} />
 
       <div className="grid gap-3" style={{ marginBottom: failed.length > 0 || cut.length > 0 ? 24 : 0 }}>
         {failed.length > 0 && (

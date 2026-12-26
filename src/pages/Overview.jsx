@@ -66,6 +66,7 @@ const PERIODS = [
 ];
 const PERIOD_WORDS = { '24h': 'the last 24 hours', '7d': 'the last 7 days', '30d': 'the last 30 days', '90d': 'the last 90 days' };
 const VERTICAL_ICON = { eat: Utensils, shop: ShoppingBag, stay: Bed, ride: Car, fuel: Fuel };
+/** @type {Record<string, string>} */
 const EMPTY_FILTERS = {};
 
 const dayLabel = (iso) => {

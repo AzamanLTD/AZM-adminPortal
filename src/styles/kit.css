@@ -239,6 +239,13 @@ a.i-link, .i-link { color: var(--accent-ink); font-weight: 500; text-decoration:
 .i-row__meta { font: 400 var(--t-sm)/1.45 var(--font); color: var(--text-3); }
 .i-row__end { flex: none; display: flex; align-items: center; gap: var(--s-2); }
 
+/* A row with several things to press: on a phone they go under the words, not beside them. */
+@media (max-width: 640px) {
+  .i-row--acts { flex-wrap: wrap; justify-content: flex-start; }
+  .i-row--acts > .i-row__main { flex: 1 1 calc(100% - 60px); }
+  .i-row--acts > .i-row__end { flex: 1 1 100%; flex-wrap: wrap; }
+}
+
 /* Facts about one thing: a label and its value, in two columns. */
 .i-kv { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 10px var(--s-6); margin: 0; }
 .i-kv dt { font: 400 var(--t-md)/1.45 var(--font); color: var(--text-3); }
