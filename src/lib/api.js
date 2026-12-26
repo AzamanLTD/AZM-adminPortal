@@ -1,5 +1,6 @@
 import { connectAdminSocket, updateAdminSocketToken, disconnectAdminSocket } from './adminSocket';
 import { API_BASE_URL as BASE_URL } from './apiBase';
+import { askForProof, forgetProof, proofNow } from './adminProof';
 
 /**
  * Central API layer for the Admin Dashboard.
@@ -23,6 +24,7 @@ export function getAccessToken() { return accessToken; }
 
 export function clearAccessToken() {
   accessToken = null;
+  forgetProof();
   disconnectAdminSocket();
 }
 
@@ -126,6 +128,9 @@ async function request(path, options = {}) {
     headers.set('Content-Type', 'application/json');
     if (token) headers.set('Authorization', `Bearer ${token}`);
     else headers.delete('Authorization');
+    // "It is really me", for a quarter of an hour after it was answered.
+    const proof = proofNow();
+    if (proof) headers.set('X-Admin-Proof', proof);
 
     return fetchWithTimeout(path, {
       ...fetchOptions,
@@ -145,7 +150,21 @@ async function request(path, options = {}) {
     }
   }
 
-  const data = await res.json().catch(() => ({ message: res.statusText }));
+  let data = await res.json().catch(() => ({ message: res.statusText }));
+  // A grave act: the server did nothing yet and wants to know it is really this
+  // person. The box asks, and the same request goes once more.
+  if (res.status === 403 && data.code === 'ADMIN_PROOF_REQUIRED') {
+    forgetProof();
+    if (!await askForProof(Array.isArray(data.ways) ? data.ways : [])) {
+      /** @type {ApiRequestError} */
+      const error = new Error('You did not confirm it is you. Nothing was changed.');
+      error.statusCode = 403;
+      error.code = 'ADMIN_PROOF_REQUIRED';
+      throw error;
+    }
+    res = await send(accessToken);
+    data = await res.json().catch(() => ({ message: res.statusText }));
+  }
   if (!res.ok) {
     if (res.status === 401 && factorBearing) {
       /** @type {ApiRequestError} */
@@ -209,6 +228,8 @@ const opened = (data) => {
   return data;
 };
 
+const SESSION_ENDED = new Set(['TOKEN_EXPIRED', 'TOKEN_STALE']);
+
 export const auth = {
   // `totpToken` goes with it when the server answers SSO_TOTP_REQUIRED.
   login: async (email, password, totpToken) => opened(await request('/api/auth/admin-session/login', {
@@ -221,6 +242,19 @@ export const auth = {
     method: 'POST',
     body: JSON.stringify(proof),
   })),
+  // "Is it really you?" { totpToken } | { password } | { ssoProvider, ssoIdToken }
+  // → { proof, until }. A session that ended while the box was open is renewed
+  // first; the answer itself was not read then, so it is still good.
+  prove: async (answer) => {
+    const ask = () => request('/api/auth/admin-session/proof', { method: 'POST', body: JSON.stringify(answer) });
+    try {
+      return await ask();
+    } catch (error) {
+      if (!SESSION_ENDED.has(error.code)) throw error;
+      await refreshSession();
+      return ask();
+    }
+  },
   restore: refreshSession,
   logout: logoutAdminSession,
 };

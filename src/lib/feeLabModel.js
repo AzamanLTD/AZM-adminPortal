@@ -475,11 +475,11 @@ const scenarioSchema = z.object({
     version: z.literal(SCENARIO_VERSION),
     name: z.string().trim().min(1).max(80),
     savedAt: z.string(),
-    values: z.record(z.union([z.number(), z.string()])),
+    values: z.record(z.string(), z.union([z.number(), z.string()])),
     assumptions: z.object({
         growthPct: z.number().min(-100).max(10000).default(0),
         horizon: z.enum(['period', 'month', 'year']).default('month'),
-        volumes: z.record(z.object({ count: z.number().nonnegative(), avgUsdc: z.number().nonnegative() })).default({}),
+        volumes: z.record(z.string(), z.object({ count: z.number().nonnegative(), avgUsdc: z.number().nonnegative() })).default({}),
     }).default({ growthPct: 0, horizon: 'month', volumes: {} }),
     notes: z.string().max(2000).optional(),
 }).strict();

@@ -7,7 +7,7 @@
  * tests) talks to a backend on this machine: a development session must never
  * reach the live server by leaving a variable unset.
  */
-export const PRODUCTION_API_URL = 'https://azm-backend.onrender.com';
+export const PRODUCTION_API_URL = 'https://azm-backend-9o0b.onrender.com';
 export const DEVELOPMENT_API_URL = 'http://localhost:3000';
 
 /**
