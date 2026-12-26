@@ -19,6 +19,7 @@ import { Activity, Building2, Receipt, Users, Wallet } from '@/components/icons'
 import { count, money } from '@/lib/readers/ops';
 import { everyDay } from '@/lib/readers/paidDirect';
 import { VERTICALS } from '@/lib/overview';
+import { StateMark } from '@/components/forge/StateMark';
 import { forgeLine } from './ForgeHero';
 
 const PERIODS = [{ days: 1, label: 'Today' }, { days: 7, label: '7 days' }, { days: 30, label: '30 days' }];
@@ -184,7 +185,7 @@ export function MorningBoard({
               <div className="bd-now__row">
                 <div>
                   <Big value={d?.people.seenToday != null ? count(d.people.seenToday) : null} small={d?.people.seenToday === 1 ? 'person' : 'people'} />
-                  <p className="bd-now__state" data-state={platform}><i aria-hidden />{answers}{platform === 'answering' && uptime ? <small>up {uptime}</small> : null}</p>
+                  <p className="bd-now__state" data-state={platform}>{platform === 'answering' ? <StateMark of="live" /> : platform === 'unreachable' ? <StateMark of="stopped" /> : null}{answers}{platform === 'answering' && uptime ? <small>up {uptime}</small> : null}</p>
                 </div>
                 {d?.people.total && d.people.seenToday !== null ? <Ring part={d.people.seenToday} whole={d.people.total}><b>{Math.round((d.people.seenToday / d.people.total) * 100)}%</b></Ring> : null}
               </div>

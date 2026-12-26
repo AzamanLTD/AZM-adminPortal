@@ -534,7 +534,7 @@ function DrawRow({ draw: d, open, onToggle }) {
           </span>
         </div>
         <div className="i-row__end">
-          <Tag tone={tone} dot={false}>{drawStatusWords(d.status)}</Tag>
+          <Tag tone={tone}>{drawStatusWords(d.status)}</Tag>
           <Button size="sm" icon={open ? ChevronUp : ChevronDown} aria-expanded={open} onClick={onToggle}>{open ? 'Hide audit' : 'Audit'}</Button>
         </div>
       </div>

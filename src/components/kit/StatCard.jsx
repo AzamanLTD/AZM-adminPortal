@@ -19,6 +19,9 @@ const TONES = new Set(['go', 'hold', 'stop']);
 /** @param {unknown} v */
 const missing = (v) => v === null || v === undefined || v === '' || v === false;
 
+/** Nothing waits: a 0, in any way it is written. The colour of waiting is for what does wait. */
+const nothing = (value) => ['string', 'number'].includes(typeof value) && /0/.test(value) && !/[1-9]/.test(value);
+
 /**
  * @param {object} props
  * @param {import('react').ReactNode} props.label
@@ -43,8 +46,9 @@ export function StatCard({
   const state = refused ? 'refused' : loading ? 'loading' : failed ? 'failed' : notSent ? 'not-sent' : 'ready';
   // A long amount is set as large as its box allows, on one line.
   const long = typeof value === 'string' && value.length > 9;
+  const about = subject || (tone === 'hold' && state === 'ready' ? 'wait' : undefined);
   return (
-    <div className="i-stat" data-subject={subject || (tone === 'hold' && state === 'ready' ? 'wait' : undefined)} data-testid={testId} data-state={state}>
+    <div className="i-stat" data-subject={about === 'wait' && nothing(value) ? undefined : about} data-testid={testId} data-state={state}>
       <div className="i-stat__top">
         <span className="i-stat__label">{label}</span>
         {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={1.75} /></span>}

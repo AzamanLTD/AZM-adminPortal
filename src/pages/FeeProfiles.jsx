@@ -203,8 +203,8 @@ export default function FeeProfiles() {
                       <div className="i-row__main" style={{ gap: 6 }}>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="i-h3">{p.name}</span>
-                          <Tag tone="neutral" dot={false}>{s ? s.label : p.targetScope}</Tag>
-                          <Tag tone="neutral" dot={false}>{`Priority ${p.priority}`}</Tag>
+                          <Tag tone="neutral">{s ? s.label : p.targetScope}</Tag>
+                          <Tag tone="neutral">{`Priority ${p.priority}`}</Tag>
                           {!p.isActive && <Tag tone="bad">Inactive</Tag>}
                         </div>
                         <div className="i-text flex flex-wrap gap-x-5 gap-y-1">

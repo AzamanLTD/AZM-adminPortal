@@ -633,7 +633,7 @@ function ChangeHistory() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="i-row__title">{entry.who}</span>
                         <span className="i-small">{timeAgo(entry.at)}</span>
-                        <Tag tone="neutral" dot={false}>{entry.origin}</Tag>
+                        <Tag tone="neutral">{entry.origin}</Tag>
                       </div>
                       {entry.reason && <span className="i-text">“{entry.reason}”</span>}
                       <div className="flex flex-wrap gap-1.5">

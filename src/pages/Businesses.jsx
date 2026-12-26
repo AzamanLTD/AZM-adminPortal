@@ -197,7 +197,7 @@ export default function Businesses() {
                 <Row key={b.id} onOpen={() => navigate(to)} quiet={b.isSuspended}>
                   <Who to={to} name={b.businessName} src={b.logoUrl} mark={part?.icon} tone={part?.tone} markName={part?.name}
                     detail={[part?.name, b.bizId].filter(Boolean).join(' · ')}
-                    after={b.isTesting ? <Tag tone="info" dot={false}><FlaskConical size={12} strokeWidth={2} aria-hidden /> Testing</Tag> : null} />
+                    after={b.isTesting ? <Tag tone="info"><FlaskConical size={12} strokeWidth={2} aria-hidden /> Testing</Tag> : null} />
                   <OwnerCell row={b} mayViewUsers={mayViewUsers} />
                   {usdcOn() && <Pair figure main={usdc(b.totalVolumeUsdc) ?? '—'} />}
                   <Pair main={`Since ${day(b.createdAt) ?? '—'}`} sub={b.totalEscrows ? `${b.completedEscrows ?? '—'} of ${b.totalEscrows} escrows done` : null} />

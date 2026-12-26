@@ -128,7 +128,7 @@ export default function MemberDetailDialog({ userId, open, onOpenChange }) {
                     <div key={m.susuMemberId} className="i-row" style={{ minHeight: 48, padding: '10px 0' }}>
                       <div className="i-row__main"><span className="i-row__title">{m.susuName}</span></div>
                       <div className="i-row__end">
-                        <Tag tone="neutral" dot={false}>Slot {m.payoutSlot ?? '—'}</Tag>
+                        <Tag tone="neutral">Slot {m.payoutSlot ?? '—'}</Tag>
                         <Tag tone={m.memberStatus === 'DEFAULTED' ? 'bad' : m.memberStatus === 'ACTIVE' ? 'ok' : 'neutral'}>{words(m.memberStatus)}</Tag>
                       </div>
                     </div>

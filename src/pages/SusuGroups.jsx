@@ -78,9 +78,9 @@ function DetailDialog({ susuId, onClose, onResolve, onMember }) {
                     <button key={m.susuMemberId} type="button" onClick={() => m.userId != null && onMember(m.userId)}
                       className="i-row i-row--link text-left" style={{ minHeight: 48, padding: '8px 12px' }}>
                       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                        <Tag tone="neutral" dot={false}>Slot {m.payoutSlot ?? '—'}</Tag>
+                        <Tag tone="neutral">Slot {m.payoutSlot ?? '—'}</Tag>
                         <span className="truncate" style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{m.displayName}</span>
-                        {m.autoRetainNextCycle && <Tag tone="info" dot={false}>Keeps next contribution</Tag>}
+                        {m.autoRetainNextCycle && <Tag tone="info">Keeps next contribution</Tag>}
                       </span>
                       <span className="i-row__end">
                         {m.totalSeizedUsdc ? <span className="i-num" style={{ font: '400 13px/1.4 var(--font)', color: 'var(--stop)' }}>{usdcOn() ? `${money(m.totalSeizedUsdc, 'USDC')} seized` : 'Money seized'}</span> : null}

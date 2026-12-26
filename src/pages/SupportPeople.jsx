@@ -104,7 +104,7 @@ function SupportPerson({ agent, edit }) {
       <div className="sup-shifts">
         {shifts.map((s) => (edit
           ? <Button key={s.id} size="sm" icon={Trash2} aria-label={`Remove the shift ${sayShift(s)} from ${person.name}`} onClick={() => edit.onRemove({ agent, shift: s })}>{sayShift(s)}</Button>
-          : <Tag key={s.id} dot={false}>{sayShift(s)}</Tag>))}
+          : <Tag key={s.id}>{sayShift(s)}</Tag>))}
         {shifts.length === 0 && <span className="i-small">No shifts</span>}
         {edit && <Button size="sm" variant="ghost" icon={Plus} aria-label={`Add a shift for ${person.name}`} onClick={() => edit.onAdd(agent)}>Add a shift</Button>}
       </div>

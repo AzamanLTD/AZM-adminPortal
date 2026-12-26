@@ -212,13 +212,13 @@ export default function Workforce() {
                 <div className="grid gap-2.5">
                   <Caption icon={ListChecks}>Duties</Caption>
                   {duties.isLoading ? <Skel h={28} /> : duties.isError ? <Failed inline title={failMessage(duties.error, 'The duties could not be loaded.')} onRetry={() => duties.refetch()} /> : (
-                    <div className="flex flex-wrap gap-2">{duties.data?.length ? duties.data.map((x) => <Tag key={x.id} tone="neutral" dot={false}>{x.name}</Tag>) : <span className="i-small">None defined.</span>}</div>
+                    <div className="flex flex-wrap gap-2">{duties.data?.length ? duties.data.map((x) => <Tag key={x.id} tone="neutral">{x.name}</Tag>) : <span className="i-small">None defined.</span>}</div>
                   )}
                 </div>
                 <div className="grid gap-2.5">
                   <Caption icon={KeyRound}>Permissions</Caption>
                   {permissions.isLoading ? <Skel h={28} /> : permissions.isError ? <Failed inline title={failMessage(permissions.error, 'The permissions could not be loaded.')} onRetry={() => permissions.refetch()} /> : (
-                    <div className="flex flex-wrap gap-2">{permissions.data?.length ? permissions.data.map((p) => <Tag key={p.key} tone="neutral" dot={false}><span className="i-code">{p.key}</span></Tag>) : <span className="i-small">None defined.</span>}</div>
+                    <div className="flex flex-wrap gap-2">{permissions.data?.length ? permissions.data.map((p) => <Tag key={p.key} tone="neutral"><span className="i-code">{p.key}</span></Tag>) : <span className="i-small">None defined.</span>}</div>
                   )}
                 </div>
               </CardBody>
@@ -257,7 +257,7 @@ export default function Workforce() {
               </dl>
               <div className="grid gap-2.5">
                 <Caption icon={ShieldCheck}>Permissions granted</Caption>
-                <div className="flex flex-wrap gap-2">{d.permissions.length ? d.permissions.map((p) => <Tag key={p.key} tone="neutral" dot={false}><span className="i-code">{p.key}</span>{p.expiresAt ? ` · until ${fmtDateTime(p.expiresAt)}` : ''}</Tag>) : <span className="i-small">None.</span>}</div>
+                <div className="flex flex-wrap gap-2">{d.permissions.length ? d.permissions.map((p) => <Tag key={p.key} tone="neutral"><span className="i-code">{p.key}</span>{p.expiresAt ? ` · until ${fmtDateTime(p.expiresAt)}` : ''}</Tag>) : <span className="i-small">None.</span>}</div>
               </div>
               <div className="grid gap-2.5">
                 <Caption icon={ListChecks}>Duties</Caption>

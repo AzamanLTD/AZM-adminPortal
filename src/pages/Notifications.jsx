@@ -83,16 +83,16 @@ function NotificationRow({ n, onRead, onOpen }) {
     <Card data-testid={`note-${n.id}`} data-unread={unread || undefined}>
       <button type="button" onClick={toggle} aria-expanded={open} aria-label={`${n.title}${unread ? ', unread' : ''}`}
         className="w-full text-left flex items-start gap-3" style={{ padding: '14px 16px', cursor: 'pointer' }}>
-        <span style={{ position: 'relative', width: 32, height: 32, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>
+        <span style={{ width: 32, height: 32, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>
           <Icon size={16} strokeWidth={1.75} aria-hidden />
-          {unread && <span aria-hidden style={{ position: 'absolute', top: -2, right: -2, width: 8, height: 8, borderRadius: '50%', background: 'var(--accent-ink)', boxShadow: '0 0 0 2px var(--surface)' }} />}
         </span>
         <span className="flex-1 min-w-0">
           <span style={{ display: 'block', font: `${unread ? 600 : 500} 14px/1.4 var(--font)`, color: 'var(--text)' }}>{n.title}</span>
           {n.description && <span className="i-small" style={{ display: 'block', marginTop: 2, color: 'var(--text-2)', overflowWrap: 'anywhere' }}>{sayLine(n.description)}</span>}
           <span className="flex items-center gap-2 flex-wrap" style={{ marginTop: 8 }}>
+            {unread && <span style={{ font: '600 13px/1 var(--font)', color: 'var(--accent-ink)' }}>New</span>}
             <Tag tone={tone}>{sev}</Tag>
-            <Tag tone="neutral" dot={false}>{meta.label}</Tag>
+            <Tag tone="neutral">{meta.label}</Tag>
             {n.status === 'resolved' && <Tag tone="ok">Resolved</Tag>}
             <span className="i-small">
               {n.createdAt ? <Ago iso={n.createdAt} /> : n.accountCreatedAt ? <Ago iso={n.accountCreatedAt} prefix="account made " /> : 'time not sent'}

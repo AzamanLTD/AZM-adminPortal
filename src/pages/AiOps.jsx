@@ -89,7 +89,7 @@ export default function AiOps() {
                 <p className="i-text whitespace-pre-wrap" style={{ margin: 0 }}>{a.text || 'The model returned no text.'}</p>
                 {a.expenseByService.length > 0 && (
                   <div className="flex flex-wrap gap-2">
-                    {a.expenseByService.map((e) => <Tag key={e.service} tone="neutral" dot={false}>{e.service}: <span className="i-num">{money(e.usdc, 'USDC')}</span></Tag>)}
+                    {a.expenseByService.map((e) => <Tag key={e.service} tone="neutral">{e.service}: <span className="i-num">{money(e.usdc, 'USDC')}</span></Tag>)}
                   </div>
                 )}
               </CardBody>

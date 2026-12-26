@@ -51,7 +51,7 @@ export function JobPicker({ jobs, role, now = null, onPick }) {
               className="flex w-full items-center justify-between gap-2"
               style={{ minHeight: 44, padding: '8px 14px', textAlign: 'left', color: 'var(--text)', font: '500 var(--t-md)/1.4 var(--font)', cursor: 'pointer' }}>
               <span>{job.job}</span>
-              {job.role === now && <Tag tone="neutral" dot={false}>Now</Tag>}
+              {job.role === now && <Tag tone="neutral">Now</Tag>}
             </button>
             {on && <div style={{ padding: '0 14px 14px' }}><JobWords job={job} /></div>}
           </div>
@@ -179,7 +179,7 @@ export default function TeamJobs() {
                 meta={a.everything ? 'No job chosen, so nothing is held back' : a.role ? `since ${fmtDate(a.givenAt)}${a.givenBy ? `, given by ${a.givenBy}` : ''}` : undefined}>
                 {a.stopped && <Tag tone="warn">Suspended</Tag>}
                 {a.twoStep === false && <Tag tone="warn">No two-step sign-in</Tag>}
-                <Tag tone={a.everything ? 'warn' : 'neutral'} dot={false}>{nameOf(a)}</Tag>
+                <Tag tone={a.everything ? 'warn' : 'neutral'}>{nameOf(a)}</Tag>
                 {a.person.id === me ? <span className="i-small">You</span> : (
                   <>
                     <Button size="sm" disabled={list.length === 0} aria-label={`Change what ${a.person.name} does`} onClick={() => setAsking({ kind: 'change', admin: a })}>Change</Button>

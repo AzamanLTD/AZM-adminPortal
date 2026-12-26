@@ -133,7 +133,7 @@ export function PlatformCard({ read, state, liveFeed }) {
       <CardBody>
         <div className="ov-state" data-testid="ov-health-state" data-state={state}>
           <span className="ov-state__words">{STATE_WORDS[state]}</span>
-          <Tag tone={STATE_TONE[state]}>{state === 'answering' ? 'Live' : state === 'unreachable' ? 'Down' : state === 'refused' ? 'Refused' : '—'}</Tag>
+          <Tag tone={STATE_TONE[state]} mark={state === 'answering' ? 'live' : state === 'unreachable' ? 'stopped' : undefined}>{state === 'answering' ? 'Live' : state === 'unreachable' ? 'Down' : state === 'refused' ? 'Refused' : '—'}</Tag>
         </div>
         {state === 'loading' ? <div className="i-skel" style={{ height: 150 }} />
           : state === 'unreachable' || state === 'refused' ? <ReadFailed error={read.error} what="the platform status" onRetry={read.refetch} testId="ov-health-failed" />

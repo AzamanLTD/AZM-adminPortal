@@ -162,7 +162,7 @@ export default function BusinessDetail() {
           {row.isTesting && <TestingTag />}
           <Tag status={row.kybStatus || undefined} />
           {suspended ? <Tag tone="bad">{words.suspended}{suspendReason ? `: ${suspendReason}` : ''}</Tag> : <Tag tone="ok">Active</Tag>}
-          {p?.isPausedByOwner && <Tag tone="warn">Paused by owner</Tag>}
+          {p?.isPausedByOwner && <Tag tone="warn" mark="paused">Paused by owner</Tag>}
           {p?.storefrontDisabled && <Tag tone="bad">Storefront switched off</Tag>}
           {p && p.isPubliclyDiscoverable === false && <Tag tone="neutral">Hidden from discovery</Tag>}
           <Link to="/business-kyb" className="i-link ml-1 inline-flex items-center gap-0.5 text-[14px]">Business verification <ChevronRight size={16} strokeWidth={1.75} aria-hidden /></Link>

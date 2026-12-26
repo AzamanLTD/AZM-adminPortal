@@ -19,6 +19,7 @@ export { ForgeLayout } from './ForgeLayout';
 
 // ── Backward-compatible re-exports for legacy @/components/ui imports ──
 export { Badge } from './Tag';
+export { StateMark } from './StateMark';
 export { Skeleton, Spinner } from './Skeleton';
 export { Empty } from './EmptyState';
 export { Progress } from './Progress';

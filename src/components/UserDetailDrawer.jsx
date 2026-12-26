@@ -233,7 +233,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {who.role && <Tag tone="neutral" dot={false}>{ROLE_LABEL[who.role] || words(who.role)}</Tag>}
+            {who.role && <Tag tone="neutral">{ROLE_LABEL[who.role] || words(who.role)}</Tag>}
             <Tag tone={kycTone}>{kycLabel}</Tag>
             {who.banStatus && <Tag tone={BAN_TONE[who.banStatus] || 'neutral'}>{BAN_LABELS[who.banStatus] || words(who.banStatus)}{who.banUntil ? ` until ${moment(who.banUntil)}` : ''}</Tag>}
           </div>

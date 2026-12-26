@@ -187,7 +187,7 @@ export default function SmartEscrowPolicy() {
                 ].map((step) => (
                   <Card key={step.n}>
                     <CardBody className="grid gap-2 justify-items-start">
-                      <Tag tone="neutral" dot={false}>{`Step ${step.n}`}</Tag>
+                      <Tag tone="neutral">{`Step ${step.n}`}</Tag>
                       <h3 className="i-h3" style={{ marginTop: 4 }}>{step.title}</h3>
                       <p className="i-muted" style={{ margin: 0 }}>{step.body}</p>
                     </CardBody>
@@ -216,7 +216,7 @@ export default function SmartEscrowPolicy() {
                           <div className="i-row__main" style={{ gap: 6 }}>
                             <span className="flex flex-wrap gap-2">
                               {c.items.map((it) => (
-                                <Tag key={it.label} tone="neutral" dot={false} className="i-num">
+                                <Tag key={it.label} tone="neutral" className="i-num">
                                   {it.label}: {it.from} → {it.to}
                                 </Tag>
                               ))}

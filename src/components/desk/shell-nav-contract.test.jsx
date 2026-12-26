@@ -189,8 +189,8 @@ describe('Queues waiting, in the bars', () => {
     const d = desk('/withdrawals', { counts: { withdrawals: 7, disputes: '50+' } });
     expect(byHref(d.top, '/withdrawals').inner).toMatch(/az-topnav__count[^>]*>7</);
     expect(byHref(d.top, '/withdrawals').inner).toMatch(/7 waiting/);
-    expect(d.bottom.find((l) => l.label === 'Operations').inner).toContain('az-bar__dot');
-    expect(d.bottom.find((l) => l.label === 'Compliance').inner).not.toContain('az-bar__dot');
+    expect(d.bottom.find((l) => l.label === 'Operations').inner).toMatch(/az-bar__count[^>]*>\d+\+?</);
+    expect(d.bottom.find((l) => l.label === 'Compliance').inner).not.toContain('az-bar__count');
   });
 
   it('the side bar shows a page’s count at its right', () => {
@@ -202,7 +202,7 @@ describe('Queues waiting, in the bars', () => {
 
   it('a queue this admin may not read is not counted as waiting', () => {
     const d = desk('/', { user: only('users.view'), counts: { withdrawals: 7 } });
-    expect(d.bottom.find((l) => l.label === 'Money').inner).not.toContain('az-bar__dot');
+    expect(d.bottom.find((l) => l.label === 'Money').inner).not.toContain('az-bar__count');
   });
 });
 
