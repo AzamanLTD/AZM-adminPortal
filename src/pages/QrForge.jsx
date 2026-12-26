@@ -210,11 +210,11 @@ export default function QrForge() {
         <SectionHead title="The permanent code" lede="One address is baked into every printed permanent code. The server sends each scan on to the destination set here." />
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1fr_360px]">
           <div className="grid gap-4">
-            <Card className="grid gap-3 p-5">
+            <Card className="grid grid-cols-1 gap-3 p-5">
               <h3 className="i-h3">Address in the code</h3>
-              <div className="flex items-center gap-2 rounded-[var(--r2)] bg-[var(--surface-sunk)] py-1.5 pl-3 pr-1.5">
+              <div className="flex min-w-0 items-center gap-2 rounded-[var(--r2)] bg-[var(--surface-sunk)] py-1.5 pl-3 pr-1.5">
                 <Link2 size={16} strokeWidth={1.75} className="flex-none text-[var(--text-3)]" aria-hidden />
-                <code className="i-code flex-1 truncate text-[14px] text-[var(--text-2)]">{PERMANENT_QR_URL}</code>
+                <code className="i-code min-w-0 flex-1 truncate text-[14px] text-[var(--text-2)]">{PERMANENT_QR_URL}</code>
                 <Button size="sm" variant="ghost" icon={Copy} onClick={() => copy(PERMANENT_QR_URL, 'The code address')}>Copy</Button>
               </div>
             </Card>

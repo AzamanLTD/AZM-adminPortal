@@ -48,8 +48,8 @@
 /* A panel: a head with a name, and a card that fills the rest. */
 @container ov (max-width: 420px) {
   .ov-panel__head .f-seg {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%; border-radius: var(--r3);
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
   }
   .ov-panel__head .f-seg button { min-height: var(--h-xl); padding-inline: 4px; }
 }

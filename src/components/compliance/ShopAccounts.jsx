@@ -30,10 +30,14 @@ function AccountQueue({canRevoke}) {
     } catch { setError(true); }
     finally { setBusy(false); }
   }
-  return <Card><CardBody>
-    <h3>Shop receiving accounts</h3>
-    <p>Verify the provider, receiving number and account holder against the merchant’s authorisation. Approval covers this account version across orders.</p>
-    <Button disabled={busy} onClick={()=>accounts ? setAccounts(null) : load()}>{accounts?'Hide accounts':'Review accounts'}</Button>
+  return <Card className="mb-3"><CardBody className="grid gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 flex-1 basis-[260px]">
+        <h3 className="i-h3">Shop receiving accounts</h3>
+        <p className="mt-1 text-[14px] leading-[1.45] text-[var(--text-3)]">Verify the provider, receiving number and account holder against the merchant’s authorisation. Approval covers this account version across orders.</p>
+      </div>
+      <Button disabled={busy} onClick={()=>accounts ? setAccounts(null) : load()}>{accounts?'Hide accounts':'Review accounts'}</Button>
+    </div>
     {error && <p role="alert">Could not verify account status. Refresh before retrying.</p>}
     {accounts && page>0 && <Button onClick={()=>load(null,page-1)}>Previous accounts</Button>}
     {accounts && more && <Button onClick={()=>load(null,page+1)}>Next accounts</Button>}

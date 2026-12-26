@@ -141,7 +141,8 @@ export function controlStandIn(q, who = {}) {
     billId: `b-${day}-${i}`, kind, vertical, amountGhs: (38 + ((day * 53 + i * 197) % 420) + 0.5).toFixed(2), method: ['MOMO', 'MOMO', 'BANK', 'CASH'][(day + i) % 4], at: daysAgo(day), takenBack: day === 4 && i === 0, bizId, businessName }])));
   const paidIn = (url) => {
     const p = params(url); const last = Date.parse(p.get('to')); const span = Math.round((last - Date.parse(p.get('from'))) / 86400000) + 1;
-    return { from: p.get('from'), to: p.get('to'), rows: Array.from({ length: span }, (_, d) => paidOn(d)).flat() };
+    const ago = Math.max(0, Math.round((Date.parse(new Date().toISOString().slice(0, 10)) - last) / 86400000));
+    return { from: p.get('from'), to: p.get('to'), rows: Array.from({ length: span }, (_, d) => paidOn(d + ago)).flat() };
   };
   const added = (rows) => ({ payments: rows.length, amountGhs: rows.reduce((s, r) => s + Number(r.amountGhs), 0).toFixed(2) });
   const parted = (rows, name, pick) => [...new Set(rows.map(pick))].map((v) => ({ [name]: v, ...added(rows.filter((r) => pick(r) === v)) })).sort((a, b) => b.amountGhs - a.amountGhs);
@@ -151,6 +152,18 @@ export function controlStandIn(q, who = {}) {
       byDay: parted(good, 'day', (r) => r.at.slice(0, 10)), byVertical: parted(good, 'vertical', (r) => r.vertical), byKind: parted(good, 'kind', (r) => r.kind), byMethod: parted(good, 'method', (r) => r.method),
       byBusiness: SHOPS.map(([bizId, name], id) => ({ id, bizId, name, ...added(good.filter((r) => r.bizId === bizId)) })).filter((b) => b.payments).sort((a, b) => b.amountGhs - a.amountGhs),
       unconfirmed: empty ? added([]) : { payments: 3, amountGhs: '212.00' }, refundsOwed: empty ? added([]) : { payments: 2, amountGhs: '145.00' }, problems: empty ? added([]) : { payments: 2, amountGhs: '310.00' }, generatedAt: new Date().toISOString() });
+  };
+  // The platform by day (services/platformDays.js).
+  const platformDays = (url) => {
+    const n = Number(params(url).get('days')) || 14;
+    const days = Array.from({ length: n }, (_, i) => new Date(Date.now() - (n - 1 - i) * 86400000).toISOString().slice(0, 10));
+    const line = (each, swing, seed) => days.map((day, i) => (empty ? 0 : Math.max(0, Math.round(each + swing * Math.sin((i + seed) * 0.9) + swing * 0.6 * Math.sin((i + seed) * 2.3) + ([5, 6].includes(new Date(day).getUTCDay()) ? swing * 0.8 : 0) + i * each * 0.012))));
+    const byVertical = [['EAT', line(9, 5, 1)], ['SHOP', line(5, 3, 4)], ['STAY', line(1, 1, 2)], ['RIDE', line(3, 2, 6)], ['FUEL', days.map(() => 0)]].map(([vertical, byDay]) => ({ vertical: String(vertical), byDay: /** @type {number[]} */ (byDay), total: /** @type {number[]} */ (byDay).reduce((a, b) => a + b, 0) }));
+    const byDay = days.map((_, i) => byVertical.reduce((s, v) => s + v.byDay[i], 0));
+    const total = (list) => list.reduce((a, b) => a + b, 0);
+    const joined = line(6, 4, 3); const opened = days.map((_, i) => (!empty && i % 9 === 4 ? 1 : 0));
+    return ok({ success: true, days, people: { total: empty ? 0 : 1840, seenToday: empty ? 0 : 412, seenThisWeek: empty ? 0 : 960, joined, joinedTotal: total(joined), joinedBefore: 0 },
+      businesses: { total: empty ? 0 : 26, verified: empty ? 0 : 18, joined: opened, joinedTotal: total(opened), joinedBefore: 0 }, orders: { byDay, total: total(byDay), before: 0, byVertical }, generatedAt: new Date().toISOString() });
   };
   const refunds = empty ? [] : [
     { kind: 'ORDER', billId: 'o-7', billReference: 'AZM-20261221-104233-7K2M', state: 'OWED', amount: '85.00', reference: null, owedAt: daysAgo(4), sentAt: null, long: true, openForHours: 96, business: { id: 2, bizId: 'BIZ-100200301', name: 'Makola Fabrics' }, customer: { id: 102, username: 'efua_mensah' } },
@@ -198,6 +211,7 @@ export function controlStandIn(q, who = {}) {
     { verb: 'GET', pattern: /^\/api\/admin\/reconciliation\/stuck-deposits$/, feed: 'checks', answer: paged(deposits) },
 
     { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/totals$/, feed: 'paid', answer: needs('reports.view', (_m, _b, url) => paidTotals(url)) },
+    { verb: 'GET', pattern: /^\/api\/admin\/platform-days$/, feed: 'days', answer: needs('reports.view', (_m, _b, url) => platformDays(url)) },
     { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/rows$/, feed: 'paid', answer: needs('reports.view', (_m, _b, url) => { const { from, to, rows } = paidIn(url); const page = Number(params(url).get('page')) || 0; return ok({ success: true, source: 'OUTSIDE', from, to, rows: rows.slice(page * 100, page * 100 + 100), more: rows.length > page * 100 + 100 }); }) },
     { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/problems$/, feed: 'paid', answer: needs('disputes.view', () => ok({ success: true, problems, more: false })) },
     { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/([A-Z_]+)\/([^/]+)\/history$/, feed: 'paid', answer: needs('disputes.view', (m) => billHistory(m[1], m[2])) },

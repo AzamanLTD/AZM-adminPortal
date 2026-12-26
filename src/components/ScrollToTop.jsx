@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
+import { reveal } from '@/components/desk/pageParts';
 
 const getHashId = (hash) => {
   const rawId = hash.slice(1);
@@ -21,7 +22,7 @@ export default function ScrollToTop() {
     if (hash) {
       const id = getHashId(hash);
       const timer = window.setTimeout(() => {
-        document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+        reveal(document.getElementById(id))?.scrollIntoView({ behavior: "smooth" });
       }, 50);
       return () => window.clearTimeout(timer);
     }

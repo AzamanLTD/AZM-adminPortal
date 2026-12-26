@@ -311,6 +311,8 @@ export const admin = {
   readiness,
   profitBreakdown: (period = '30d') => request(`/api/admin/profit-breakdown?period=${encodeURIComponent(period)}`),
   dineInOverview: () => request('/api/admin/dine-in/overview'),
+  // People who joined, businesses that joined and orders, day by day.
+  platformDays: (days) => request(`/api/admin/platform-days?days=${encodeURIComponent(days)}`),
 };
 
 // ── Global Settings (Financial Parameters) ───────────────────────────────────
