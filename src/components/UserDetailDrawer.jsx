@@ -3,6 +3,7 @@
  * the server sends it, and what an admin may do to their account.
  *
  *   GET  /api/admin/users/:id/detail       users.view  → { success, data: { user, recent… } }
+ *   GET  /api/admin/users/:id/activity     users.view  (components/ops/PersonActivity)
  *   POST /api/admin/users/:id/credit       fees.manage + Idempotency-Key   { amount (exact decimal text), reason }
  *        one key per credit until its outcome is known (lib/creditFlow)
  *   POST /api/admin/users/:id/role         users.role_change               { role, reason }
@@ -26,6 +27,7 @@ import api from '@/lib/api';
 import { Button, Input, STATUS, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Skel, Tag } from '@/components/forge';
 import { Failed } from '@/components/kit';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
+import PersonActivity from '@/components/ops/PersonActivity';
 import { useRights } from '@/components/compliance/useRights';
 import { BAN_LABELS, RISK_TIERS, ROLES, day, failureText, moment, readUserDetail, usdc } from '@/lib/readers/compliance';
 import { usdcOn } from '@/lib/cryptoScope';
@@ -110,6 +112,7 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
   const rights = useRights();
   const [dialog, setDialog] = useState(/** @type {null | 'credit' | 'role' | 'ban' | 'unban' | 'risk'} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
+  const [part, setPart] = useState(/** @type {'record' | 'activity'} */ ('record'));
   const [changed, setChanged] = useState(/** @type {Record<string, any>} */ ({}));
   const [amount, setAmount] = useState('');
   const [role, setRole] = useState('USER');
@@ -240,11 +243,12 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
             ))}
             <Button size="sm" variant="ghost" icon={Copy} onClick={() => { navigator.clipboard?.writeText(String(userId)).then(() => toast.success('User ID copied'), () => toast.error('Could not copy')); }}>Copy ID</Button>
           </div>
+          <Segmented ariaLabel="About this person" options={[{ value: 'record', label: 'Record' }, { value: 'activity', label: 'Activity' }]} value={part} onChange={(/** @type {string} */ x) => setPart(x === 'activity' ? 'activity' : 'record')} />
           {refusedNotes.length > 0 && <p className="i-small">{refusedNotes.join(' ')}</p>}
         </SheetHeader>
 
         <div className="grid flex-1 content-start gap-5 p-5">
-          {detail.isLoading ? (
+          {part === 'activity' ? <PersonActivity userId={userId} /> : detail.isLoading ? (
             <div className="grid gap-2">{[0, 1, 2].map((i) => <Skel key={i} h={70} />)}</div>
           ) : detail.isError || !record ? (
             <>

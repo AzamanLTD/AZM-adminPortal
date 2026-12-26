@@ -461,6 +461,15 @@ export function opsStandIn(q, who = {}) {
         .sort((a, z) => z.createdAt.localeCompare(a.createdAt));
       return ok({ success: true, rows: rows.slice(page * 50, page * 50 + 50), more: rows.length > page * 50 + 50 });
     })) },
+    // services/activity/read.js → GET /refused-doors (audit.view)
+    { verb: 'GET', pattern: /^\/api\/admin\/refused-doors$/, feed: 'audit', answer: adminOnly(gate('audit.view', () => ok({
+      success: true, hours: 24, groups: [
+        { address: '203.0.113.9', device: 'curl/8.4.0', times: 46, doorCount: 4, firstAt: new Date(Date.now() - 9e5).toISOString(), at: new Date(Date.now() - 6e5).toISOString(), person: { id: 77, username: 'kwame_test', displayName: null, azamanId: 'AZM-000000077', banStatus: 'BANNED_INDEF' },
+          doors: [['POST /api/withdraw', 403, 20], ['POST /api/webhooks/moolre', 401, 14], ['POST /api/admin/payouts/:id/approve', 403, 8], ['POST /api/azm-stake', 403, 4]].map(([door, status, times]) => ({ door, status, code: null, times })) },
+        { address: '198.51.100.4', device: 'Azaman (Android) Flutter', times: 2, doorCount: 1, firstAt: new Date(Date.now() - 4e6).toISOString(), at: new Date(Date.now() - 4e6).toISOString(), person: null,
+          doors: [{ door: 'POST /api/auth/login', status: 401, code: null, times: 2 }] },
+      ],
+    }))) },
     // adminController.getAuditLog → GET /audit-log/general (audit.view)
     { verb: 'GET', pattern: /^\/api\/admin\/audit-log\/general$/, feed: 'audit', answer: adminOnly(gate('audit.view', (m, b, url) => {
       const p = sp(url);
