@@ -259,13 +259,14 @@ export function complianceStandIn(q, who = {}) {
     },
     {
       verb: 'POST', pattern: /^\/api\/admin\/business-kyb\/([^/]+)\/approve$/, feed: null,
-      answer: needs(['users.kyc_approve'], (m) => {
+      answer: needs(['users.kyc_approve'], (m, body) => {
         const b = db.businesses.find((x) => x.bizId === decodeURIComponent(m[1]));
         if (!b) return notFound('Business not found.');
         const unresolved = b.documents.filter((d) => d.status === 'PENDING' || d.status === 'REJECTED');
         if (unresolved.length) {
           return invalid('All documents must be APPROVED before the business can be verified.', { unresolved: unresolved.map((d) => ({ documentType: d.documentType, status: d.status })) });
         }
+        if (b.documents.length === 0 && String(body?.reason || '').trim().length < 10) return invalid('This business sent no papers. Write why it can be verified without them.', { code: 'REASON_NEEDED' });
         Object.assign(b, { kybStatus: 'VERIFIED', isVerified: true, verifiedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
         return ok({ success: true, business: profileRow(b) });
       }),
@@ -276,10 +277,12 @@ export function complianceStandIn(q, who = {}) {
         if (!body.reason || String(body.reason).trim().length === 0) return invalid('reason is required.');
         const b = db.businesses.find((x) => x.bizId === decodeURIComponent(m[1]));
         if (!b) return notFound('Business not found.');
+        const takenBack = b.kybStatus === 'VERIFIED';
         b.kybStatus = 'REJECTED';
+        b.isVerified = false;
         b.updatedAt = new Date().toISOString();
         b.documents.forEach((d) => { if (d.status === 'PENDING') d.status = 'REJECTED'; });
-        return ok({ success: true });
+        return ok({ success: true, takenBack });
       }),
     },
 
@@ -297,11 +300,12 @@ export function complianceStandIn(q, who = {}) {
           if (!['UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED'].includes(upper)) return invalid('kybStatus must be one of: UNVERIFIED, PENDING, VERIFIED, REJECTED');
           rows = rows.filter((b) => b.kybStatus === upper);
         }
+        if (p.get('category')) rows = rows.filter((b) => b.category === p.get('category').toUpperCase());
         if (p.get('testing') != null) rows = rows.filter((b) => (b.isTesting === true) === (p.get('testing') === 'true'));
         if (p.get('suspended') != null) rows = rows.filter((b) => b.isSuspended === (p.get('suspended') === 'true'));
         if (p.get('q')) {
           const needle = p.get('q').toLowerCase();
-          rows = rows.filter((b) => b.businessName.toLowerCase().includes(needle) || b.bizId.toLowerCase().includes(needle));
+          rows = rows.filter((b) => b.businessName.toLowerCase().includes(needle) || b.bizId.toLowerCase().includes(needle) || (userById(b.userId)?.username || '').toLowerCase().includes(needle));
         }
         const total = rows.length;
         return ok({

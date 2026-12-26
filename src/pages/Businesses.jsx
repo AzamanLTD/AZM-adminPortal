@@ -1,7 +1,7 @@
 /**
  * Businesses: every business on Azaman, its KYB and its standing.
  *
- *   GET  /api/admin/businesses?page=&limit=&q=&kybStatus=&suspended=&testing=   every admin role
+ *   GET  /api/admin/businesses?page=&limit=&q=&kybStatus=&suspended=&testing=&category=   every admin role
  *        (the counts are the same list asked with limit=1: its `total`)
  *        Owners' contacts (username, email) come only to an admin with
  *        users.view; for any other the server leaves them out (contactsHidden)
@@ -11,7 +11,8 @@
  *   POST /api/admin/businesses/:bizId/suspend    business.manage   { reason }
  *   POST /api/admin/businesses/:bizId/unsuspend  business.manage
  * Azaman's own testing businesses have a section of their own (TestingBusinesses).
- * The list sends no category and filters by none, so there is no category filter.
+ * `q` also finds the owner: by name or Azaman ID, and by email or phone number
+ * for an admin who may see them.
  */
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -49,6 +50,11 @@ const KYB_FILTERS = [
   { value: '', label: 'All' }, { value: 'PENDING', label: 'Waiting' }, { value: 'VERIFIED', label: 'Verified' },
   { value: 'REJECTED', label: 'Rejected' }, { value: 'UNVERIFIED', label: 'Not sent' },
 ];
+/** The part of Azaman a business belongs to, by its category on the server. */
+export const PLACES = [
+  { value: '', label: 'Everywhere' }, { value: 'FOOD_BEVERAGE', label: 'Eat' }, { value: 'RETAIL', label: 'Shop' },
+  { value: 'HOSPITALITY', label: 'Stay' }, { value: 'LOGISTICS', label: 'Ride' }, { value: 'FUEL', label: 'Fuel' },
+];
 const STANDING_FILTERS = [{ value: '', label: 'Any standing' }, { value: 'false', label: 'Active' }, { value: 'true', label: 'Suspended' }];
 const KIND_FILTERS = [{ value: '', label: 'Every kind' }, { value: 'false', label: 'Real' }, { value: 'true', label: 'Testing' }];
 const COUNTS = [
@@ -68,6 +74,7 @@ export default function Businesses() {
   const [kyb, setKyb] = useState('');
   const [standing, setStanding] = useState('');
   const [kind, setKind] = useState('');
+  const [place, setPlace] = useState('');
   const [target, setTarget] = useState(/** @type {null | { biz: any, act: 'suspend' | 'unsuspend' }} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
 
@@ -89,6 +96,7 @@ export default function Businesses() {
   if (kyb) params.kybStatus = kyb;
   if (standing) params.suspended = standing;
   if (kind) params.testing = kind;
+  if (place) params.category = place;
   const { page: _page, ...terms } = params;
   const listKey = ['compliance', 'businesses', page, terms];
   const list = useQuery({
@@ -117,7 +125,7 @@ export default function Businesses() {
   });
   const may = rights.can('business.manage');
   const mayViewUsers = rights.can('users.view');
-  const filtered = Boolean(search || kyb || standing || kind);
+  const filtered = Boolean(search || kyb || standing || kind || place);
   const bringBack = (/** @type {any} */ b) => { setError(null); setTarget({ biz: b, act: 'unsuspend' }); };
 
   return (
@@ -152,8 +160,9 @@ export default function Businesses() {
         <div className="i-toolbar items-center">
           <div className="relative min-w-[220px] flex-1">
             <Search size={16} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-3)]" aria-hidden />
-            <Input className="pl-9" placeholder="Search by name or BIZ id" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} aria-label="Search businesses" />
+            <Input className="pl-9" placeholder="Business, BIZ id or owner" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} aria-label="Search businesses" />
           </div>
+          <Segmented ariaLabel="Part of Azaman" options={PLACES} value={place} onChange={(v) => { setPlace(v); setPage(1); }} />
           <Segmented ariaLabel="KYB" options={KYB_FILTERS} value={kyb} onChange={(v) => { setKyb(v); setPage(1); }} />
           <Segmented ariaLabel="Standing" options={STANDING_FILTERS} value={standing} onChange={(v) => { setStanding(v); setPage(1); }} />
           <Segmented ariaLabel="Kind" options={KIND_FILTERS} value={kind} onChange={(v) => { setKind(v); setPage(1); }} />

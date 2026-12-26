@@ -4,8 +4,8 @@
  *
  *   GET  /api/admin/business-kyb?status=&limit=50&cursor=   users.view
  *   POST /api/admin/business-kyb/:documentId/review        users.kyc_approve (approve AND reject a document)
- *   POST /api/admin/business-kyb/:bizId/approve            users.kyc_approve
- *   POST /api/admin/business-kyb/:bizId/reject             users.kyc_reject
+ *   POST /api/admin/business-kyb/:bizId/approve            users.kyc_approve ({ reason } when no papers were sent)
+ *   POST /api/admin/business-kyb/:bizId/reject             users.kyc_reject (also takes a verification back)
  *   GET  /api/admin/businesses?kybStatus=&limit=1           the counts (its `total`)
  */
 import ShopAccounts from '@/components/compliance/ShopAccounts';
@@ -25,6 +25,7 @@ import { refreshQueueBadges } from '@/lib/readers/queueCounts';
 
 const TABS = [
   { value: 'PENDING', label: 'Waiting' },
+  { value: 'UNVERIFIED', label: 'Not sent yet' },
   { value: 'VERIFIED', label: 'Verified' },
   { value: 'REJECTED', label: 'Rejected' },
 ];
@@ -130,27 +131,36 @@ export function DocumentCard({ doc, open, rights }) {
   );
 }
 
+/** The server takes a business without papers only with a reason of this length. */
+const REASON_LEAST = 10;
+
 /**
  * @param {object} props
  * @param {any} props.biz
  * @param {ReturnType<typeof useRights>} props.rights
  * @param {() => void} props.onDone
  */
-function ReviewPanel({ biz, rights, onDone }) {
+export function ReviewPanel({ biz, rights, onDone }) {
   const invalidate = useInvalidate();
   const [deciding, setDeciding] = useState(/** @type {null | 'verify' | 'reject'} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
-  const ready = kybReady(biz.documents);
+  const verified = biz.kybStatus === 'VERIFIED';
   const waiting = biz.kybStatus === 'PENDING';
+  // Nothing was sent: it can still pass, with a reason that stays in the audit log.
+  const bare = biz.documents.length === 0 && !verified;
+  const ready = bare || kybReady(biz.documents);
 
   const approve = useMutation({
-    mutationFn: () => businessKyb.approve(biz.bizId),
+    mutationFn: /** @param {string} reason */ (reason) => {
+      if (bare && reason.length < REASON_LEAST) throw new Error('Write a little more: why it can be verified without papers.');
+      return businessKyb.approve(biz.bizId, reason);
+    },
     onSuccess: () => { invalidate(); setDeciding(null); toast.success(`${biz.businessName} is verified`); onDone(); },
     onError: (e) => { rights.heard('users.kyc_approve', e); setError(e.message); },
   });
   const reject = useMutation({
     mutationFn: /** @param {string} reason */ (reason) => businessKyb.reject(biz.bizId, reason),
-    onSuccess: () => { invalidate(); setDeciding(null); toast.success(`${biz.businessName} was rejected`); onDone(); },
+    onSuccess: () => { invalidate(); setDeciding(null); toast.success(verified ? `${biz.businessName} is no longer verified` : `${biz.businessName} was rejected`); onDone(); },
     onError: (e) => { rights.heard('users.kyc_reject', e); setError(e.message); },
   });
   const pendingDocs = biz.documents.filter((d) => d.status === 'PENDING').length;
@@ -179,22 +189,23 @@ function ReviewPanel({ biz, rights, onDone }) {
           {biz.documents.map((d) => <DocumentCard key={d.id} doc={d} open={waiting} rights={rights} />)}
         </div>
       ) : (
-        <Empty icon={FileCheck} title="No documents sent" body="This business has not sent any documents yet, so it cannot be verified." />
+        <Empty icon={FileCheck} title="No documents sent" body="This business has not sent any documents." />
       )}
 
-      {waiting && (
+      {(waiting || bare || verified) && (
         <div className="grid gap-3 border-t border-[var(--line)] pt-5">
           <p className="i-text">
-            {ready ? 'Every document is approved. Verify the business to make it public and let it take orders.'
-              : biz.documents.length === 0 ? 'Nothing to verify yet.'
+            {verified ? 'Customers see this business as verified. If that is no longer right, take it back.'
+              : bare ? 'You can verify it without papers when you know the business another way. Your reason is kept in the audit log.'
+              : ready ? 'Every document is approved. Verify the business to make it public and let it take orders.'
               : `${pendingDocs ? `${pendingDocs} document${pendingDocs === 1 ? '' : 's'} still waiting. ` : ''}Every document must be approved before the business can be verified.`}
           </p>
           <div className="flex flex-wrap gap-2">
-            {rights.can('users.kyc_approve') ? (
-              <Button variant="primary" icon={ShieldCheck} disabled={!ready} onClick={() => { setError(null); setDeciding('verify'); }}>Verify business</Button>
+            {verified ? null : rights.can('users.kyc_approve') ? (
+              <Button variant={bare ? 'secondary' : 'primary'} icon={ShieldCheck} disabled={!ready} onClick={() => { setError(null); setDeciding('verify'); }}>{bare ? 'Verify without papers' : 'Verify business'}</Button>
             ) : <span className="i-small">{rights.why('users.kyc_approve')}</span>}
-            {rights.can('users.kyc_reject') ? (
-              <Button variant="danger" icon={XCircle} onClick={() => { setError(null); setDeciding('reject'); }}>Reject business</Button>
+            {bare && !waiting ? null : rights.can('users.kyc_reject') ? (
+              <Button variant="danger" icon={XCircle} onClick={() => { setError(null); setDeciding('reject'); }}>{verified ? 'Take back verification' : 'Reject business'}</Button>
             ) : <span className="i-small">{rights.why('users.kyc_reject')}</span>}
           </div>
         </div>
@@ -205,19 +216,22 @@ function ReviewPanel({ biz, rights, onDone }) {
         onClose={() => setDeciding(null)}
         title={`Verify ${biz.businessName}`}
         body="The business becomes verified and publicly visible, and can take orders. The owner is told."
+        reason={bare ? 'required' : null}
+        reasonLabel="Why it can be verified without papers"
         confirmLabel="Verify business"
         pending={approve.isPending}
         error={error}
-        onConfirm={() => approve.mutateAsync().catch(() => undefined)}
+        onConfirm={(reason) => approve.mutateAsync(reason).catch(() => undefined)}
       />
       <DecisionDialog
         open={deciding === 'reject'}
         onClose={() => setDeciding(null)}
-        title={`Reject ${biz.businessName}`}
-        body="Every document still waiting is rejected with it. The owner is told why and can send documents again."
+        title={verified ? `Take back the verification of ${biz.businessName}` : `Reject ${biz.businessName}`}
+        body={verified ? 'It stops showing as verified at once. The owner is told why and can send documents again.'
+          : 'Every document still waiting is rejected with it. The owner is told why and can send documents again.'}
         reason="required"
-        reasonLabel="Why the business is rejected"
-        confirmLabel="Reject business"
+        reasonLabel={verified ? 'Why, in words the owner will read' : 'Why the business is rejected'}
+        confirmLabel={verified ? 'Take it back' : 'Reject business'}
         tone="danger"
         pending={reject.isPending}
         error={error}
@@ -301,7 +315,7 @@ export default function BusinessKYB() {
               {queue.isLoading ? [0, 1, 2].map((i) => <Skel key={i} h={96} />)
                 : rows.length === 0 ? (
                   <Card><Empty icon={FileCheck}
-                    title={tab === 'PENDING' ? 'No business is waiting' : tab === 'VERIFIED' ? 'No verified businesses' : 'No rejected businesses'}
+                    title={tab === 'PENDING' ? 'No business is waiting' : tab === 'VERIFIED' ? 'No verified businesses' : tab === 'UNVERIFIED' ? 'Every business has sent something' : 'No rejected businesses'}
                     body={tab === 'PENDING' ? 'New submissions appear here as owners send their documents.' : undefined} /></Card>
                 ) : rows.map((b) => {
                   const on = b.id === selectedId;

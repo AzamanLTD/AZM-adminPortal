@@ -471,7 +471,6 @@ function readBusinessRow(b, hiddenForAll = false) {
  *     suspendReason, totalEscrows, completedEscrows, totalVolume, createdAt, owner }],
  *     total, page, pagination: { page, limit, total, totalPages } }
  * totalVolume is escrow volume in USDC (services/escrowService.js increments it by amountUsdc).
- * The list has no category: the server neither sends nor filters by one.
  */
 export function readBusinessesPage(body) {
   if (!isObj(body)) return null;

@@ -3,6 +3,8 @@
  * took, and every settings change, newest first. Answers are read in
  * src/lib/readers/ops.js.
  *
+ *   GET /api/admin/audit-log/search?q=&from=&to=&by=&about=&page=                audit.view
+ *       → { rows, more }: both logs as one, found by plain words, days and person
  *   GET /api/admin/audit-log/general?page=&limit=&action=&targetType=&actorId=   audit.view
  *       → { auditLog: [{ actorId, actorName, action, targetType, targetId, metadata, ipAddress, createdAt }],
  *           pagination: { page, limit, total, totalPages, hasNext } }
@@ -10,12 +12,13 @@
  *       → { logs: [{ adminId, adminName, action, targetType, targetId, changes, createdAt }],
  *           pagination: { page, limit, total, totalPages } }
  *
- * The server filters by exact action, target type and person; it has no
- * free-text search, so the page offers none.
+ * The two logs on their own are filtered by exact action, target type and
+ * person. `?about=<number>` opens what was done to one person.
  */
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { FileText, Download, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Filter, X } from '@/components/icons';
+import { FileText, Download, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Filter, Search, X } from '@/components/icons';
 import { PageHead, Empty } from '@/components/kit';
 import { Button, Card, CardBody, Tag, Segmented, Input } from '@/components/forge';
 import { useAuditPage } from '@/lib/readers/ops.hooks';
@@ -24,7 +27,8 @@ import { ReadFailed, Ago } from '@/components/ops/OpsBits';
 import { words } from '@/components/system/parts';
 
 const LOGS = [
-  { value: 'general', label: 'Every admin action' },
+  { value: 'search', label: 'Everything' },
+  { value: 'general', label: 'Admin actions' },
   { value: 'settings', label: 'Settings changes' },
 ];
 // Target types the server's own audit writers use (utils/audit.js callers and
@@ -35,7 +39,15 @@ const TARGETS = {
     'DUTY', 'VAULT', 'SAVINGSGOAL', 'SYSTEM'],
   settings: ['GLOBAL_SETTINGS', 'FEE_LAB', 'MONEY_SETTING', 'USER_RISK_TIER', 'USER_BALANCE', 'FIAT_LIQUIDITY_AUTHORITY'],
 };
-const EMPTY_FILTERS = { action: '', targetType: '', actor: '' };
+/** @typedef {'search'|'general'|'settings'} Kind */
+/** @type {Record<Kind, Record<string, string>>} */
+const EMPTY = {
+  search: { q: '', from: '', to: '', by: '', about: '' },
+  general: { action: '', targetType: '', actor: '' },
+  settings: { action: '', targetType: '', actor: '' },
+};
+/** A person's number, digits only. @param {string} v */
+const digits = (v) => v.replace(/\D/g, '').slice(0, 9);
 
 /** What an entry changed: each field, its value or its old and new value. */
 function Details({ row }) {
@@ -69,17 +81,21 @@ function Details({ row }) {
 }
 
 export default function AuditLog() {
-  const [kind, setKind] = useState(/** @type {'general'|'settings'} */ ('general'));
+  const [params] = useSearchParams();
+  const [kind, setKind] = useState(/** @type {Kind} */ ('search'));
   const [page, setPage] = useState(1);
-  const [draft, setDraft] = useState(EMPTY_FILTERS);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [draft, setDraft] = useState(/** @type {Record<string, string>} */ ({ ...EMPTY.search, about: digits(params.get('about') || '') }));
+  const [filters, setFilters] = useState(draft);
   const q = useAuditPage(kind, page, filters);
   const v = q.value;
   const filtered = Object.values(filters).some(Boolean);
 
-  const apply = (e) => { e.preventDefault(); setFilters({ ...draft, action: draft.action.trim().toUpperCase() }); setPage(1); };
-  const clear = () => { setDraft(EMPTY_FILTERS); setFilters(EMPTY_FILTERS); setPage(1); };
-  const switchLog = (x) => { setKind(/** @type {'general'|'settings'} */ (x)); setPage(1); setDraft(EMPTY_FILTERS); setFilters(EMPTY_FILTERS); };
+  const apply = (e) => { e.preventDefault(); setFilters(kind === 'search' ? { ...draft, q: draft.q.trim() } : { ...draft, action: draft.action.trim().toUpperCase() }); setPage(1); };
+  const clear = () => { setDraft(EMPTY[kind]); setFilters(EMPTY[kind]); setPage(1); };
+  const switchLog = (/** @type {Kind} */ x) => { setKind(x); setPage(1); setDraft(EMPTY[x]); setFilters(EMPTY[x]); };
+  const set = (/** @type {string} */ name, /** @type {string} */ value) => setDraft({ ...draft, [name]: value });
+  const backwards = Boolean(draft.from && draft.to && draft.to < draft.from);
+  const older = Boolean(v?.more);
 
   const exportPage = () => {
     if (!v || v.rows.length === 0) return;
@@ -88,7 +104,7 @@ export default function AuditLog() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `audit-${kind}-page-${v.page}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `audit-${kind}-page-${page}-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -114,24 +130,51 @@ export default function AuditLog() {
       </PageHead>
 
       <form onSubmit={apply} className="i-toolbar">
-        <label className="i-field" style={{ flex: '1 1 200px' }}>
-          <span className="i-label">Action (exact)</span>
-          <Input value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })}
-            placeholder={kind === 'general' ? 'FORCE_RELEASE_TRADE' : 'UPDATE_SETTINGS'} />
-        </label>
-        <label className="i-field" style={{ flex: '1 1 200px' }}>
-          <span className="i-label">Target type</span>
-          <select className="f-input" value={draft.targetType} onChange={(e) => setDraft({ ...draft, targetType: e.target.value })}>
-            <option value="">Any</option>
-            {TARGETS[kind].map((t) => <option key={t} value={t}>{words(t)}</option>)}
-          </select>
-        </label>
-        <label className="i-field" style={{ flex: '1 1 160px' }}>
-          <span className="i-label">Admin number</span>
-          <Input type="number" min={1} value={draft.actor} onChange={(e) => setDraft({ ...draft, actor: e.target.value })} placeholder="User id" />
-        </label>
+        {kind === 'search' ? (
+          <>
+            <label className="i-field" style={{ flex: '2 1 240px' }}>
+              <span className="i-label">Words</span>
+              <Input value={draft.q} maxLength={100} onChange={(e) => set('q', e.target.value)} placeholder="ban, refund, a name, a bill number" />
+            </label>
+            <label className="i-field" style={{ flex: '1 1 150px' }}>
+              <span className="i-label">From</span>
+              <Input type="date" value={draft.from} max={draft.to || undefined} onChange={(e) => set('from', e.target.value)} />
+            </label>
+            <label className="i-field" style={{ flex: '1 1 150px' }}>
+              <span className="i-label">To</span>
+              <Input type="date" value={draft.to} min={draft.from || undefined} onChange={(e) => set('to', e.target.value)} />
+            </label>
+            <label className="i-field" style={{ flex: '1 1 130px' }}>
+              <span className="i-label">Done by</span>
+              <Input value={draft.by} inputMode="numeric" onChange={(e) => set('by', digits(e.target.value))} placeholder="User number" />
+            </label>
+            <label className="i-field" style={{ flex: '1 1 130px' }}>
+              <span className="i-label">Done to</span>
+              <Input value={draft.about} inputMode="numeric" onChange={(e) => set('about', digits(e.target.value))} placeholder="User number" />
+            </label>
+          </>
+        ) : (
+          <>
+          <label className="i-field" style={{ flex: '1 1 200px' }}>
+            <span className="i-label">Action (exact)</span>
+            <Input value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })}
+              placeholder={kind === 'general' ? 'FORCE_RELEASE_TRADE' : 'UPDATE_SETTINGS'} />
+          </label>
+          <label className="i-field" style={{ flex: '1 1 200px' }}>
+            <span className="i-label">Target type</span>
+            <select className="f-input" value={draft.targetType} onChange={(e) => setDraft({ ...draft, targetType: e.target.value })}>
+              <option value="">Any</option>
+              {TARGETS[kind].map((t) => <option key={t} value={t}>{words(t)}</option>)}
+            </select>
+          </label>
+          <label className="i-field" style={{ flex: '1 1 160px' }}>
+            <span className="i-label">Admin number</span>
+            <Input type="number" min={1} value={draft.actor} onChange={(e) => setDraft({ ...draft, actor: e.target.value })} placeholder="User id" />
+          </label>
+          </>
+        )}
         <div className="flex gap-2">
-          <Button type="submit" icon={Filter}>Apply</Button>
+          <Button type="submit" icon={kind === 'search' ? Search : Filter} disabled={backwards}>{kind === 'search' ? 'Search' : 'Apply'}</Button>
           {filtered && <Button type="button" variant="ghost" icon={X} onClick={clear}>Clear</Button>}
         </div>
       </form>
@@ -147,11 +190,11 @@ export default function AuditLog() {
         </div>
         <Card>
           {q.loading ? <CardBody><div className="i-skel" style={{ height: 220 }} /></CardBody>
-            : q.failed || !v ? <ReadFailed error={q.error} what={kind === 'general' ? 'the audit log' : 'the settings log'} onRetry={() => q.refetch()} testId="audit-failed" />
+            : q.failed || !v ? <ReadFailed error={q.error} what={kind === 'settings' ? 'the settings log' : 'the audit log'} onRetry={() => q.refetch()} testId="audit-failed" />
               : v.rows.length === 0 ? (
                 <Empty icon={FileText}
                   title={filtered ? 'No entry matches these filters' : 'Nothing has been recorded yet'}
-                  body={filtered ? 'The filters match exactly: check the action name, or clear them.' : 'Privileged actions are recorded here as admins take them.'}
+                  body={filtered ? (kind === 'search' ? 'Every word must be in the entry. Try fewer words or more days.' : 'The filters match exactly: check the action name, or clear them.') : 'Privileged actions are recorded here as admins take them.'}
                   action={filtered ? <Button size="sm" variant="ghost" onClick={clear}>Clear the filters</Button> : undefined} />
               ) : (
                 <div className="i-table-wrap" style={{ opacity: q.fetching ? 0.7 : 1, transition: 'opacity 150ms' }}>
@@ -181,12 +224,12 @@ export default function AuditLog() {
               )}
         </Card>
 
-        {v && v.totalPages > 1 && (
+        {v && (page > 1 || older) && (
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <span className="i-small">Page {v.page} of {v.totalPages}</span>
+            <span className="i-small">Page {page}{v.totalPages === null ? '' : ` of ${v.totalPages}`}</span>
             <div className="flex gap-2">
               <Button size="sm" icon={ChevronLeft} disabled={page <= 1 || q.fetching} onClick={() => setPage((x) => x - 1)}>Newer</Button>
-              <Button size="sm" iconRight={ChevronRight} disabled={page >= v.totalPages || q.fetching} onClick={() => setPage((x) => x + 1)}>Older</Button>
+              <Button size="sm" iconRight={ChevronRight} disabled={!older || q.fetching} onClick={() => setPage((x) => x + 1)}>Older</Button>
             </div>
           </div>
         )}

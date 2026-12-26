@@ -22,6 +22,7 @@ import {
 import { PageHead, StatCard, Empty, Failed, refusedBy } from '@/components/kit';
 import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
 import AzamanTeam from '@/components/system/AzamanTeam';
+import TeamJobs from '@/components/system/TeamJobs';
 import SpecialNumbers from '@/components/system/SpecialNumbers';
 
 const EMPTY_FORM = { userId: '', employeeType: '', departmentId: '', supervisorId: '' };
@@ -225,6 +226,7 @@ export default function Workforce() {
           </section>
         </div>
 
+        <TeamJobs />
         <AzamanTeam />
         <SpecialNumbers />
       </div>

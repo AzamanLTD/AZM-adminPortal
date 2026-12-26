@@ -23,7 +23,7 @@ const part = (html, id) => html.slice(html.indexOf(`data-testid="${id}"`));
 describe('System', () => {
   it('opens with one plain line, and says when it was read', () => {
     const html = draw();
-    expect(html).toMatch(/system-verdict">9 things need you</);
+    expect(html).toMatch(/system-verdict">12 things need you</);
     expect(html).toMatch(/system-updated">Updated \d\d:\d\d:\d\d</);
     expect(draw({ overview: read(readSystemOverview(overviewBody({ calm: true }))), attention: read(readAttention(attentionBody({ calm: true }))) })).toContain('Everything is working');
   });

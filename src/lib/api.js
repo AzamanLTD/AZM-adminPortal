@@ -85,7 +85,8 @@ export async function logoutAdminSession() {
  *   tier?: unknown,
  *   stakedBalance?: unknown,
  *   requiredPermissions?: string[],
- *   data?: unknown
+ *   data?: unknown,
+ *   teamHasLeader?: boolean
  * }} ApiRequestError
  */
 
@@ -183,6 +184,7 @@ async function request(path, options = {}) {
     // A refusal's own evidence (e.g. resolve-review's 409 { data: { blockers } })
     // reaches the page as the server sent it.
     if (data.data !== undefined) error.data = data.data;
+    if (typeof data.teamHasLeader === 'boolean') error.teamHasLeader = data.teamHasLeader;
     if (res.status === 402) {
       error.violations = data.violations;
       error.tier = data.tier;
@@ -331,7 +333,7 @@ export const users = {
   // The server takes { action: 'BAN_24H'|'BAN_1W'|'BAN_INDEF'|'UNBAN', reason? }
   // (services/validation/financialSchemas.js banUserSchema).
   ban: (id, action, reason) => request(`/api/admin/users/${id}/ban`, { method: 'POST', body: JSON.stringify({ action, ...(reason ? { reason } : {}) }) }),
-  changeRole: (id, role) => request(`/api/admin/users/${id}/role`, { method: 'POST', body: JSON.stringify({ role }) }),
+  changeRole: (id, role, reason) => request(`/api/admin/users/${id}/role`, { method: 'POST', body: JSON.stringify({ role, ...(reason ? { reason } : {}) }) }),
   setRiskTier: (id, tier) => request(`/api/admin/users/${id}/risk-tier`, { method: 'POST', body: JSON.stringify({ tier }) }),
   detail: (id) => request(`/api/admin/users/${id}/detail`),
   // The route runs under the idempotency authority and refuses a request
@@ -457,7 +459,9 @@ export const businessKyb = {
   // answer's nextCursor for the next page.
   queue: (status = 'PENDING', cursor = '') => request(`/api/admin/business-kyb?status=${encodeURIComponent(status)}&limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
   reviewDoc: (documentId, status, reviewNotes) => request(`/api/admin/business-kyb/${documentId}/review`, { method: 'POST', body: JSON.stringify({ status, reviewNotes }) }),
-  approve: (bizId) => request(`/api/admin/business-kyb/${bizId}/approve`, { method: 'POST' }),
+  // A business that sent no papers is verified only with a written reason.
+  approve: (bizId, reason) => request(`/api/admin/business-kyb/${bizId}/approve`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) }),
+  // Also takes back a verification given earlier.
   reject: (bizId, reason) => request(`/api/admin/business-kyb/${bizId}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
 };
 
@@ -542,6 +546,8 @@ export const paidDirect = {
   totals: (params) => request(`/api/admin/outside-payments/totals${opsQuery(params)}`),
   rows: (params) => request(`/api/admin/outside-payments/rows${opsQuery(params)}`),
   refunds: (params) => request(`/api/admin/outside-refunds${opsQuery(params)}`),
+  problems: (params) => request(`/api/admin/outside-payments/problems${opsQuery(params)}`),
+  history: (kind, id) => request(`/api/admin/outside-payments/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history`),
 };
 
 // Reports of people and content. Each list read is written to the audit log
@@ -549,6 +555,10 @@ export const paidDirect = {
 export const contentReports = {
   list: (params) => request(`/api/admin/reports${opsQuery(params)}`),
   review: (id, body) => request(`/api/admin/reports/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  open: (id) => request(`/api/admin/reports/${encodeURIComponent(id)}`),
+  // body: { action, reason, ban? }. The person reads the reason.
+  act: (id, body) => request(`/api/admin/reports/${encodeURIComponent(id)}/act`, { method: 'POST', body: JSON.stringify(body) }),
+  putBack: (hideId, reason) => request(`/api/admin/hidden/${encodeURIComponent(hideId)}/put-back`, { method: 'POST', body: JSON.stringify({ reason }) }),
 };
 
 // The launch edition the app reads before sign-in, and who asked to be told.
@@ -601,6 +611,8 @@ export const opsReads = {
   warRoomAlerts: (params) => request(`/api/admin/war-room/alerts${opsQuery(params)}`),
   residencyQueue: () => request('/api/admin/proof-of-residency/queue'),
   settingsAuditLog: (params) => request(`/api/admin/audit-log${opsQuery(params)}`),
+  // Both logs as one, found by words, days and person. `page` starts at 0.
+  auditSearch: (params) => request(`/api/admin/audit-log/search${opsQuery(params)}`),
   generalAuditLog: (params) => request(`/api/admin/audit-log/general${opsQuery(params)}`),
 };
 

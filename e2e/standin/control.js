@@ -79,6 +79,10 @@ const QUEUES = [
   ['reconciliation', 'Money records that do not match', 'reconciliation.view', 3, daysAgo(2), { stuckDeposits: 2 }],
   ['tradeDisputes', 'Trades in dispute', 'disputes.view', 0, null],
   ['escrowDisputes', 'Order and booking disputes', 'disputes.view', 2, hoursAgo(7)],
+  ['shopSaysNotPaid', 'Payments a shop says it did not get', 'disputes.view', 2, hoursAgo(52)],
+  ['refundsOwed', 'Money shops still owe back to customers', 'disputes.view', 1, daysAgo(4)],
+  ['support', 'People waiting for an answer', 'support.desk', 3, hoursAgo(1)],
+  ['receivingAccounts', 'Receiving accounts to check', 'users.kyc_approve', 0, null],
   ['reports', 'People and content reported', 'messages.view', 5, hoursAgo(20)],
   ['identity', 'Identity checks', 'users.view', 0, null],
   ['businesses', 'Businesses waiting to be verified', 'users.view', 6, daysAgo(3)],
@@ -146,17 +150,32 @@ export function controlStandIn(q, who = {}) {
     return ok({ success: true, source: 'OUTSIDE', currency: 'GHS', from, to, confirmed: { ...added(good), takenBack: added(rows.filter((r) => r.takenBack)) },
       byDay: parted(good, 'day', (r) => r.at.slice(0, 10)), byVertical: parted(good, 'vertical', (r) => r.vertical), byKind: parted(good, 'kind', (r) => r.kind), byMethod: parted(good, 'method', (r) => r.method),
       byBusiness: SHOPS.map(([bizId, name], id) => ({ id, bizId, name, ...added(good.filter((r) => r.bizId === bizId)) })).filter((b) => b.payments).sort((a, b) => b.amountGhs - a.amountGhs),
-      unconfirmed: empty ? added([]) : { payments: 3, amountGhs: '212.00' }, refundsOwed: empty ? added([]) : { payments: 2, amountGhs: '145.00' }, generatedAt: new Date().toISOString() });
+      unconfirmed: empty ? added([]) : { payments: 3, amountGhs: '212.00' }, refundsOwed: empty ? added([]) : { payments: 2, amountGhs: '145.00' }, problems: empty ? added([]) : { payments: 2, amountGhs: '310.00' }, generatedAt: new Date().toISOString() });
   };
   const refunds = empty ? [] : [
     { kind: 'ORDER', billId: 'o-7', billReference: 'AZM-20261221-104233-7K2M', state: 'OWED', amount: '85.00', reference: null, owedAt: daysAgo(4), sentAt: null, long: true, openForHours: 96, business: { id: 2, bizId: 'BIZ-100200301', name: 'Makola Fabrics' }, customer: { id: 102, username: 'efua_mensah' } },
     { kind: 'SEAT', billId: 's-3', billReference: 'TRN-40211', state: 'SENT', amount: '60.00', reference: '88213', owedAt: hoursAgo(9), sentAt: hoursAgo(2), long: false, openForHours: 9, business: { id: 4, bizId: 'BIZ-100200303', name: 'Kumasi Coaches' }, customer: { id: 107, username: 'kojo_appiah' } },
   ];
 
+  const problems = empty ? [] : [
+    { kind: 'ORDER', billId: 'o-9', reference: 'AZM-20261223-181502-3QHD', settled: false, amountGhs: '250.00', receivedGhs: null, method: 'MOMO', proofs: 2, proofHasPicture: true, sentAt: hoursAgo(54), answer: { reason: 'NOT_RECEIVED', note: null, at: hoursAgo(52) }, openForHours: 52, business: { id: 2, bizId: 'BIZ-100200301', name: 'Makola Fabrics' }, customer: { id: 102, username: 'efua_mensah' } },
+    { kind: 'TABLE', billId: 't-4', reference: 'AZM-20261225-131140-9WPA', settled: true, amountGhs: '60.00', receivedGhs: '40.00', method: 'MOMO', proofs: 1, proofHasPicture: false, sentAt: hoursAgo(9), answer: { reason: 'LESS', note: 'Only 40 came in. Please send the other 20.', at: hoursAgo(8) }, openForHours: 8, business: { id: 1, bizId: 'BIZ-100200300', name: 'Osu Kitchen' }, customer: { id: 107, username: 'kojo_appiah' } },
+  ];
+  const billHistory = (kind, id) => {
+    const p = problems.find((x) => x.kind === kind && x.billId === id);
+    if (!p) return notFound('Bill not found.');
+    const step = (hash, actor, username, action, amount, reason, at) => ({ hash, actor, username, action, amount, reason, revision: null, at });
+    return ok({ success: true, kind, id, reference: p.reference, intact: !q.has('broken'), fingerprint: 'f3a9', history: [
+      step('h1', 2, p.business.name.toLowerCase().replace(' ', '_'), 'ISSUED', p.amountGhs, null, hoursAgo(56)), step('h2', p.customer.id, p.customer.username, 'DETAILS_SHOWN', p.amountGhs, null, hoursAgo(55)),
+      step('h3', p.customer.id, p.customer.username, 'PROOF_SENT', p.amountGhs, 'PICTURE', p.sentAt), step('h4', 2, p.business.name.toLowerCase().replace(' ', '_'), 'PROBLEM', p.receivedGhs, p.answer.reason, p.answer.at),
+    ] });
+  };
+
   const reports = empty ? [] : [
     { id: 'rep-1', targetType: 'DIRECT_MESSAGE', targetId: 'm-88', reason: 'SCAM', details: 'Asked me to pay outside the app for a phone.', snapshot: { text: 'Send the 600 to my momo first then I bring it', messageType: 'TEXT', sentAt: hoursAgo(21) }, status: 'OPEN', note: null, reviewedAt: null, createdAt: hoursAgo(20), updatedAt: hoursAgo(20), reporter: { id: 102, username: 'efua_mensah' }, targetUser: { id: 107, username: 'kojo_appiah' }, reviewedBy: null },
-    { id: 'rep-2', targetType: 'STORY', targetId: 's-12', reason: 'NUDITY', details: null, snapshot: { caption: 'Last night', mediaUrl: 'https://files.example/one.jpg' }, status: 'OPEN', note: null, reviewedAt: null, createdAt: hoursAgo(6), updatedAt: hoursAgo(6), reporter: { id: 104, username: 'akosua_asante' }, targetUser: { id: 111, username: 'nana_agyeman' }, reviewedBy: null },
-  ];
+    { id: 'rep-2', targetType: 'STORY', targetId: 's-12', reason: 'NUDITY', details: null, snapshot: { text: 'Last night', mediaUrl: 'https://files.example/one.jpg' }, status: 'OPEN', note: null, reviewedAt: null, createdAt: hoursAgo(6), updatedAt: hoursAgo(6), reporter: { id: 104, username: 'akosua_asante' }, targetUser: { id: 111, username: 'nana_agyeman' }, reviewedBy: null },
+  ].map((r) => ({ ...r, hidden: null }));
+  const hides = [{ id: 'hide-0', report: 'rep-1', targetType: 'STORY', reason: 'This story asked people to send money first.', hiddenAt: daysAgo(40), putBackAt: null, hiddenBy: { id: 1, username: 'ops', displayName: null } }];
 
   const deletions = empty ? [] : [
     { id: 'del-1', userId: 109, erasureRef: 'ER-1', status: 'PENDING', reasonCode: 'PRIVACY', requestedAt: daysAgo(26), scheduledFor: inDays(4), attempts: 0, lastError: null, lastBlockers: [] },
@@ -180,9 +199,34 @@ export function controlStandIn(q, who = {}) {
 
     { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/totals$/, feed: 'paid', answer: needs('reports.view', (_m, _b, url) => paidTotals(url)) },
     { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/rows$/, feed: 'paid', answer: needs('reports.view', (_m, _b, url) => { const { from, to, rows } = paidIn(url); const page = Number(params(url).get('page')) || 0; return ok({ success: true, source: 'OUTSIDE', from, to, rows: rows.slice(page * 100, page * 100 + 100), more: rows.length > page * 100 + 100 }); }) },
+    { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/problems$/, feed: 'paid', answer: needs('disputes.view', () => ok({ success: true, problems, more: false })) },
+    { verb: 'GET', pattern: /^\/api\/admin\/outside-payments\/([A-Z_]+)\/([^/]+)\/history$/, feed: 'paid', answer: needs('disputes.view', (m) => billHistory(m[1], m[2])) },
     { verb: 'GET', pattern: /^\/api\/admin\/outside-refunds$/, feed: 'paid', answer: needs('disputes.view', () => ok({ success: true, refunds, more: false })) },
 
     { verb: 'GET', pattern: /^\/api\/admin\/reports$/, feed: 'reports', answer: unlessOlder(needs('messages.view', (_m, _b, url) => { const status = params(url).get('status'); return ok({ success: true, reports: reports.filter((r) => !status || r.status === status), nextCursor: null }); })) },
+    { verb: 'GET', pattern: /^\/api\/admin\/reports\/([^/]+)$/, feed: 'report', answer: unlessOlder(needs('messages.view', (m) => {
+      const r = reports.find((x) => x.id === m[1]);
+      return r ? ok({ success: true, report: r, history: { sameThing: 2, aboutPerson: 4, actedOn: 1, hides: hides.filter((h) => h.report === r.id).map(({ report: _r, ...h }) => h) } }) : notFound('Report not found.');
+    })) },
+    { verb: 'POST', pattern: /^\/api\/admin\/reports\/([^/]+)\/act$/, feed: null, answer: unlessOlder(needs('users.ban', (m, b) => {
+      const r = reports.find((x) => x.id === m[1]);
+      if (!r) return notFound('Report not found.');
+      if (!String(b.reason || '').trim()) return invalid('Write the reason. The person reads it.', { code: 'REASON_REQUIRED' });
+      if (r.hidden && b.action !== 'HIDE_AND_BAN') return { status: 409, body: { success: false, code: 'ALREADY_HIDDEN', message: 'This is hidden already.' } };
+      if (!r.hidden) {
+        r.hidden = { id: `hide-${hides.length + 1}`, reason: b.reason, hiddenAt: new Date().toISOString(), hiddenBy: { id: 1, username: 'ops', displayName: null } };
+        hides.unshift({ ...r.hidden, report: r.id, targetType: r.targetType, putBackAt: null });
+      }
+      r.status = 'ACTIONED';
+      return ok({ success: true, hideId: r.hidden.id, finished: true, ...(b.action === 'HIDE_AND_BAN' ? { banStatus: { BAN_24H: 'BANNED_24H', BAN_1W: 'BANNED_1W', BAN_INDEF: 'BANNED_INDEF' }[b.ban], banUntil: null } : {}) });
+    })) },
+    { verb: 'POST', pattern: /^\/api\/admin\/hidden\/([^/]+)\/put-back$/, feed: null, answer: unlessOlder(needs('users.ban', (m) => {
+      const r = reports.find((x) => x.hidden?.id === m[1]);
+      if (!r) return { status: 409, body: { success: false, code: 'ALREADY_BACK', message: 'This is back already.' } };
+      hides.find((h) => h.id === m[1]).putBackAt = new Date().toISOString();
+      r.hidden = null;
+      return ok({ success: true, hideId: m[1], back: true });
+    })) },
     { verb: 'PATCH', pattern: /^\/api\/admin\/reports\/([^/]+)$/, feed: null, answer: unlessOlder(needs('users.ban', (m, b) => {
       const r = reports.find((x) => x.id === m[1]);
       if (!r) return notFound('Report not found.');

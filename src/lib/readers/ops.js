@@ -912,7 +912,9 @@ export function readChanges(changes) {
 
 function readPage(p) {
   const pg = isObj(p) ? p : {};
-  return { page: toNumber(pg.page) ?? 1, totalPages: Math.max(toNumber(pg.totalPages) ?? 1, 1), total: toNumber(pg.total) };
+  const page = toNumber(pg.page) ?? 1;
+  const totalPages = Math.max(toNumber(pg.totalPages) ?? 1, 1);
+  return { page, totalPages, total: toNumber(pg.total), more: page < totalPages };
 }
 
 export function readGeneralAudit(body) {
@@ -930,6 +932,28 @@ export function readGeneralAudit(body) {
       ip: str(r.ipAddress),
     })),
     ...readPage(body.pagination),
+  };
+}
+
+/** Both logs as one (GET /audit-log/search). The server says only whether there is more, never how many. */
+export function readAuditSearch(body) {
+  if (!isObj(body) || !Array.isArray(body.rows)) return null;
+  return {
+    rows: body.rows.filter(isObj).map((r) => ({
+      id: `${r.log}:${r.id}`,
+      at: when(r.createdAt),
+      who: str(r.actorName) || (r.actorId == null ? 'System' : `Admin #${r.actorId}`),
+      whoId: r.actorId ?? null,
+      action: str(r.action) || '—',
+      targetType: str(r.targetType),
+      targetId: r.targetId == null ? null : String(r.targetId),
+      details: readChanges(r.details),
+      ip: null,
+    })),
+    page: null,
+    totalPages: null,
+    total: null,
+    more: body.more === true,
   };
 }
 

@@ -3,12 +3,14 @@
 // its handler and dialogs are drawn open (see WarRoom.test.jsx).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const h = vi.hoisted(() => ({
   /** @type {Array<{ label: string, onClick?: () => unknown }>} */
   buttons: [],
   reviewDoc: null,
+  approve: null,
 }));
 
 vi.mock('@/components/forge', async (importOriginal) => {
@@ -23,10 +25,10 @@ vi.mock('@/components/forge', async (importOriginal) => {
 });
 vi.mock('@/lib/api', async (importOriginal) => {
   const real = /** @type {any} */ (await importOriginal());
-  return { ...real, businessKyb: { ...real.businessKyb, reviewDoc: (...a) => h.reviewDoc(...a) } };
+  return { ...real, businessKyb: { ...real.businessKyb, reviewDoc: (...a) => h.reviewDoc(...a), approve: (...a) => h.approve(...a) } };
 });
 
-const { DocumentCard } = await import('./BusinessKYB');
+const { DocumentCard, ReviewPanel } = await import('./BusinessKYB');
 
 const DOC = { id: 'doc-1', label: 'Business registration certificate', status: 'PENDING', documentUrl: 'https://res.cloudinary.com/azaman/cert.pdf', reviewedAt: null, reviewNotes: null };
 const RIGHTS = { can: () => true, why: () => null, heard: () => false };
@@ -64,5 +66,32 @@ describe('approving a KYB document', () => {
     await settle();
     expect(h.reviewDoc).toHaveBeenCalledTimes(1);
     expect(h.reviewDoc).toHaveBeenCalledWith('doc-1', 'APPROVED', undefined);
+  });
+});
+
+describe('the decision on a business', () => {
+  const panel = (/** @type {any} */ biz) => {
+    h.buttons = [];
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
+        <ReviewPanel biz={{ bizId: 'BIZ-1', businessName: 'Osu Kitchen', owner: null, documents: [], ...biz }} rights={RIGHTS} onDone={() => {}} />
+      </MemoryRouter></QueryClientProvider>,
+    );
+    return { html, labels: h.buttons.map((b) => b.label) };
+  };
+  it('one without papers can pass, and a reason is asked for', () => {
+    const { html, labels } = panel({ kybStatus: 'UNVERIFIED' });
+    expect(labels).toContain('Verify without papers');
+    // Drawn open, the dialog has its own: none is on the panel itself.
+    expect(labels.filter((l) => l === 'Reject business')).toHaveLength(1);
+    expect(html).toContain('Why it can be verified without papers');
+  });
+  it('one with papers is asked for no reason', () => {
+    expect(panel({ kybStatus: 'PENDING', documents: [{ ...DOC, status: 'APPROVED' }] }).html).not.toContain('without papers');
+  });
+  it('a verified one can only have it taken back', () => {
+    const { labels } = panel({ kybStatus: 'VERIFIED', documents: [{ ...DOC, status: 'APPROVED' }] });
+    expect(labels).toContain('Take back verification');
+    expect(labels.filter((l) => /^Verify/.test(l))).toEqual(['Verify business']);
   });
 });

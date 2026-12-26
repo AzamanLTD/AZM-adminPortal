@@ -86,6 +86,33 @@ export function systemStandIn(q, who = {}) {
     return fn(u, b);
   });
 
+  // ── Administrators and their jobs (controllers/adminRoleAdminController.js) ─
+  // `?team=noleader`: before the first leader is set, nobody may read the list.
+  const JOBS = {
+    SUPER_ADMIN: { name: 'Super Admin', job: 'Everything', can: ['Do everything in this portal', 'Add and remove people of the Azaman team'], cannot: [] },
+    FINANCE_ADMIN: { name: 'Finance Admin', job: 'Money', can: ['See what was paid and what is owed back', 'Change fees and money limits', 'Approve money going out', 'Look after Susu'], cannot: ['Ban people', 'Verify people or businesses', 'Change how the app works'] },
+    SUPPORT_ADMIN: { name: 'Support Admin', job: 'Support', can: ['Answer people who write to Azaman', 'Act on reports and ban people', 'Decide disputes', 'Check identity papers'], cannot: ['Change fees', 'Approve money going out', 'Change how the app works'] },
+    COMPLIANCE_ADMIN: { name: 'Compliance Admin', job: 'Business checks', can: ['Verify people and businesses', 'Take a verification back', 'Approve money going out', 'Read and save the audit log'], cannot: ['Ban people', 'Change fees', 'Change how the app works'] },
+    DEVELOPER_ADMIN: { name: 'Developer Admin', job: 'Developer', can: ['See how the servers are doing, their errors and slow parts', 'Answer people who write to Azaman', 'Read the audit log'], cannot: ['See money figures', 'See identity papers', 'Ban people or change accounts', 'Change how the app works'] },
+    READ_ONLY_ADMIN: { name: 'Read-Only Admin', job: 'Read only', can: ['See people, trades, disputes, reports and money settings', 'Read the audit log'], cannot: ['Change anything'] },
+  };
+  const jobOf = new Map([[1, ['SUPER_ADMIN', 90]], [2, ['SUPPORT_ADMIN', 30]], [3, null]]);
+  const isLed = q.get('team') !== 'noleader';
+  const leads = (fn) => (q.get('noroutes') === 'jobs' ? () => notFound('Route not found') : adminOnly((m, b) => (isLed && holds('*')
+    ? fn(m, b)
+    : json(403, { success: false, code: 'RBAC_SUPER_ADMIN_REQUIRED', message: 'Only the team leader can do this.', teamHasLeader: isLed }))));
+  const jobChange = (fn) => leads((m, b) => {
+    if (!b?.password && !b?.totpToken) return coded(401, 'PASSWORD_REQUIRED', 'Password required to confirm this operation.');
+    if (b.password === 'wrong') return json(401, { success: false, message: 'Invalid password.' });
+    if (String(b.reason || '').trim().length < 5) return coded(400, 'REASON_NEEDED', 'Write why this person joins the team.');
+    return fn(m, b);
+  });
+  const adminRow = ([id, held]) => ({
+    ...teamPerson(userById.get(id)), email: userById.get(id).email, twoStepOn: id === 2, banStatus: 'ACTIVE', createdAt: daysAgo(120),
+    effectiveRole: held ? held[0] : 'ADMIN', legacyFullAdmin: !held,
+    assignment: held ? { role: held[0], assignedBy: 1, assignedByName: userById.get(1).username, assignedAt: daysAgo(held[1]) } : null,
+  });
+
   // ── Susu ─────────────────────────────────────────────────────────────────
   const GROUPS = [
     ['Makola Market Traders', 'FROZEN_DISPUTE', '25', 'WEEKLY', 6, 'MASS_DEFAULT_THRESHOLD'],
@@ -567,6 +594,15 @@ export function systemStandIn(q, who = {}) {
     } },
 
     // ── Control plane ───────────────────────────────────────────────────────
+    { verb: 'GET', pattern: /^\/api\/admin\/rbac\/roles$/, feed: 'jobs', answer: adminOnly(() => ok({ success: true, roles: JOBS })) },
+    { verb: 'GET', pattern: /^\/api\/admin\/rbac\/admins$/, feed: 'administrators', answer: leads(() => ok({ success: true, count: jobOf.size, admins: [...jobOf].map(adminRow) })) },
+    { verb: 'POST', pattern: /^\/api\/admin\/rbac\/admins$/, feed: null, answer: jobChange((_m, b) => {
+      if (jobOf.has(b.userId)) return coded(409, 'ALREADY_ADMIN', 'This person is already an administrator. Change their job instead.');
+      jobOf.set(b.userId, [b.role, 0]);
+      return created({ success: true, admin: { id: b.userId, username: userById.get(b.userId).username, effectiveRole: b.role, job: JOBS[b.role].job } });
+    }) },
+    { verb: 'POST', pattern: /^\/api\/admin\/rbac\/admins\/(\d+)\/role$/, feed: null, answer: jobChange((m, b) => { jobOf.set(Number(m[1]), [b.role, 0]); return ok({ success: true, message: 'Changed.' }); }) },
+    { verb: 'POST', pattern: /^\/api\/admin\/rbac\/admins\/(\d+)\/deprovision$/, feed: null, answer: jobChange((m) => { jobOf.delete(Number(m[1])); return ok({ success: true, message: 'Removed.' }); }) },
     { verb: 'GET', pattern: /^\/api\/admin\/team$/, feed: 'azaman-team', answer: teamRoute(() => ok({
       success: true, members: [...devGiven.keys()].map(teamRow), admins: [1, 2].map((id) => ({ user: teamPerson(userById.get(id)), teamBadge: 'ADMIN' })),
     })) },
