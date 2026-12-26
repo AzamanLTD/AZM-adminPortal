@@ -74,7 +74,7 @@ describe('the section on the Businesses page', () => {
   it('shows the one a vertical has, the one taken down, and the ones not made', () => {
     const html = section({ [TESTING]: { success: true, verticals: [vertical(SUGGESTED[0], { business: EATS }), vertical(SUGGESTED[1], { takenDown: { ...EATS, businessName: 'Old shop' } }), vertical(SUGGESTED[2])] } });
     expect(html).toContain('href="/businesses/BIZ-100000001"');
-    expect(html).toContain('Old shop was taken down.');
+    expect(html).toMatch(/Old shop<\/a><span class="tb-tile__says">Taken down/);
     expect(html).toContain('Bring back');
     expect(html).toContain('Not created yet');
     expect(html).toContain('Create</');
@@ -112,7 +112,7 @@ describe('taking down', () => {
   it('both pages carry the tag, and a testing business has no featured card', () => {
     const list = { success: true, businesses: [{ ...EATS, isTesting: true, kybStatus: 'UNVERIFIED', isSuspended: false }], total: 1, page: 1, pagination: { page: 1, limit: 20, total: 1, totalPages: 1 } };
     const all = page(<Businesses />, { [JSON.stringify(['compliance', 'businesses', 1, { limit: '20' }])]: list });
-    expect(all).toMatch(/Azaman Eats<\/a><span class="f-tag f-tag--info">/);
+    expect(all).toMatch(/Azaman Eats<\/a><span class="f-tag f-tag--info[^>]*>.*?Testing/);
     const one = page(<Routes><Route path="/businesses/:bizId" element={<BusinessDetail />} /></Routes>, {
       [JSON.stringify(['compliance', 'business', 'row', EATS.bizId])]: list,
       [JSON.stringify(['compliance', 'business', 'profile', EATS.id])]: { success: true, business: { ...EATS, user: null, locations: [], products: [], _count: {}, isFeatured: false } },

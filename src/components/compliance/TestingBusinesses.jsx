@@ -17,6 +17,7 @@ import { FlaskConical, Plus } from '@/components/icons';
 import { Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, Input, Skel, Tag } from '@/components/forge';
 import { Failed, refusedBy } from '@/components/kit';
 import { useGate } from '@/lib/inFlight';
+import { placeOfVertical } from '@/lib/places';
 import { failureText, isMissingRoute, readTestingCreated, readTestingVerticals, refusalOf } from '@/lib/readers/compliance';
 import { DecisionDialog } from './DecisionDialog';
 
@@ -177,25 +178,27 @@ export function CreateTestingDialog({ open, onClose, verticals, rights }) {
   );
 }
 
-/** One vertical: the business it has, the one taken down, or none. @param {{ v: Vertical, onBringBack: (b: any) => void }} props */
-export function VerticalRow({ v, onBringBack }) {
+/**
+ * One vertical: filled in its own colour once it has a business, an empty
+ * outline until then.
+ * @param {{ v: Vertical, onBringBack: (b: any) => void, onCreate?: () => void }} props
+ */
+export function VerticalTile({ v, onBringBack, onCreate }) {
   const label = verticalLabel(v.vertical);
+  const place = placeOfVertical(v.vertical);
+  const Picture = place?.icon || FlaskConical;
   const b = v.business;
+  const link = (/** @type {{ bizId: string }} */ x, /** @type {string} */ words) => <Link className="tb-tile__name" to={`/businesses/${encodeURIComponent(x.bizId)}`}>{words}</Link>;
   return (
-    <div className="i-row" data-testid={`testing-${v.vertical}`}>
-      <div className="i-row__main">
-        <div className="i-row__title">
-          {b ? <Link className="i-link" to={`/businesses/${encodeURIComponent(b.bizId)}`}>{b.businessName}</Link> : label}
-        </div>
-        <div className="i-row__meta">
-          {b ? <>{label} · <span className="i-code">{b.bizId}</span></>
-            : v.takenDown ? <>{v.takenDown.businessName} was taken down. <Link className="i-link" to={`/businesses/${encodeURIComponent(v.takenDown.bizId)}`}>Open it</Link></>
-              : v.available ? 'Not created yet' : 'The server cannot store this kind of business yet'}
-        </div>
+    <div className="tb-tile" data-tone={b ? place?.tone : undefined} data-testid={`testing-${v.vertical}`}>
+      <div className="tb-tile__top">
+        <span className="tb-tile__picture" data-tone={b ? undefined : place?.tone}><Picture size={18} strokeWidth={1.75} aria-hidden /></span>
+        <span>{label}</span>
       </div>
-      <div className="i-row__end">
-        {b ? <TestingTag /> : v.takenDown ? <Button size="sm" onClick={() => onBringBack({ ...v.takenDown, isTesting: true })}>Bring back</Button> : null}
-      </div>
+      {b ? <>{link(b, b.businessName)}<span className="tb-tile__says">{b.bizId}</span></>
+        : v.takenDown ? <>{link(v.takenDown, v.takenDown.businessName)}<span className="tb-tile__says">Taken down</span><button type="button" className="tb-tile__act" onClick={() => onBringBack({ ...v.takenDown, isTesting: true })}>Bring back</button></>
+          : <><span className="tb-tile__says">{v.available ? 'Not created yet' : 'The server cannot store this kind yet'}</span>
+            {v.available && onCreate ? <button type="button" className="tb-tile__act" aria-label={`Create the ${label} testing business`} onClick={onCreate}><Plus size={15} strokeWidth={2.2} aria-hidden />Create</button> : null}</>}
     </div>
   );
 }
@@ -209,15 +212,17 @@ export function TestingBusinesses({ rights, onBringBack }) {
   const missing = verticals?.filter((v) => v.available && !v.business) ?? [];
 
   return (
-    <section className="i-section" style={{ marginTop: 26 }} data-testid="testing-businesses">
+    <section className="i-section" style={{ marginTop: 26 }} data-testid="testing-businesses" data-part-note={verticals ? (missing.length ? `${missing.length} to create` : 'All made') : undefined}>
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Testing businesses</h2>
-          <p className="i-section__lede">Azaman’s own, for trying the app. Customers see them with a Testing tag, after the real ones. No money can move in them, and they are in no total.</p>
+          <p className="i-section__lede">For trying the app. Customers see a Testing tag, no money can move in them, and they are in no total.</p>
         </div>
-        {may && missing.length > 0 && <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>Create</Button>}
+        {may && missing.length > 1 && <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>Create all {missing.length}</Button>}
       </div>
-      <Card>
+      {may && verticals ? (
+        <div className="tb-tiles">{verticals.map((v) => <VerticalTile key={v.vertical} v={v} onBringBack={onBringBack} onCreate={() => setCreating(true)} />)}</div>
+      ) : <Card>
         {!may ? <CardBody><p className="i-small">{rights.why('business.manage')}</p></CardBody>
           : q.isLoading ? <CardBody><Skel h={180} /></CardBody>
             : q.isError && !q.data ? (
@@ -227,8 +232,8 @@ export function TestingBusinesses({ rights, onBringBack }) {
                   : <Failed inline title={refusalOf(q.error) ? refusedBy(q.error, 'business.manage') : failureText(q.error)} onRetry={refusalOf(q.error) ? undefined : () => q.refetch()} />}
               </CardBody>
             ) : !verticals ? <CardBody><Failed inline title="The testing businesses came back in a shape this page does not read." onRetry={() => q.refetch()} /></CardBody>
-              : <CardBody>{verticals.map((v) => <VerticalRow key={v.vertical} v={v} onBringBack={onBringBack} />)}</CardBody>}
-      </Card>
+              : null}
+      </Card>}
       {verticals && <CreateTestingDialog open={creating} onClose={() => setCreating(false)} verticals={verticals} rights={rights} />}
     </section>
   );

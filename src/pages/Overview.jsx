@@ -16,7 +16,8 @@
  *   GET /api/admin/system-health/operations    reports.view     every 20 s in view, when the server offers it
  *   GET /api/admin/system-health/traces        reports.view     only when the admin loads the sample
  *   GET /api/admin/dine-in/overview            admin            the Eat tile
- *   GET /api/admin/outside-payments/totals     reports.view     what businesses confirmed today
+ *   GET /api/admin/outside-payments/totals     reports.view     what businesses confirmed: today, by day, and for the days chosen
+ *   GET /api/admin/platform-days?days=60       reports.view     people, businesses and orders by day
  *   GET /api/admin/disputes?page=1&limit=100   disputes.view    newest disputes (and the count)
  *   GET /api/admin/escrow-disputes?status=X&limit=1   disputes.view
  *   GET /api/admin/withdrawals/pending?limit=1 withdrawals.review
@@ -40,7 +41,7 @@ import {
   Bed, Car, FileCheck, Fuel, Lock, RefreshCw, ScanSearch, ShieldCheck, ShoppingBag, Swords, Utensils, Wallet, Activity,
   CheckCircle2, ChevronRight,
 } from '@/components/icons';
-import { PageHead, Empty, refusedBy } from '@/components/kit';
+import { Empty, refusedBy } from '@/components/kit';
 import { Button, Card, CardBody, Segmented, AXIS, GRID } from '@/components/forge';
 import { useStats, useSystemHealth, useProfitBreakdown, useDineInOverview, usePaidToday } from '@/lib/useAdminData';
 import {
@@ -53,11 +54,12 @@ import { LiveOperations } from '@/components/ops/LiveOperations';
 import { ServicePerformance } from '@/components/ops/ServicePerformance';
 import { getAdminSocket } from '@/lib/adminSocket';
 import { needsNow, queueLine, platformState, verticalFigures, VERTICALS } from '@/lib/overview';
-import ForgeHero from '@/components/overview/ForgeHero';
+import { MorningBoard } from '@/components/overview/MorningBoard';
+import { usePaidDays, usePaidSpan, usePlatformDays } from '@/lib/readers/board.hooks';
 import { useMotionTier } from '@/lib/motionTier';
 import { usdcOn } from '@/lib/cryptoScope';
 import {
-  NeedsStrip, Panel, Figures, PlatformCard, QueueList, VerticalTile, AuditList,
+  Panel, Figures, PlatformCard, QueueList, VerticalTile, AuditList,
 } from '@/components/overview/OverviewParts';
 
 const PERIODS = [
@@ -110,6 +112,8 @@ export default function Overview() {
   const health = useRead(useSystemHealth(), readHealth);
   const dineIn = useRead(useDineInOverview(), readDineIn);
   const paid = useRead(usePaidToday());
+  const days = usePlatformDays();
+  const paidDays = usePaidDays();
   const disputes = useDisputeQueue();
   const disputeCount = useOpenDisputeCount();
   const escrow = useEscrowStatusCounts();
@@ -146,7 +150,7 @@ export default function Overview() {
   const open = (to) => navigate(to);
 
   const refreshAll = () => {
-    [stats, profit, health, dineIn, paid, disputes, disputeCount, escrow, withdrawals, review, kyc, kyb, audit].forEach((q) => q.refetch && q.refetch());
+    [stats, profit, health, dineIn, paid, days, paidDays, disputes, disputeCount, escrow, withdrawals, review, kyc, kyb, audit].forEach((q) => q.refetch && q.refetch());
   };
 
   const usdc = usdcOn();
@@ -185,15 +189,8 @@ export default function Overview() {
 
   return (
     <div className="ov" data-testid="overview" data-tier={tier}>
-      <PageHead
-        title="Overview"
-        lede="What needs a person, how the platform is running, and where the money moved."
-        actions={<Button icon={RefreshCw} onClick={refreshAll}>Refresh</Button>}
-      />
-
-      <ForgeHero summary={summary} tier={tier} />
-
-      <NeedsStrip summary={summary} onOpen={open} />
+      <MorningBoard summary={summary} days={days} paid={paidDays} useSpan={usePaidSpan} platform={platformState(health)} uptime={h?.uptime}
+        icons={VERTICAL_ICON} onOpen={open} actions={<Button icon={RefreshCw} onClick={refreshAll} aria-label="Refresh" data-testid="ov-refresh" />} />
 
       <div className="ov-grid">
         <Panel title="Money flow" span="ov-span-8" testId="ov-money"

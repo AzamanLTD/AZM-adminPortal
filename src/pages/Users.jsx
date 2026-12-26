@@ -1,7 +1,7 @@
 /**
  * Users & KYC: the people on Azaman, and the checks waiting on them.
  *
- *   GET  /api/admin/users?page=&search=                 users.view
+ *   GET  /api/admin/users?page=&search=&role=&kycStatus=&banStatus=   users.view
  *   GET  /api/admin/kyc/pending                         users.view
  *   POST /api/admin/kyc/approve   { userId }            users.kyc_approve  (also makes the person a vendor)
  *   POST /api/admin/kyc/reject    { userId, reason? }   users.kyc_reject
@@ -9,21 +9,25 @@
  *   POST /api/vendor/applications/:id/review { decision: APPROVED|REJECTED, reason? }  admin
  *   GET  /api/admin/trade-accounts/pending              trades.view
  *   POST /api/admin/trade-accounts/:id/approve|reject   trades.account_approve
- * A person's own page is the drawer (components/UserDetailDrawer.jsx).
+ * A person's own page is pages/Person.jsx; what an administrator does to the
+ * account is the drawer (components/UserDetailDrawer.jsx).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { keepWhilePaging } from '@/lib/readers/ops.hooks';
 import { toast } from 'sonner';
 import {
-  BadgeCheck, ChevronLeft, ChevronRight, CreditCard, FileSearch, RefreshCw, Search, ShieldCheck, ShieldX,
-  Store, UserCheck, Users as UsersIcon, UserX,
+  BadgeCheck, Copy, CreditCard, Eye, History, RefreshCw, ShieldCheck, ShieldX,
+  Store, UserCheck, UserCog, Users as UsersIcon, UserX,
 } from '@/components/icons';
 import api from '@/lib/api';
 import { usdcOn } from '@/lib/cryptoScope';
-import { Button, Card, Input, Segmented, Skel, Tag, TableSkeleton } from '@/components/forge';
-import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
+import { Button, Card, Segmented, Skel, Tag, TableSkeleton } from '@/components/forge';
+import { Empty, Failed, PageHead, refusedBy } from '@/components/kit';
+import {
+  Do, Dots, Find, Over, Pages, Pair, Row, Rows, Says, Sift, Who,
+} from '@/components/rows/Rows';
 import UserDetailDrawer from '@/components/UserDetailDrawer';
 import { DocPreview } from '@/components/compliance/DocPreview';
 import { PaperPreview } from '@/components/compliance/PaperPreview';
@@ -33,6 +37,7 @@ import {
   BAN_LABELS, countLabel, day, failureText, readKycPending, readTradeAccounts, readUsersPage,
   readVendorApplications, refusalOf, usdc,
 } from '@/lib/readers/compliance';
+import { age } from '@/lib/readers/ops';
 import { refreshQueueBadges } from '@/lib/readers/queueCounts';
 
 const TABS = ['users', 'kyc', 'vendors', 'trade-accounts'];
@@ -69,6 +74,13 @@ const KycTag = ({ status }) => {
   return <Tag tone={tone}>{label}</Tag>;
 };
 
+/** @param {string} text @param {string} what */
+const copy = (text, what) => {
+  const no = () => toast.error('This browser would not copy it.');
+  if (!navigator.clipboard) no();
+  else navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`), no);
+};
+
 function useInvalidate() {
   const qc = useQueryClient();
   return (/** @type {string[]} */ ...keys) => {
@@ -94,6 +106,22 @@ export function ListFailed({ query, what, right }) {
 
 // ── People ───────────────────────────────────────────────────────────────────
 
+const ROLE_MARK = { VENDOR: [Store, 'trade', 'Vendor'], ADMIN: [ShieldCheck, 'system', 'Azaman administrator'] };
+const NO_FILTER = { role: '', kycStatus: '', banStatus: '' };
+
+/** What is out of the ordinary about somebody, and what waits on us. @param {{ u: any, onIds: () => void }} props */
+function StandingOf({ u, onIds }) {
+  const banned = u.banStatus && u.banStatus !== 'ACTIVE';
+  const until = banned && u.banStatus !== 'BANNED_INDEF' ? day(u.banUntil) : null;
+  return (
+    <Says>
+      {u.kycStatus === 'PENDING' && <Do icon={BadgeCheck} tone="hold" onClick={onIds} label={`Check the ID of ${u.username}`}>Check ID</Do>}
+      {banned && <Tag tone="bad">{until ? `Banned until ${until}` : (BAN_LABELS[u.banStatus] || words(u.banStatus))}</Tag>}
+      {u.kycStatus === 'REJECTED' && <Tag tone="neutral">ID refused</Tag>}
+    </Says>
+  );
+}
+
 /**
  * @param {object} props
  * @param {any} props.query
@@ -101,59 +129,63 @@ export function ListFailed({ query, what, right }) {
  * @param {(p: number) => void} props.setPage
  * @param {string} props.search
  * @param {(s: string) => void} props.setSearch
+ * @param {typeof NO_FILTER} props.only
+ * @param {(o: typeof NO_FILTER) => void} props.setOnly
  * @param {(u: any) => void} props.onOpen
+ * @param {(u: any) => void} props.onManage
+ * @param {() => void} props.onIds
  */
-function People({ query, page, setPage, search, setSearch, onOpen }) {
+function People({ query, page, setPage, search, setSearch, only, setOnly, onOpen, onManage, onIds }) {
   const read = readUsersPage(query.data);
+  const sifted = Boolean(search || Object.values(only).some(Boolean));
+  const group = (/** @type {keyof typeof NO_FILTER} */ key, /** @type {string} */ name, /** @type {Array<[string, string]>} */ options) => ({
+    key, name, value: only[key], options: options.map(([value, label]) => ({ value, label })),
+    onChange: (/** @type {string} */ v) => { setOnly({ ...only, [key]: v }); setPage(1); },
+  });
   return (
     <div className="i-stack">
-      <div className="relative w-full max-w-md">
-        <Search size={16} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-3)]" aria-hidden />
-        <Input className="pl-9" placeholder="Search by username, email or legal name" value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(1); }} aria-label="Search people" />
-      </div>
+      <Over>
+        <Find value={search} name="Search people" placeholder="Name, email or Azaman ID" onChange={(v) => { setSearch(v); setPage(1); }} />
+        <Sift groups={[
+          group('role', 'What they are', [['', 'Anyone'], ['USER', 'Customers'], ['VENDOR', 'Vendors'], ['ADMIN', 'Administrators']]),
+          group('kycStatus', 'Identity', [['', 'Any'], ['VERIFIED', 'Checked'], ['PENDING', 'Waiting'], ['REJECTED', 'Refused'], ['UNVERIFIED', 'Not sent']]),
+          group('banStatus', 'Standing', [['', 'Any'], ['ACTIVE', 'Not banned'], ['BANNED_24H', 'Banned a day'], ['BANNED_1W', 'Banned a week'], ['BANNED_INDEF', 'Banned for good']]),
+        ]} />
+      </Over>
       {query.isError && !query.data ? <ListFailed query={query} what="people" />
-        : query.isLoading ? <Card><TableSkeleton rows={8} cols={6} /></Card>
+        : query.isLoading ? <Card><TableSkeleton rows={8} cols={4} /></Card>
         : !read ? <Card><Failed title="The list of people came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>
         : read.users.length === 0 ? (
-          <Card><Empty icon={UsersIcon} title={search ? 'Nobody matches that search' : 'Nobody has signed up yet'}
-            body={search ? 'Try part of a username, an email or a legal name.' : undefined} /></Card>
+          <Card><Empty icon={UsersIcon} title={sifted ? 'Nobody matches that' : 'Nobody has signed up yet'}
+            body={sifted ? 'Try part of a name, an email or an Azaman ID, or take a filter away.' : undefined} /></Card>
         ) : (
-          <Card>
-            <div className="i-table-wrap rounded-[inherit]">
-              <table className="i-table" data-testid="users-table">
-                <thead>
-                  <tr><th>Person</th><th>Role</th><th>KYC</th><th>Account</th>{usdcOn() && <th data-numeric>Balance</th>}<th>Joined</th></tr>
-                </thead>
-                <tbody>
-                  {read.users.map((u) => (
-                    <tr key={u.id} className="cursor-pointer" onClick={() => onOpen(u)}>
-                      <td className="py-2.5">
-                        <button type="button" className="block min-w-0 text-left" onClick={(e) => { e.stopPropagation(); onOpen(u); }}>
-                          <span className="block text-[14px] font-medium text-[var(--text)]">@{u.username}</span>
-                          <span className="i-small block">{u.email || 'No email'}</span>
-                        </button>
-                      </td>
-                      <td>{ROLE_LABEL[u.role] || words(u.role) || '—'}</td>
-                      <td><KycTag status={u.kycStatus} /></td>
-                      <td><Tag tone={BAN_TONE[u.banStatus] || 'neutral'}>{BAN_LABELS[u.banStatus] || words(u.banStatus) || '—'}</Tag></td>
-                      {usdcOn() && <td data-numeric>{usdc(u.availableBalance) ?? '—'}</td>}
-                      <td className="whitespace-nowrap">{day(u.createdAt) ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+          <Rows name="People" testId="users-table" busy={query.isPlaceholderData} head={['Person', 'On Azaman', usdcOn() && 'Balance', 'To do'].filter(Boolean)}>
+            {read.users.map((u) => {
+              const [mark, tone, markName] = ROLE_MARK[u.role] || [];
+              const here = age(u.lastLoginAt);
+              return (
+                <Row key={u.id} onOpen={() => onOpen(u)}>
+                  <Who name={u.displayName || `@${u.username}`} letters={u.displayName || u.username} src={u.picture} mark={mark} tone={tone} markName={markName}
+                    onOpen={() => onOpen(u)}
+                    detail={u.email || 'No email'} after={u.displayName ? <span className="rw-who__also">@{u.username}</span> : null} />
+                  <Pair main={here ? `Here ${here} ago` : null} sub={`Joined ${day(u.createdAt) ?? '—'}`} />
+                  {usdcOn() && <Pair figure main={usdc(u.availableBalance) ?? '—'} />}
+                  <StandingOf u={u} onIds={onIds} />
+                  <Dots of={u.displayName || `@${u.username}`} items={[
+                    { label: 'Everything under them', icon: Eye, onClick: () => onOpen(u) },
+                    { label: 'Manage the account', icon: UserCog, onClick: () => onManage(u) },
+                    { label: 'What was done to it', icon: History, to: `/audit-log?about=${u.id}` },
+                    u.azamanId && { label: 'Copy the Azaman ID', why: u.azamanId, icon: Copy, onClick: () => copy(u.azamanId, 'Azaman ID') },
+                    u.email && { label: 'Copy the email', why: u.email, icon: Copy, onClick: () => copy(u.email, 'Email') },
+                  ]} />
+                </Row>
+              );
+            })}
+          </Rows>
         )}
       {read && read.users.length > 0 && (
-        <div className="i-small flex items-center justify-between gap-3">
-          <span className="i-num">Page {read.page} of {read.totalPages} · {read.total.toLocaleString('en-US')} {search ? 'matching' : 'people'}</span>
-          <div className="flex gap-2">
-            <Button size="sm" icon={ChevronLeft} disabled={!read.hasPrev || query.isFetching} onClick={() => setPage(page - 1)} aria-label="Previous page" />
-            <Button size="sm" icon={ChevronRight} disabled={!read.hasNext || query.isFetching} onClick={() => setPage(page + 1)} aria-label="Next page" />
-          </div>
-        </div>
+        <Pages page={read.page} pages={read.totalPages} busy={query.isFetching} onPage={setPage}
+          says={`${read.total.toLocaleString('en-US')} ${sifted ? 'found' : read.total === 1 ? 'person' : 'people'}${read.totalPages > 1 ? ` · page ${read.page} of ${read.totalPages}` : ''}`} />
       )}
     </div>
   );
@@ -403,10 +435,27 @@ function TradeAccountQueue({ query, rights }) {
   );
 }
 
+/**
+ * How things stand, in one sentence. A figure that is not known is not said.
+ * @param {{ everyone: number | null, ids: number | null, idsWords: string | null, vendors?: number, accounts?: number }} n
+ */
+export function says({ everyone, ids, idsWords, vendors, accounts }) {
+  const waiting = [
+    ids ? `${idsWords} ${ids === 1 ? 'ID' : 'IDs'} to check` : null,
+    vendors ? `${vendors} asking to be ${vendors === 1 ? 'a vendor' : 'vendors'}` : null,
+    accounts ? `${accounts} trade ${accounts === 1 ? 'account' : 'accounts'}` : null,
+  ].filter(Boolean);
+  const all = everyone == null ? '' : `${everyone.toLocaleString('en-US')} ${everyone === 1 ? 'person' : 'people'}. `;
+  if (waiting.length) return `${all}Waiting on you: ${waiting.join(', ')}.`;
+  const known = ids != null && vendors != null && accounts != null;
+  return known ? `${all}Nothing is waiting on you.` : all.trim() || 'Find a person, and decide the checks waiting on you.';
+}
+
 // ── The page ─────────────────────────────────────────────────────────────────
 
 export default function Users() {
   const rights = useRights();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const asked = searchParams.get('tab');
   const [tab, setTab] = useState(asked && TABS.includes(asked) ? asked : 'users');
@@ -415,21 +464,22 @@ export default function Users() {
   const wanted = searchParams.get('q') || '';
   const [search, setSearch] = useState(wanted);
   const [debounced, setDebounced] = useState(wanted);
+  const [only, setOnly] = useState(NO_FILTER);
   const [open, setOpen] = useState(/** @type {any} */ (null));
 
   // The page may already lie on the desk when such a link is followed.
   useEffect(() => { if (asked && TABS.includes(asked)) setTab(asked); }, [asked]);
-  useEffect(() => { if (wanted) { setTab('users'); setPage(1); setSearch(wanted); } }, [wanted]);
+  useEffect(() => { if (wanted) { setTab('users'); setPage(1); setOnly(NO_FILTER); setSearch(wanted); } }, [wanted]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 350);
     return () => clearTimeout(t);
   }, [search]);
 
-  const usersKey = ['compliance', 'users', page, debounced];
+  const usersKey = ['compliance', 'users', page, debounced, only];
   const users = useQuery({
     queryKey: usersKey,
-    queryFn: () => api.users.list(page, debounced),
+    queryFn: () => api.users.list(page, debounced, only),
     // Kept only while paging the same search: another search shows loading.
     placeholderData: keepWhilePaging(usersKey, 2),
   });
@@ -443,55 +493,37 @@ export default function Users() {
   const accountRows = readTradeAccounts(accounts.data);
   const kycCount = kycRead ? (kycRead.total ?? kycRead.rows.length) : null;
 
+  const plain = !debounced && !Object.values(only).some(Boolean);
+  // How many there are in all, kept while the list is searched.
+  const [everyone, setEveryone] = useState(/** @type {number | null} */ (null));
+  useEffect(() => { if (plain && people && !users.isPlaceholderData) setEveryone(people.total); }, [plain, people, users.isPlaceholderData]);
+
+  const idsWaiting = countLabel(kycCount, kycRead?.total == null && kycRead?.hasMore);
   const tabs = useMemo(() => [
-    { value: 'users', label: 'People' },
-    { value: 'kyc', label: kycCount != null ? `KYC waiting (${countLabel(kycCount, kycRead?.total == null && kycRead?.hasMore)})` : 'KYC waiting' },
-    { value: 'vendors', label: vendorRead ? `Vendor applications (${vendorRead.total})` : 'Vendor applications' },
-    { value: 'trade-accounts', label: accountRows ? `Trade accounts (${accountRows.length})` : 'Trade accounts' },
-  ], [kycCount, kycRead, vendorRead, accountRows]);
+    { value: 'users', label: 'People', count: everyone?.toLocaleString('en-US') },
+    { value: 'kyc', label: 'IDs to check', count: idsWaiting },
+    { value: 'vendors', label: 'Vendors to be', count: vendorRead?.total },
+    { value: 'trade-accounts', label: 'Trade accounts', count: accountRows?.length },
+  ], [everyone, idsWaiting, vendorRead, accountRows]);
 
   return (
     <>
       <PageHead
         title="Users and KYC"
-        lede="Find a person and look at their account, and decide the identity checks, vendor applications and trade accounts waiting on you."
+        lede={says({ everyone, ids: kycCount, idsWords: idsWaiting, vendors: vendorRead?.total, accounts: accountRows?.length })}
         actions={<Button icon={RefreshCw} onClick={() => { users.refetch(); kyc.refetch(); vendors.refetch(); accounts.refetch(); }}>Refresh</Button>}
       />
 
-      <div className="i-stat-row">
-        <StatCard label={debounced ? 'Matching people' : 'People'} icon={UsersIcon}
-          value={people ? people.total.toLocaleString('en-US') : null}
-          loading={users.isLoading} refused={refusedBy(users.error)} failed={users.isError || (users.isSuccess && !people)} />
-        <StatCard label="KYC waiting" icon={FileSearch} tone={kycCount ? 'hold' : 'neutral'}
-          value={countLabel(kycCount, kycRead?.total == null && kycRead?.hasMore)}
-          loading={kyc.isLoading} refused={refusedBy(kyc.error)} failed={kyc.isError || (kyc.isSuccess && !kycRead)} />
-        <StatCard label="Vendor applications" icon={Store} tone={vendorRead?.total ? 'hold' : 'neutral'}
-          value={vendorRead ? countLabel(vendorRead.total) : null}
-          loading={vendors.isLoading} refused={refusedBy(vendors.error, 'users.view')} failed={vendors.isError || (vendors.isSuccess && !vendorRead)} />
-        <StatCard label="Trade accounts waiting" icon={CreditCard} tone={accountRows?.length ? 'hold' : 'neutral'}
-          value={accountRows ? countLabel(accountRows.length) : null}
-          loading={accounts.isLoading} refused={refusedBy(accounts.error)} failed={accounts.isError || (accounts.isSuccess && !accountRows)} />
-      </div>
-
-      <section className="i-section" style={{ marginTop: 26 }}>
-        <div className="i-section__head">
-          <div>
-            <h2 className="i-h2">{tab === 'users' ? 'People' : tab === 'kyc' ? 'Identity checks' : tab === 'vendors' ? 'Vendor applications' : 'Trade accounts'}</h2>
-            <p className="i-section__lede">
-              {tab === 'users' ? 'Newest first. Open a person to see their account and act on it.'
-                : tab === 'kyc' ? 'Compare the ID with the name and number before deciding.'
-                : tab === 'vendors' ? 'People asking to trade as vendors, newest first.'
-                : 'Payment accounts vendors want to trade with.'}
-            </p>
-          </div>
-          <Segmented ariaLabel="What to show" options={tabs} value={tab} onChange={setTab} />
-        </div>
-
-        {tab === 'users' && <People query={users} page={page} setPage={setPage} search={search} setSearch={setSearch} onOpen={setOpen} />}
+      <div className="i-stack">
+        <Segmented ariaLabel="What to show" options={tabs} value={tab} onChange={setTab} />
+        {tab === 'users' && (
+          <People query={users} page={page} setPage={setPage} search={search} setSearch={setSearch} only={only} setOnly={setOnly}
+            onOpen={(u) => navigate(`/users/${u.id}`)} onManage={setOpen} onIds={() => setTab('kyc')} />
+        )}
         {tab === 'kyc' && <KycQueue query={kyc} rights={rights} />}
         {tab === 'vendors' && <VendorQueue query={vendors} />}
         {tab === 'trade-accounts' && <TradeAccountQueue query={accounts} rights={rights} />}
-      </section>
+      </div>
 
       {open && <UserDetailDrawer userId={open.id} summary={open} onClose={() => setOpen(null)} />}
     </>

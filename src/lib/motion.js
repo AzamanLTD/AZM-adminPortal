@@ -52,6 +52,14 @@ export const modalV = {
   exit:   { opacity:0, scale:0.99, y:4, transition: tween.fast },
 };
 
+/** On a phone the same thing opens from the foot of the screen (styles/phone.css). */
+export const sheetV = {
+  initial:{ y:'100%' },
+  animate:{ y:0, transition: { duration:0.3, ease: [0.22, 1, 0.36, 1] } },
+  exit:   { y:'100%', transition: { duration:0.2, ease: ease.in } },
+};
+export const onPhone = () => { try { return !!window.matchMedia?.('(max-width: 767px)')?.matches; } catch { return false; } };
+
 export const scrimV = {
   initial:{ opacity:0 }, animate:{ opacity:1, transition: tween.hover },
   exit:{ opacity:0, transition: tween.fast },

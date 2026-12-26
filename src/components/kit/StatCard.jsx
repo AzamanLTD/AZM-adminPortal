@@ -32,16 +32,19 @@ const missing = (v) => v === null || v === undefined || v === '' || v === false;
  * @param {boolean} [props.failed]
  * @param {boolean | string} [props.refused]   the server refused it; a string says which right it wanted
  * @param {string} [props.testId]
+ * @param {string} [props.subject]   the colour of what it is about (styles/desk.css); a figure that waits (`hold`) has the colour of waiting by itself
  */
 export function StatCard({
-  label, value, delta, deltaLabel, tone = 'neutral', icon: Icon, hint, loading, failed, refused, testId,
+  label, value, delta, deltaLabel, tone = 'neutral', icon: Icon, hint, loading, failed, refused, testId, subject,
 }) {
   const way = delta == null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
   const Arrow = way === 'up' ? ArrowUpRight : way === 'down' ? ArrowDownRight : Minus;
   const notSent = !refused && !loading && !failed && missing(value);
   const state = refused ? 'refused' : loading ? 'loading' : failed ? 'failed' : notSent ? 'not-sent' : 'ready';
+  // A long amount is set as large as its box allows, on one line.
+  const long = typeof value === 'string' && value.length > 9;
   return (
-    <div className="i-stat" data-testid={testId} data-state={state}>
+    <div className="i-stat" data-subject={subject || (tone === 'hold' && state === 'ready' ? 'wait' : undefined)} data-testid={testId} data-state={state}>
       <div className="i-stat__top">
         <span className="i-stat__label">{label}</span>
         {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={1.75} /></span>}
@@ -56,7 +59,7 @@ export function StatCard({
         <div className="i-stat__failed" role="status">Not in the server&apos;s answer.</div>
       ) : (
         <>
-          <div className="i-stat__value" data-tone={TONES.has(tone) ? tone : undefined}>{value}</div>
+          <div className="i-stat__value" data-tone={TONES.has(tone) ? tone : undefined} data-long={long ? '' : undefined} style={long ? /** @type {any} */ ({ '--letters': value.length }) : undefined}>{value}</div>
           {hint && <div className="i-stat__hint">{hint}</div>}
           {way && (
             <span className="i-stat__delta" data-way={way}>

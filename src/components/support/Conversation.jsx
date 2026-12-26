@@ -8,12 +8,16 @@ import { Button, Card, CardBody, Skel, Tag } from '@/components/forge';
 import { Failed } from '@/components/kit';
 import { Fact } from '@/components/ops/OpsBits';
 import { SectionHead, failMessage, fmtDate, fmtDateTime, words } from '@/components/system/parts';
+import { useTabWords } from '@/lib/paneActive';
+import { cedis } from '@/lib/people';
 import { safeUrl } from '@/lib/safeUrl';
 import { KIND, LINK, SUPPORT_KEY, TOPIC, supportApi } from '@/lib/support';
 import { useThread } from '@/lib/support.hooks';
 import Composer from './Composer';
 import HandOver from './HandOver';
-import { PersonRow, ReadProblem, StatusTag } from './parts';
+import { useAuth } from '@/lib/AuthContext';
+import PersonCard from '@/components/people/PersonCard';
+import { ReadProblem, StatusTag } from './parts';
 
 /** @param {{ message: import('@/lib/support').Message, name: string }} props */
 function Said({ message, name }) {
@@ -42,7 +46,7 @@ function Linked({ link }) {
       {link.business && <Fact label="Business">{link.business}</Fact>}
       <Fact label="Its status">{words(link.status)}</Fact>
       <Fact label="Its date">{fmtDateTime(link.at)}</Fact>
-      {link.amount && <Fact label="Amount">{[link.currency, link.amount].filter(Boolean).join(' ')}</Fact>}
+      {link.amount && <Fact label="Amount">{link.currency === 'GHS' ? cedis(link.amount) : [link.currency, link.amount].filter(Boolean).join(' ')}</Fact>}
     </>
   );
 }
@@ -50,7 +54,9 @@ function Linked({ link }) {
 /** @param {{ id: string, me: number, backTo: string }} props */
 export default function Conversation({ id, me, backTo }) {
   const qc = useQueryClient();
+  const { user } = useAuth();
   const thread = useThread(id);
+  useTabWords(thread.data?.pages[0]?.conversation.person.name);
   const [handing, setHanding] = useState(false);
   const act = useMutation({
     mutationFn: (/** @type {() => Promise<unknown>} */ run) => run(),
@@ -89,7 +95,7 @@ export default function Conversation({ id, me, backTo }) {
       {thread.isError && !thread.isFetchNextPageError && <ReadProblem query={thread} what="This conversation" />}
       <Card>
         <CardBody className="i-stack">
-          <PersonRow person={c.person} meta={`On Azaman since ${fmtDate(c.person.joinedAt)}`} />
+          <PersonCard person={c.person} reference={c.reference} meta={`On Azaman since ${fmtDate(c.person.joinedAt)}`} staff={/** @type {any} */ (user)?.access === 'support'} />
           <dl className="i-kv">
             <Fact label="With">{mine ? 'You' : c.holder?.name || 'Nobody yet'}</Fact>
             <Fact label="First written">{fmtDateTime(c.createdAt)}</Fact>

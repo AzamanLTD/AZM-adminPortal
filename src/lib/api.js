@@ -311,6 +311,8 @@ export const admin = {
   readiness,
   profitBreakdown: (period = '30d') => request(`/api/admin/profit-breakdown?period=${encodeURIComponent(period)}`),
   dineInOverview: () => request('/api/admin/dine-in/overview'),
+  // People who joined, businesses that joined and orders, day by day.
+  platformDays: (days) => request(`/api/admin/platform-days?days=${encodeURIComponent(days)}`),
 };
 
 // ── Global Settings (Financial Parameters) ───────────────────────────────────
@@ -363,13 +365,20 @@ export const trades = {
 
 // ── Users ─────────────────────────────────────────────────────────────────────
 export const users = {
-  list: (page = 1, search = '') => request(`/api/admin/users?page=${page}&search=${encodeURIComponent(search)}`),
+  /** @param {number} [page] @param {string} [search] @param {Record<string, string>} [only]  role, kycStatus, banStatus; an empty one is any */
+  list: (page = 1, search = '', only = {}) => {
+    const said = Object.entries(only).filter(([, v]) => v).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('');
+    return request(`/api/admin/users?page=${page}&search=${encodeURIComponent(search)}${said}`);
+  },
   // The server takes { action: 'BAN_24H'|'BAN_1W'|'BAN_INDEF'|'UNBAN', reason? }
   // (services/validation/financialSchemas.js banUserSchema).
   ban: (id, action, reason) => request(`/api/admin/users/${id}/ban`, { method: 'POST', body: JSON.stringify({ action, ...(reason ? { reason } : {}) }) }),
   changeRole: (id, role, reason) => request(`/api/admin/users/${id}/role`, { method: 'POST', body: JSON.stringify({ role, ...(reason ? { reason } : {}) }) }),
   setRiskTier: (id, tier) => request(`/api/admin/users/${id}/risk-tier`, { method: 'POST', body: JSON.stringify({ tier }) }),
   detail: (id) => request(`/api/admin/users/${id}/detail`),
+  // What was done with the account, newest first; `before` is the last entry of the page above.
+  /** @param {number} id @param {{ before?: string, only?: string }} [asked] */
+  activity: (id, { before, only } = {}) => request(`/api/admin/users/${id}/activity${opsQuery({ before, only })}`),
   // The route runs under the idempotency authority and refuses a request
   // without an Idempotency-Key (IDEMPOTENCY_KEY_REQUIRED). Send one key per
   // credit the admin means; a retry of that same credit sends the same key.
@@ -486,6 +495,7 @@ export const versionGate = {
 
 export const auditLog = {
   list: (page = 1, filters = {}) => request(`/api/admin/audit-log?page=${page}&${new URLSearchParams(filters)}`),
+  refusedDoors: (hours) => request(`/api/admin/refused-doors${opsQuery({ hours })}`),
 };
 
 export const businessKyb = {

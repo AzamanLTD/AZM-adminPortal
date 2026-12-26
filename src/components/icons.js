@@ -8,6 +8,8 @@ import {
   ArrowDownRightIcon as HArrowDownRight,
   ArrowDownToLineIcon as HArrowDownToLine,
   ArrowLeftIcon as HArrowLeft,
+  ArrowLeftRightIcon as HArrowLeftRight,
+  LayoutTwoColumnIcon as HColumns2,
   ArrowRightIcon as HArrowRight,
   ArrowUpIcon as HArrowUp,
   ArrowUpDownIcon as HArrowUpDown,
@@ -154,6 +156,7 @@ import {
   MagicWand01Icon as HWand2,
   WifiIcon as HWifi,
   WorkflowIcon as HWorkflow,
+  MoreHorizontalIcon as HMoreHorizontal,
   XIcon as HX,
   CancelCircleIcon as HXCircle,
   ZapIcon as HZap,
@@ -185,6 +188,8 @@ export const ArrowDown = make(HArrowDown, 'ArrowDown');
 export const ArrowDownRight = make(HArrowDownRight, 'ArrowDownRight');
 export const ArrowDownToLine = make(HArrowDownToLine, 'ArrowDownToLine');
 export const ArrowLeft = make(HArrowLeft, 'ArrowLeft');
+export const ArrowLeftRight = make(HArrowLeftRight, 'ArrowLeftRight');
+export const Columns2 = make(HColumns2, 'Columns2');
 export const ArrowRight = make(HArrowRight, 'ArrowRight');
 export const ArrowUp = make(HArrowUp, 'ArrowUp');
 export const ArrowUpDown = make(HArrowUpDown, 'ArrowUpDown');
@@ -331,6 +336,7 @@ export const Wallet = make(HWallet, 'Wallet');
 export const Wand2 = make(HWand2, 'Wand2');
 export const Wifi = make(HWifi, 'Wifi');
 export const Workflow = make(HWorkflow, 'Workflow');
+export const MoreHorizontal = make(HMoreHorizontal, 'MoreHorizontal');
 export const X = make(HX, 'X');
 export const XCircle = make(HXCircle, 'XCircle');
 export const Zap = make(HZap, 'Zap');

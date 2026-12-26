@@ -11,6 +11,10 @@
 @import './tokens.css';
 @import './desk.css';
 @import './kit.css';
+@import './board.css';
+@import './rows.css';
+@import './person.css';
+@import './phone.css';
 @import './overview.css';
 @import './system.css';
 @import './support.css';
@@ -240,6 +244,8 @@ body {
   position: absolute; inset: 0; z-index: 0; border-radius: inherit;
   background: var(--surface); box-shadow: 0 0 0 1px var(--line);
 }
+/* How many there are, beside the words. */
+.f-seg__count { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-3); }
 .f-seg__words { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; }
 @media (hover: hover) and (pointer: fine) {
   .f-seg button[aria-selected='false']:hover { color: var(--text); }

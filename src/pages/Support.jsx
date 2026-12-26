@@ -8,6 +8,9 @@ import { Empty, PageHead } from '@/components/kit';
 import Conversation from '@/components/support/Conversation';
 import ConversationList from '@/components/support/ConversationList';
 import DeskSwitch from '@/components/support/DeskSwitch';
+import FoundPeople from '@/components/people/Found';
+import { useRights } from '@/components/compliance/useRights';
+import { usePeopleFound } from '@/lib/people';
 import { ReadProblem } from '@/components/support/parts';
 import { useAuth } from '@/lib/AuthContext';
 import { VIEWS } from '@/lib/support';
@@ -23,6 +26,10 @@ function Desk({ me, desk }) {
   const q = params.get('q') || '';
   const [typed, setTyped] = useState(q);
   const list = useConversations({ view, q });
+  const { user } = useAuth();
+  const rights = useRights();
+  const full = /** @type {any} */ (user)?.access !== 'support' && rights.can('users.view');
+  const people = usePeopleFound(q, { full });
 
   /** @param {{ view?: string, q?: string, id?: string }} to */
   const hrefOf = ({ view: v = view, q: words = q, id: one }) => {
@@ -41,10 +48,13 @@ function Desk({ me, desk }) {
             <Segmented options={options} value={view} onChange={(v) => navigate(hrefOf({ view: v }))} ariaLabel="Which conversations" />
           </div>
           <form className="sup-search" role="search" onSubmit={(e) => { e.preventDefault(); navigate(hrefOf({ q: typed.trim() })); }}>
-            <Input type="search" aria-label="Search by number, name or Azaman ID" placeholder="Number, name or Azaman ID" value={typed} maxLength={100}
+            <Input type="search" aria-label="Search by name, Azaman ID, email, phone or a number from their screen" placeholder="Name, Azaman ID, email or bill number" value={typed} maxLength={100}
               onChange={(e) => { setTyped(e.target.value); if (!e.target.value && q) navigate(hrefOf({ q: '' })); }} />
             <Button type="submit" icon={Search}>Search</Button>
           </form>
+          {q && people.data ? (people.data.length
+            ? <FoundPeople people={people.data} full={full} />
+            : <p className="i-small">{full ? 'Nobody by that name or number.' : 'Nobody by that name or number. An email or a phone number has to be whole.'}</p>) : null}
           <ConversationList list={list} view={view} q={q} openId={id} hrefOf={(one) => hrefOf({ id: one })} />
         </div>
         <div className="sup__open">

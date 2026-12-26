@@ -200,6 +200,9 @@ function readUserRow(u) {
   return {
     id: int(u.id),
     username: u.username,
+    displayName: str(u.displayName),
+    azamanId: str(u.azamanId),
+    picture: str(u.profilePictureUrl),
     email: str(u.email),
     role: str(u.role),
     kycStatus: str(u.kycStatus),
@@ -451,6 +454,8 @@ function readBusinessRow(b, hiddenForAll = false) {
     id: b.id,
     bizId: b.bizId,
     businessName: str(b.businessName) || b.bizId,
+    category: str(b.category),
+    logoUrl: str(b.logoUrl),
     kybStatus: str(b.kybStatus),
     // One of Azaman's own, for trying the app; null from a server without the mark.
     isTesting: bool(b.isTesting),

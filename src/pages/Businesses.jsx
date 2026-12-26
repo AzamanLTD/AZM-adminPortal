@@ -15,54 +15,72 @@
  * for an admin who may see them.
  */
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { keepWhilePaging } from '@/lib/readers/ops.hooks';
 import { toast } from 'sonner';
-import { Ban, Building2, CheckCircle2, ChevronLeft, ChevronRight, Clock, RefreshCw, Search, ShieldCheck } from '@/components/icons';
+import {
+  Ban, Building2, Copy, Eye, FileSearch, FlaskConical, RefreshCw, ShieldCheck,
+} from '@/components/icons';
 import { businesses as bizApi } from '@/lib/api';
 import { usdcOn } from '@/lib/cryptoScope';
-import { Button, Card, Input, Segmented, TableSkeleton, Tag } from '@/components/forge';
-import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
+import { PLACES } from '@/lib/places';
+import { Button, Card, Segmented, TableSkeleton, Tag } from '@/components/forge';
+import { Empty, Failed, PageHead, refusedBy } from '@/components/kit';
+import {
+  Do, Dots, Find, Over, Pages, Pair, Row, Rows, Says, Sift, Who,
+} from '@/components/rows/Rows';
 import { DecisionDialog } from '@/components/compliance/DecisionDialog';
-import { TestingBusinesses, TestingTag, standingWords } from '@/components/compliance/TestingBusinesses';
+import { TestingBusinesses, standingWords } from '@/components/compliance/TestingBusinesses';
 import { useRights } from '@/components/compliance/useRights';
 import {
   CONTACTS_HIDDEN, countLabel, day, failureText, ownerContacts, readBusinessCount, readBusinessesPage, refusalOf, usdc,
 } from '@/lib/readers/compliance';
 
 /**
- * The owner column of one business: the owner's account, or who is shown it.
+ * A business's owner: their account, or who is shown it.
  * @param {{ row: any, mayViewUsers: boolean }} props
  */
 export function OwnerCell({ row, mayViewUsers }) {
   const c = ownerContacts(row, mayViewUsers);
-  if (c.hidden) return <span className="i-small block" title="The server leaves owners' contacts out for your role">{CONTACTS_HIDDEN}</span>;
-  return (
-    <>
-      <span className="block text-[14px] text-[var(--text-2)]">{c.username ? `@${c.username}` : 'Owner not sent'}</span>
-      {c.email && <span className="i-small block">{c.email}</span>}
-    </>
-  );
+  if (c.hidden) return <Pair sub={CONTACTS_HIDDEN} title="The server leaves owners' contacts out for your role" />;
+  return <Pair main={c.username ? `@${c.username}` : 'Owner not sent'} sub={c.email} />;
 }
 
+/** What each of the views asks the server for. @type {Record<string, Record<string, string>>} */
+const VIEWS = { all: {}, waiting: { kybStatus: 'PENDING' }, suspended: { suspended: 'true' } };
 const KYB_FILTERS = [
-  { value: '', label: 'All' }, { value: 'PENDING', label: 'Waiting' }, { value: 'VERIFIED', label: 'Verified' },
-  { value: 'REJECTED', label: 'Rejected' }, { value: 'UNVERIFIED', label: 'Not sent' },
+  { value: '', label: 'Any' }, { value: 'VERIFIED', label: 'Verified' }, { value: 'REJECTED', label: 'Refused' }, { value: 'UNVERIFIED', label: 'Not sent' },
 ];
-/** The part of Azaman a business belongs to, by its category on the server. */
-export const PLACES = [
-  { value: '', label: 'Everywhere' }, { value: 'FOOD_BEVERAGE', label: 'Eat' }, { value: 'RETAIL', label: 'Shop' },
-  { value: 'HOSPITALITY', label: 'Stay' }, { value: 'LOGISTICS', label: 'Ride' }, { value: 'FUEL', label: 'Fuel' },
-];
-const STANDING_FILTERS = [{ value: '', label: 'Any standing' }, { value: 'false', label: 'Active' }, { value: 'true', label: 'Suspended' }];
 const KIND_FILTERS = [{ value: '', label: 'Every kind' }, { value: 'false', label: 'Real' }, { value: 'true', label: 'Testing' }];
 const COUNTS = [
-  { key: 'all', params: {}, label: 'All businesses', icon: Building2 },
-  { key: 'verified', params: { kybStatus: 'VERIFIED' }, label: 'Verified', icon: CheckCircle2 },
-  { key: 'waiting', params: { kybStatus: 'PENDING' }, label: 'Waiting for KYB', icon: Clock },
-  { key: 'suspended', params: { suspended: 'true' }, label: 'Suspended', icon: Ban },
+  { key: 'all', params: VIEWS.all }, { key: 'verified', params: { kybStatus: 'VERIFIED' } },
+  { key: 'waiting', params: VIEWS.waiting }, { key: 'suspended', params: VIEWS.suspended },
 ];
+
+/**
+ * How things stand, in one sentence. A figure that is not known is not said.
+ * @param {{ all: number | null, verified: number | null, waiting: number | null, suspended: number | null }} n
+ */
+export function says({ all, verified, waiting, suspended }) {
+  if (all == null) return 'Every business on Azaman, its papers, and whether it may trade.';
+  if (all === 0) return 'No business has been set up yet.';
+  const many = (/** @type {number} */ n) => n.toLocaleString('en-US');
+  const first = verified == null ? `${many(all)} ${all === 1 ? 'business' : 'businesses'}.` : `${many(all)} ${all === 1 ? 'business' : 'businesses'}, ${many(verified)} verified.`;
+  const then = [
+    waiting ? `${many(waiting)} ${waiting === 1 ? 'waits' : 'wait'} for you to read ${waiting === 1 ? 'its' : 'their'} papers` : null,
+    suspended ? `${many(suspended)} ${suspended === 1 ? 'is' : 'are'} suspended` : null,
+  ].filter(Boolean).join(' and ');
+  if (then) return `${first} ${then}.`;
+  return waiting === 0 ? `${first} No papers are waiting.` : first;
+}
+
+/** @param {string} number */
+const copy = (number) => {
+  const no = () => toast.error('This browser would not copy it.');
+  if (!navigator.clipboard) no();
+  else navigator.clipboard.writeText(number).then(() => toast.success(`${number} copied`), no);
+};
 
 export default function Businesses() {
   const navigate = useNavigate();
@@ -71,8 +89,8 @@ export default function Businesses() {
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+  const [view, setView] = useState('all');
   const [kyb, setKyb] = useState('');
-  const [standing, setStanding] = useState('');
   const [kind, setKind] = useState('');
   const [place, setPlace] = useState('');
   const [target, setTarget] = useState(/** @type {null | { biz: any, act: 'suspend' | 'unsuspend' }} */ (null));
@@ -91,10 +109,9 @@ export default function Businesses() {
   });
 
   /** @type {Record<string, string>} */
-  const params = { page: String(page), limit: '20' };
+  const params = { page: String(page), limit: '20', ...VIEWS[view] };
   if (search) params.q = search;
-  if (kyb) params.kybStatus = kyb;
-  if (standing) params.suspended = standing;
+  if (kyb && !params.kybStatus) params.kybStatus = kyb;
   if (kind) params.testing = kind;
   if (place) params.category = place;
   const { page: _page, ...terms } = params;
@@ -125,48 +142,39 @@ export default function Businesses() {
   });
   const may = rights.can('business.manage');
   const mayViewUsers = rights.can('users.view');
-  const filtered = Boolean(search || kyb || standing || kind || place);
+  const filtered = Boolean(search || view !== 'all' || kyb || kind || place);
+  const n = Object.fromEntries(COUNTS.map((c, i) => [c.key, readBusinessCount(counts[i].data)]));
+  /** @param {(v: string) => void} set */
+  const from1 = (set) => (/** @type {string} */ v) => { set(v); setPage(1); };
   const bringBack = (/** @type {any} */ b) => { setError(null); setTarget({ biz: b, act: 'unsuspend' }); };
 
   return (
     <>
       <PageHead
         title="Businesses"
-        lede="Every business on Azaman: its identity check, its escrow record, and whether it may trade."
+        lede={says(/** @type {any} */ (n))}
         actions={<Button icon={RefreshCw} onClick={() => { list.refetch(); counts.forEach((c) => c.refetch()); }}>Refresh</Button>}
       />
 
-      <div className="i-stat-row">
-        {COUNTS.map((c, i) => {
-          const q = counts[i];
-          const n = readBusinessCount(q.data);
-          return (
-            <StatCard key={c.key} label={c.label} icon={c.icon} value={countLabel(n)}
-              tone={(c.key === 'waiting' || c.key === 'suspended') && n ? 'hold' : 'neutral'}
-              loading={q.isLoading} refused={refusedBy(q.error)} failed={q.isError || (q.isSuccess && n == null)} />
-          );
-        })}
-      </div>
-
       <TestingBusinesses rights={rights} onBringBack={bringBack} />
 
-      <section className="i-section" style={{ marginTop: 26 }}>
+      <section className="i-section" style={{ marginTop: 26 }} data-part-count={n.all ?? undefined} data-part-note={n.waiting ? `${n.waiting} ${n.waiting === 1 ? 'needs' : 'need'} you` : undefined}>
         <div className="i-section__head">
-          <div>
-            <h2 className="i-h2">All businesses</h2>
-            <p className="i-section__lede">Newest first. Open one for its profile, places and products.</p>
-          </div>
+          <h2 className="i-h2">All businesses</h2>
         </div>
-        <div className="i-toolbar items-center">
-          <div className="relative min-w-[220px] flex-1">
-            <Search size={16} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-3)]" aria-hidden />
-            <Input className="pl-9" placeholder="Business, BIZ id or owner" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} aria-label="Search businesses" />
-          </div>
-          <Segmented ariaLabel="Part of Azaman" options={PLACES} value={place} onChange={(v) => { setPlace(v); setPage(1); }} />
-          <Segmented ariaLabel="KYB" options={KYB_FILTERS} value={kyb} onChange={(v) => { setKyb(v); setPage(1); }} />
-          <Segmented ariaLabel="Standing" options={STANDING_FILTERS} value={standing} onChange={(v) => { setStanding(v); setPage(1); }} />
-          <Segmented ariaLabel="Kind" options={KIND_FILTERS} value={kind} onChange={(v) => { setKind(v); setPage(1); }} />
-        </div>
+        <Over>
+          <Segmented ariaLabel="Which businesses" value={view} onChange={(v) => { setView(v); setKyb(''); setPage(1); }} options={[
+            { value: 'all', label: 'All', count: countLabel(n.all) },
+            { value: 'waiting', label: 'Needs you', count: countLabel(n.waiting) },
+            { value: 'suspended', label: 'Suspended', count: countLabel(n.suspended) },
+          ]} />
+          <Find name="Search businesses" placeholder="Business, BIZ number or owner" value={searchInput} onChange={setSearchInput} />
+          <Sift groups={[
+            { key: 'place', name: 'Part of Azaman', value: place, onChange: from1(setPlace), options: [{ value: '', label: 'Everywhere' }, ...Object.entries(PLACES).map(([value, p]) => ({ value, label: p.name }))] },
+            ...(view === 'waiting' ? [] : [{ key: 'kyb', name: 'Papers', value: kyb, onChange: from1(setKyb), options: KYB_FILTERS }]),
+            { key: 'kind', name: 'Kind', value: kind, onChange: from1(setKind), options: KIND_FILTERS },
+          ]} />
+        </Over>
 
         {list.isError && !list.data ? (
           <Card><Failed title={refusalOf(list.error) ? `You cannot see the businesses. ${refusedBy(list.error)}` : 'The businesses could not be loaded.'}
@@ -179,51 +187,42 @@ export default function Businesses() {
           <Card><Empty icon={Building2} title={filtered ? 'No business matches' : 'No businesses yet'}
             body={filtered ? 'Clear the search or a filter to see more.' : 'Businesses appear here when owners set them up.'} /></Card>
         ) : (
-          <Card>
-            <div className="i-table-wrap rounded-[inherit]">
-              <table className="i-table" data-testid="businesses-table">
-                <thead>
-                  <tr>
-                    <th>Business</th><th>Owner</th><th>KYB</th><th data-numeric>Escrows</th>
-                    {usdcOn() && <th data-numeric>Escrow volume</th>}<th>Standing</th><th aria-label="Actions" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {read.rows.map((b) => (
-                    <tr key={b.id} className="cursor-pointer" onClick={() => navigate(`/businesses/${encodeURIComponent(b.bizId)}`)}>
-                      <td className="py-2.5">
-                        <span className="flex flex-wrap items-center gap-2 text-[14px] font-medium text-[var(--text)]"><Link to={`/businesses/${encodeURIComponent(b.bizId)}`} onClick={(e) => e.stopPropagation()} className="i-name-link">{b.businessName}</Link>{b.isTesting && <TestingTag />}</span>
-                        <span className="i-small block whitespace-nowrap"><span className="i-code text-[var(--text-2)]">{b.bizId}</span> · since {day(b.createdAt) ?? '—'}</span>
-                      </td>
-                      <td className="py-2.5"><OwnerCell row={b} mayViewUsers={mayViewUsers} /></td>
-                      <td><Tag status={b.kybStatus || undefined} /></td>
-                      <td data-numeric className="whitespace-nowrap">{b.completedEscrows ?? '—'} / {b.totalEscrows ?? '—'}</td>
-                      {usdcOn() && <td data-numeric>{usdc(b.totalVolumeUsdc) ?? '—'}</td>}
-                      <td title={b.suspendReason || undefined}>
-                        {b.isSuspended ? <Tag tone="bad">{standingWords(b).suspended}</Tag> : <Tag tone="ok">Active</Tag>}
-                      </td>
-                      <td onClick={(e) => e.stopPropagation()} className="text-right">
-                        {may && (b.isSuspended
-                          ? <Button size="sm" icon={ShieldCheck} onClick={() => { setError(null); setTarget({ biz: b, act: 'unsuspend' }); }}>{standingWords(b).back}</Button>
-                          : <Button size="sm" variant="ghost" icon={Ban} onClick={() => { setError(null); setTarget({ biz: b, act: 'suspend' }); }}>{standingWords(b).suspend}</Button>)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+          <Rows name="Businesses" testId="businesses-table" busy={list.isPlaceholderData}
+            head={['Business', 'Owner', usdcOn() && 'Escrow volume', 'On Azaman', 'To do'].filter(Boolean)}>
+            {read.rows.map((b) => {
+              const to = `/businesses/${encodeURIComponent(b.bizId)}`;
+              const part = PLACES[b.category || ''];
+              const said = standingWords(b);
+              return (
+                <Row key={b.id} onOpen={() => navigate(to)} quiet={b.isSuspended}>
+                  <Who to={to} name={b.businessName} src={b.logoUrl} mark={part?.icon} tone={part?.tone} markName={part?.name}
+                    detail={[part?.name, b.bizId].filter(Boolean).join(' · ')}
+                    after={b.isTesting ? <Tag tone="info" dot={false}><FlaskConical size={12} strokeWidth={2} aria-hidden /> Testing</Tag> : null} />
+                  <OwnerCell row={b} mayViewUsers={mayViewUsers} />
+                  {usdcOn() && <Pair figure main={usdc(b.totalVolumeUsdc) ?? '—'} />}
+                  <Pair main={`Since ${day(b.createdAt) ?? '—'}`} sub={b.totalEscrows ? `${b.completedEscrows ?? '—'} of ${b.totalEscrows} escrows done` : null} />
+                  <Says>
+                    {b.kybStatus === 'PENDING' && <Do icon={FileSearch} tone="hold" to="/business-kyb" label={`Read the papers of ${b.businessName}`}>Read papers</Do>}
+                    {b.isSuspended && <span title={b.suspendReason || undefined}><Tag tone="bad">{said.suspended}</Tag></span>}
+                    {b.kybStatus === 'REJECTED' && <Tag tone="bad">Papers refused</Tag>}
+                    {b.kybStatus === 'UNVERIFIED' && !b.isTesting && <Tag tone="neutral">No papers yet</Tag>}
+                  </Says>
+                  <Dots of={b.businessName} items={[
+                    { label: 'Open the business', icon: Eye, to },
+                    { label: 'Copy its number', why: b.bizId, icon: Copy, onClick: () => copy(b.bizId) },
+                    may && b.isSuspended && { label: said.back, icon: ShieldCheck, onClick: () => bringBack(b) },
+                    may && !b.isSuspended && { label: said.suspend, icon: Ban, danger: true, onClick: () => { setError(null); setTarget({ biz: b, act: 'suspend' }); } },
+                  ]} />
+                </Row>
+              );
+            })}
+          </Rows>
         )}
         {!may && <p className="i-small">Suspending: {rights.why('business.manage')}</p>}
 
         {read && read.rows.length > 0 && (
-          <div className="i-small flex items-center justify-between gap-3">
-            <span className="i-num">Page {read.page} of {read.totalPages} · {read.total.toLocaleString('en-US')} {filtered ? 'matching' : 'businesses'}</span>
-            <div className="flex gap-2">
-              <Button size="sm" icon={ChevronLeft} aria-label="Previous page" disabled={page <= 1 || list.isFetching} onClick={() => setPage(page - 1)} />
-              <Button size="sm" icon={ChevronRight} aria-label="Next page" disabled={page >= read.totalPages || list.isFetching} onClick={() => setPage(page + 1)} />
-            </div>
-          </div>
+          <Pages page={read.page} pages={read.totalPages} busy={list.isFetching} onPage={setPage}
+            says={`${read.total.toLocaleString('en-US')} ${filtered ? 'found' : read.total === 1 ? 'business' : 'businesses'}${read.totalPages > 1 ? ` · page ${read.page} of ${read.totalPages}` : ''}`} />
         )}
       </section>
 

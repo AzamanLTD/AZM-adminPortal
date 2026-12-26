@@ -1,6 +1,6 @@
 // src/lib/readers/queueCounts.js
 // =============================================================================
-// What is waiting, for the menu's badges and the spines of folded pages.
+// What is waiting, for the menu's badges and the tabs of open pages.
 //
 // Each queue is counted by asking its own list for one row and reading the
 // exact total, with the right that list needs: open trade disputes from the
@@ -92,7 +92,7 @@ export const BADGE_QUERY_KEYS = Object.freeze({
 });
 
 /**
- * Refresh the counts behind these badges (the menu, the spines, the Command
+ * Refresh the counts behind these badges (the menu, the tabs, the Command
  * Center and the Notifications feed read the same queries).
  * @param {{ invalidateQueries: (filters: { queryKey: readonly unknown[] }) => unknown }} qc
  * @param {...('disputes'|'escrow_disputes'|'kyc'|'withdrawals'|'biz_kyb')} which

@@ -25,7 +25,7 @@ export function DialogContent({ children, className = '', showClose = true }) {
     <RadixDialog.Portal>
       <RadixDialog.Overlay className="f-scrim" />
       <RadixDialog.Content
-        className={cn('fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-az-lg border border-line bg-surface-raised p-6 shadow-float focus:outline-none', className)}
+        className={cn('f-dialog fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-az-lg border border-line bg-surface-raised p-6 shadow-float focus:outline-none', className)}
       >
         {children}
         {showClose && (
@@ -61,7 +61,7 @@ export function DialogDescription({ children, className = '' }) {
 
 export function DialogFooter({ children, className = '' }) {
   return (
-    <div className={`flex justify-end gap-3 mt-6 ${className}`}>
+    <div className={`f-dialog-foot flex justify-end gap-3 mt-6 ${className}`}>
       {children}
     </div>
   );

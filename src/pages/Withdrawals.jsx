@@ -26,14 +26,17 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, CheckCircle2, CheckSquare, ChevronRight, Clock3, Coins, Inbox, RefreshCw, ShieldAlert, ShieldCheck,
-  Snowflake, Square, Wallet, XCircle,
+  AlertTriangle, CheckCircle2, CheckSquare, Clock3, Eye, Inbox, RefreshCw, ShieldAlert, ShieldCheck,
+  Snowflake, XCircle,
 } from '@/components/icons';
 import {
   Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
   Field, Segmented, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, STATUS, Tag, Textarea,
 } from '@/components/forge';
-import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
+import { Empty, Failed, PageHead } from '@/components/kit';
+import {
+  Do, Dots, Over, Pair, Row, Rows, Says, Who,
+} from '@/components/rows/Rows';
 import { MoneyConfirmDialog } from '@/components/MoneyConfirmDialog';
 import ManualReviewQueue from '@/components/admin/ManualReviewQueue';
 import { useRights } from '@/components/compliance/useRights';
@@ -50,20 +53,22 @@ import {
   approvalTier, batchSelectable, cediTierWords, formatHeld, formatMoney, holdsRight, isRefusal, readWithdrawalDecision,
   readWithdrawalQueue, refusalOf, reviewChecks, totalsByCurrency,
 } from '@/lib/readers/finance';
+import { moment } from '@/lib/readers/compliance';
 import { hidesCurrency, usdcOn } from '@/lib/cryptoScope';
 
 const KEY = ['admin', 'withdrawals'];
 
 const LEVELS = {
-  care: { tone: 'bad', label: 'Needs care', Icon: ShieldAlert },
-  some: { tone: 'warn', label: 'Some checks', Icon: AlertTriangle },
-  clear: { tone: 'ok', label: 'Clear', Icon: ShieldCheck },
+  care: { tone: 'bad', on: 'wait', label: 'Needs care', Icon: ShieldAlert },
+  some: { tone: 'warn', on: 'trade', label: 'Some checks', Icon: AlertTriangle },
+  clear: { tone: 'ok', on: 'money', label: 'Clear', Icon: ShieldCheck },
 };
 const FILTERS = [
   { value: 'ALL', label: 'All' }, { value: 'care', label: 'Needs care' },
   { value: 'some', label: 'Some checks' }, { value: 'clear', label: 'Clear' },
 ];
 const TONE_COLOR = { stop: 'var(--stop)', hold: 'var(--hold)', cool: 'var(--cool)' };
+const CHECK_TAG = { stop: 'bad', hold: 'warn', cool: 'neutral' };
 const TONE_ICON = { stop: AlertTriangle, hold: AlertTriangle, cool: Clock3 };
 
 /** Short method and network codes that are words, not names (longer codes come from lib/codeWords). */
@@ -127,6 +132,17 @@ function toastBatch(results, asked) {
     unknown.length ? `Outcome not known: ${unknown.length} (${unknown.map((u) => `#${u.id}`).join(', ')}); no answer came back, so each may have been approved. Check the queue before approving them again.` : '',
     notSent > 0 ? `Not sent: ${notSent}.` : '',
   ].filter(Boolean).join(' '), { duration: 15_000 });
+}
+
+/**
+ * How things stand, in one sentence.
+ * @param {{ waiting: number, total: number | null, cedis: any, notInCedis: number, care: number }} n
+ */
+export function says({ waiting, total, cedis, notInCedis, care }) {
+  if (!waiting) return 'No payout is waiting for you.';
+  const many = total != null && total > waiting ? `${total.toLocaleString()} payouts are waiting, the newest ${waiting} are here` : `${waiting.toLocaleString()} ${waiting === 1 ? 'payout is' : 'payouts are'} waiting`;
+  const beside = notInCedis ? ` and ${notInCedis} not in cedis` : '';
+  return `${many}: ${formatMoney(cedis, 'GHS')}${beside}. ${care ? `${care} ${care === 1 ? 'needs' : 'need'} care.` : 'None needs special care.'}`;
 }
 
 export default function Withdrawals() {
@@ -259,29 +275,9 @@ export default function Withdrawals() {
     <div>
       <PageHead
         title="Withdrawals"
-        lede="Payouts waiting for an admin's decision: read the person's record, then approve the payout or refuse it with a reason."
+        lede={!queue ? 'Payouts waiting for your decision.' : says({ waiting: rows.length, total: queue.total, cedis: totals.GHS, notInCedis, care: careCount })}
         actions={<Button icon={RefreshCw} onClick={() => query.refetch()} loading={query.isFetching && !loading}>Refresh</Button>}
       />
-
-      <section className="i-section">
-        <div className="i-stat-row">
-          <StatCard
-            label="Waiting"
-            value={queue ? rows.length.toLocaleString() : null}
-            hint={queue?.total != null && queue.total > rows.length ? `${queue.total.toLocaleString()} in the backlog` : undefined}
-            icon={Inbox} loading={loading} refused={refusedBy(query.error)} failed={failed}
-          />
-          {usdcOn() && <StatCard label="In USDC" value={queue ? formatMoney(totals.USDC, 'USDC') : null} icon={Wallet} loading={loading} refused={refusedBy(query.error)} failed={failed} />}
-          <StatCard label="In cedis" value={queue ? formatMoney(totals.GHS, 'GHS') : null} hint={usdcOn() ? 'Native GHS payouts' : 'Every cedi payout waiting'} icon={Coins} loading={loading} refused={refusedBy(query.error)} failed={failed} />
-          {notInCedis > 0 && <StatCard label="Not in cedis" value={notInCedis.toLocaleString()} hint="Open one to read its amount" icon={Wallet} tone="hold" />}
-          <StatCard
-            label="Needs care"
-            value={queue ? careCount.toLocaleString() : null}
-            tone={careCount > 0 ? 'stop' : 'neutral'}
-            icon={ShieldAlert} loading={loading} refused={refusedBy(query.error)} failed={failed}
-          />
-        </div>
-      </section>
 
       {failed ? (
         <section className="i-section">
@@ -347,26 +343,29 @@ export default function Withdrawals() {
             </section>
           )}
 
-          <section className="i-section">
+          <section className="i-section" data-part-count={queue ? rows.length : undefined}>
             <div className="i-section__head">
               <div>
                 <h2 className="i-h2">Waiting for a decision</h2>
-                <p className="i-section__lede">The requests with the most checks come first. A check is the portal&apos;s reading of the record, not a verdict.</p>
+                <p className="i-section__lede">Those with the most to check come first. A check is the portal&apos;s reading of the record, not a verdict.</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Segmented ariaLabel="Show" options={FILTERS} value={filter} onChange={(/** @type {string} */ v) => setFilter(v)} />
-                {canDecide && (selectedIds.length > 0 ? (
-                  <>
-                    <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear selection</Button>
-                    <Button variant="primary" size="sm" icon={CheckSquare} onClick={() => setBatchOpen(true)}>Approve {selectedIds.length}</Button>
-                  </>
-                ) : (
-                  <Button size="sm" disabled={selectableClear.length === 0} onClick={() => setSelected(new Set(selectableClear.map((r) => r.id)))}>
-                    Select the clear ones ({selectableClear.length})
-                  </Button>
-                ))}
-              </div>
+              {canDecide && (selectedIds.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear selection</Button>
+                  <Button variant="primary" size="sm" icon={CheckSquare} onClick={() => setBatchOpen(true)}>Approve {selectedIds.length}</Button>
+                </div>
+              ) : selectableClear.length > 0 && (
+                <Button size="sm" icon={CheckSquare} onClick={() => setSelected(new Set(selectableClear.map((r) => r.id)))}>
+                  Select the clear ones ({selectableClear.length})
+                </Button>
+              ))}
             </div>
+            {rows.length > 0 && (
+              <Over>
+                <Segmented ariaLabel="Show" value={filter} onChange={(/** @type {string} */ v) => setFilter(v)}
+                  options={FILTERS.map((f) => ({ ...f, count: f.value === 'ALL' ? rows.length : rows.filter((r) => r.review.level === f.value).length }))} />
+              </Over>
+            )}
 
             {loading ? (
               <Card>
@@ -377,56 +376,35 @@ export default function Withdrawals() {
             ) : shown.length === 0 ? (
               <Card><Empty title="None in this view." body="Choose All to see every waiting request." /></Card>
             ) : (
-              <Card>
-                <CardBody style={{ paddingTop: 8, paddingBottom: 8 }}>
-                  <div className="i-rows">
-                    {shown.map((r) => {
-                      const lvl = LEVELS[r.review.level];
-                      const isOn = selected.has(r.id);
-                      const busy = sending(r.status);
-                      return (
-                        <div
-                          key={String(r.id)}
-                          className="i-row"
-                          data-selected={isOn || undefined}
-                          style={{ ...ROW, background: isOn ? 'var(--accent-soft)' : undefined }}
-                        >
-                          {canDecide && (
-                            <Button variant="ghost" size="sm" icon={isOn ? CheckSquare : Square} onClick={() => toggle(r.id)} disabled={busy}
-                                    style={{ color: isOn ? 'var(--accent-ink)' : 'var(--text-3)' }}
-                                    aria-label={isOn ? 'Leave out of the batch' : 'Add to the batch'} aria-pressed={isOn} />
-                          )}
-                          <button type="button" className="i-row__main text-left" style={{ flex: '1 1 200px' }} onClick={() => setDetail(r)}>
-                            <span className="i-row__title flex flex-wrap items-center gap-2">
-                              <span>{who(r)}</span>
-                              <span className="i-num i-strong">{money(r.amount)}</span>
-                              <Tag tone={lvl.tone}>{lvl.label}</Tag>
-                              {r.tier && r.tier.approvals > 1 && <Tag tone="info">{`Needs ${r.tier.approvals} approvals`}</Tag>}
-                              {busy && <Tag tone="neutral">Sending…</Tag>}
-                            </span>
-                            <span className="i-row__meta flex flex-wrap" style={{ gap: '2px 12px' }}>
-                              <span>{howPaid(r)}</span>
-                              <span>{whenText(r.createdAt)}</span>
-                              {r.review.checks.filter((c) => c.weight > 0).slice(0, 2).map((c) => (
-                                <span key={c.label} style={{ color: TONE_COLOR[c.tone] }}>{checkWords(c.label)}</span>
-                              ))}
-                            </span>
-                          </button>
-                          <div className="i-row__end" style={{ marginLeft: 'auto' }}>
-                            {canDecide && (
-                              <>
-                                <Button size="sm" icon={CheckCircle2} disabled={busy || approve.isPending} onClick={() => askApprove(r)}>Approve</Button>
-                                <Button size="sm" variant="danger" icon={XCircle} disabled={busy || refuse.isPending} onClick={() => { setReason(''); setRefuseTarget(r); }}>Refuse</Button>
-                              </>
-                            )}
-                            <Button size="sm" variant="ghost" icon={ChevronRight} aria-label="Details" onClick={() => setDetail(r)} />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </CardBody>
-              </Card>
+              <Rows name="Payouts waiting" testId="withdrawals-table" head={['Person', 'Amount', 'To check', 'To do']}>
+                {shown.map((r) => {
+                  const lvl = LEVELS[r.review.level];
+                  const isOn = selected.has(r.id);
+                  const busy = sending(r.status);
+                  const toCheck = r.review.checks.filter((c) => c.weight > 0);
+                  const name = who(r);
+                  return (
+                    <Row key={String(r.id)} picked={isOn} quiet={busy} onOpen={() => setDetail(r)}>
+                      <Who name={name} onOpen={() => setDetail(r)} detail={howPaid(r)} mark={lvl.Icon} tone={lvl.on} markName={lvl.label}
+                        pick={canDecide ? <label className="rw-pick"><input type="checkbox" checked={isOn} disabled={busy} onChange={() => toggle(r.id)} aria-label={isOn ? 'Leave out of the batch' : 'Add to the batch'} /></label> : null} />
+                      <Pair figure main={money(r.amount)} sub={moment(r.createdAt) ?? '—'} title={whenText(r.createdAt)} />
+                      <Says>
+                        {toCheck.slice(0, 2).map((c) => <Tag key={c.label} tone={CHECK_TAG[c.tone]}>{checkWords(c.label)}</Tag>)}
+                        {toCheck.length > 2 && <span className="i-small">and {toCheck.length - 2} more</span>}
+                        {r.tier && r.tier.approvals > 1 && <Tag tone="info">{`Needs ${r.tier.approvals} approvals`}</Tag>}
+                        {busy && <Tag tone="neutral">Sending…</Tag>}
+                      </Says>
+                      <Says>
+                        {canDecide && <Do icon={CheckCircle2} tone="go" disabled={busy || approve.isPending} label={`Approve ${money(r.amount)} to ${name}`} onClick={() => askApprove(r)}>Approve</Do>}
+                      </Says>
+                      <Dots of={`${name}, ${money(r.amount)}`} items={[
+                        { label: 'Read the record', icon: Eye, onClick: () => setDetail(r) },
+                        canDecide && { label: 'Refuse and refund', icon: XCircle, danger: true, disabled: busy || refuse.isPending, onClick: () => { setReason(''); setRefuseTarget(r); } },
+                      ]} />
+                    </Row>
+                  );
+                })}
+              </Rows>
             )}
           </section>
         </>

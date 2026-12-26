@@ -24,6 +24,7 @@ import { useRead } from '@/lib/readers/ops.hooks';
 import { readHealth } from '@/lib/readers/ops';
 import { ATTENTION_POLL_MS, OVERVIEW_POLL_MS, useSystemView } from '@/lib/readers/systemView.hooks';
 import { queueLines, systemNodes, systemProblems, verdict } from '@/lib/systemView';
+import { reveal } from '@/components/desk/pageParts';
 
 const clock = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -67,7 +68,7 @@ export function SystemView({ overview, attention, reach, tier, now, startOpen = 
   const readAt = Math.max(overview.dataUpdatedAt || 0, refused || !seen ? attention.dataUpdatedAt || 0 : 0);
   const goTo = (/** @type {string} */ key) => {
     if (key !== 'queues') setOpen((was) => new Set(was).add(key));
-    requestAnimationFrame(() => document.getElementById(`sys-${key}`)?.scrollIntoView({ behavior: tier === 'still' ? 'auto' : 'smooth', block: 'center' }));
+    requestAnimationFrame(() => reveal(document.getElementById(`sys-${key}`))?.scrollIntoView({ behavior: tier === 'still' ? 'auto' : 'smooth', block: 'center' }));
   };
   const part = (/** @type {string} */ key) => ({ overview: seen, open: open.has(key), onToggle: () => toggle(key) });
 

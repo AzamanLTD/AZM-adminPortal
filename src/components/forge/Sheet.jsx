@@ -5,7 +5,7 @@ import { usePaneActive } from '@/lib/paneActive';
 import { X } from '@/components/icons';
 
 const sideClasses = {
-  right: 'fixed top-0 right-0 h-full w-full max-w-sm z-50 rounded-l-az-lg border-l border-line bg-surface-raised shadow-float',
+  right: 'f-side fixed top-0 right-0 h-full w-full max-w-sm z-50 rounded-l-az-lg border-l border-line bg-surface-raised shadow-float',
   left: 'fixed top-0 left-0 h-full w-full max-w-sm z-50 rounded-r-az-lg border-r border-line bg-surface-raised shadow-float',
   top: 'fixed top-0 left-0 right-0 z-50 rounded-b-az-lg border-b border-line bg-surface-raised shadow-float',
   bottom: 'fixed bottom-0 left-0 right-0 z-50 rounded-t-az-lg border-t border-line bg-surface-raised shadow-float',
