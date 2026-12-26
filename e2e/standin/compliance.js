@@ -435,6 +435,28 @@ export function complianceStandIn(q, who = {}) {
         });
       }),
     },
+    // services/activity/read.js → GET /users/:id/activity (users.view)
+    {
+      verb: 'GET', pattern: /^\/api\/admin\/users\/([^/]+)\/activity$/, feed: 'user-activity',
+      answer: needs(['users.view'], (m) => {
+        const id = parseInt(m[1], 10);
+        const u = userById(id);
+        if (!u) return notFound('There is no such person.');
+        const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+        const phone = { address: '198.51.100.4', device: 'Azaman (Android) Flutter' };
+        const event = (n, kind, door, status, minutes, over = {}) => ({ id: String(900 - n), kind, door, status, code: null, times: 1, firstAt: ago(minutes), at: ago(minutes), ...phone, ...over });
+        return ok({
+          success: true, person: { id, username: u.username }, keepDays: 30, next: null,
+          signedInOn: [{ ...phone, door: 'APP', lastSeenAt: ago(4) }, { address: '203.0.113.9', device: 'curl/8.4.0', door: 'APP', lastSeenAt: ago(300) }],
+          made: { messages: 41, storiesUp: 1, friendRequests: 3, groups: 1, orders: 2, businesses: 0, timesReported: 0 },
+          events: [
+            event(1, 'DID', 'POST /api/stories', 201, 6), event(2, 'DID', 'POST /api/friends/requests', 200, 9, { times: 3 }),
+            event(3, 'REFUSED', 'POST /api/withdraw', 403, 300, { address: '203.0.113.9', device: 'curl/8.4.0', times: 6 }),
+            event(4, 'REFUSED', 'POST /api/auth/login', 401, 310, { times: 2 }), event(5, 'SIGN_IN', 'POST /api/auth/sso', 200, 320),
+          ],
+        });
+      }),
+    },
     {
       verb: 'GET', pattern: /^\/api\/admin\/users\/([^/]+)\/detail$/, feed: 'user-detail',
       answer: needs(['users.view'], (m) => {

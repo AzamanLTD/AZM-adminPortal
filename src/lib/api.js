@@ -376,6 +376,9 @@ export const users = {
   changeRole: (id, role, reason) => request(`/api/admin/users/${id}/role`, { method: 'POST', body: JSON.stringify({ role, ...(reason ? { reason } : {}) }) }),
   setRiskTier: (id, tier) => request(`/api/admin/users/${id}/risk-tier`, { method: 'POST', body: JSON.stringify({ tier }) }),
   detail: (id) => request(`/api/admin/users/${id}/detail`),
+  // What was done with the account, newest first; `before` is the last entry of the page above.
+  /** @param {number} id @param {{ before?: string, only?: string }} [asked] */
+  activity: (id, { before, only } = {}) => request(`/api/admin/users/${id}/activity${opsQuery({ before, only })}`),
   // The route runs under the idempotency authority and refuses a request
   // without an Idempotency-Key (IDEMPOTENCY_KEY_REQUIRED). Send one key per
   // credit the admin means; a retry of that same credit sends the same key.
@@ -492,6 +495,7 @@ export const versionGate = {
 
 export const auditLog = {
   list: (page = 1, filters = {}) => request(`/api/admin/audit-log?page=${page}&${new URLSearchParams(filters)}`),
+  refusedDoors: (hours) => request(`/api/admin/refused-doors${opsQuery({ hours })}`),
 };
 
 export const businessKyb = {

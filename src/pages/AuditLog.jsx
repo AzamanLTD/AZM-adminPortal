@@ -12,6 +12,8 @@
  *       → { logs: [{ adminId, adminName, action, targetType, targetId, changes, createdAt }],
  *           pagination: { page, limit, total, totalPages } }
  *
+ * "Refused doors" is a list of its own (components/ops/RefusedDoors).
+ *
  * The two logs on their own are filtered by exact action, target type and
  * person. `?about=<number>` opens what was done to one person.
  */
@@ -28,11 +30,13 @@ import { lookOf } from '@/components/desk/partLooks';
 import { Find, Narrow, Over, Pages } from '@/components/rows/Rows';
 import { byDay, Did, ThreadDay } from '@/components/rows/Thread';
 import { words } from '@/components/system/parts';
+import RefusedDoors from '@/components/ops/RefusedDoors';
 
 const LOGS = [
   { value: 'search', label: 'Everything' },
   { value: 'general', label: 'Admin actions' },
   { value: 'settings', label: 'Settings changes' },
+  { value: 'refused', label: 'Refused doors' },
 ];
 // Target types the server's own audit writers use (utils/audit.js callers and
 // the settings log writers).
@@ -89,6 +93,23 @@ function Changes({ row }) {
 }
 
 export default function AuditLog() {
+  const [params, setParams] = useSearchParams();
+  const refused = params.get('log') === 'refused';
+  /** @param {string} log */
+  const pick = (log) => setParams(log === 'refused' ? { log } : {}, { replace: true });
+  if (!refused) return <Entries onRefused={() => pick('refused')} />;
+  return (
+    <div>
+      <PageHead title="Audit log" lede="Every privileged action an admin or the system took, every settings change, and who was refused.">
+        <Segmented options={LOGS} value="refused" onChange={pick} ariaLabel="Which log" />
+      </PageHead>
+      <RefusedDoors />
+    </div>
+  );
+}
+
+/** @param {{ onRefused: () => void }} props */
+function Entries({ onRefused }) {
   const [params] = useSearchParams();
   const [kind, setKind] = useState(/** @type {Kind} */ ('search'));
   const [page, setPage] = useState(1);
@@ -152,7 +173,7 @@ export default function AuditLog() {
           </>
         )}
       >
-        <Segmented options={LOGS} value={kind} onChange={switchLog} ariaLabel="Which log" />
+        <Segmented options={LOGS} value={kind} onChange={(/** @type {string} */ x) => (x === 'refused' ? onRefused() : switchLog(/** @type {Kind} */ (x)))} ariaLabel="Which log" />
       </PageHead>
 
       <div className="i-stack">
