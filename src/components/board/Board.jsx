@@ -17,6 +17,7 @@
  * Each draws what it is given and asks for nothing. What is not known is "—"
  * and has no drawing. Colours are in styles/board.css.
  */
+import { Link } from 'react-router-dom';
 import {
   useCallback, useId, useLayoutEffect, useRef, useState,
 } from 'react';
@@ -188,9 +189,10 @@ export function Ring({ part, whole, children }) {
 /**
  * Cards lying over each other. One is out whole: what it is, its figure, what
  * to do about it. The others show their name and figure; pressing one brings
- * it out. The first comes out by itself.
+ * it out. The first comes out by itself. A card with an address (`to`) is a
+ * link: once it is out, its head and its button lead there.
  * @param {object} props
- * @param {Array<{ key: string, name: string, icon?: any, count: string, says: string, act: string, onAct: () => void, quiet?: boolean, testId?: string }>} props.cards
+ * @param {Array<{ key: string, name: string, icon?: any, count: import('react').ReactNode, says: string, act: string, to?: string, onAct?: () => void, quiet?: boolean, tone?: string|null, tag?: import('react').ReactNode, testId?: string }>} props.cards
  * @param {string} props.label
  */
 export function Deck({ cards, label }) {
@@ -202,18 +204,23 @@ export function Deck({ cards, label }) {
       {cards.map((card, i) => {
         const Icon = card.icon;
         const open = card.key === shown;
+        const leads = card.quiet || open;
+        const Head = /** @type {any} */ (card.to ? Link : 'button');
+        const Act = Head;
+        const head = card.to
+          ? { to: card.to, onClick: (/** @type {any} */ e) => { if (!leads && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); setOut(card.key); } } }
+          : { type: 'button', onClick: () => { if (leads) card.onAct?.(); else setOut(card.key); } };
         return (
           <div className="bd-card" key={card.key} data-out={open || undefined} data-quiet={card.quiet || undefined} style={{ zIndex: i + 1 }}>
-            <button type="button" className="bd-card__head" aria-expanded={open} data-testid={card.testId}
-              onClick={() => { if (card.quiet || open) card.onAct(); else setOut(card.key); }}>
+            <Head {...head} className="bd-card__head" aria-expanded={open} data-tone={card.tone || undefined} data-testid={card.testId}>
               {Icon ? <span className="bd-card__icon"><Icon size={18} strokeWidth={1.75} aria-hidden /></span> : null}
-              <span className="bd-card__name">{card.name}</span>
+              <span className="bd-card__name">{card.name}{card.tag}</span>
               <span className="bd-card__count">{card.count}</span>
-            </button>
+            </Head>
             {open ? (
               <div className="bd-card__body">
                 <p className="bd-card__says">{card.says}</p>
-                <button type="button" className="bd-card__act" onClick={card.onAct}>{card.act}<ChevronRight size={16} strokeWidth={2} aria-hidden /></button>
+                <Act {...(card.to ? { to: card.to } : { type: 'button', onClick: card.onAct })} className="bd-card__act">{card.act}<ChevronRight size={16} strokeWidth={2} aria-hidden /></Act>
               </div>
             ) : null}
           </div>

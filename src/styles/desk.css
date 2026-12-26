@@ -657,7 +657,7 @@
   /* A table's row, in two or three lines: what it is, and how it stands at the
      right; the rest under it. A column's name is said only where the figure
      alone would not be understood (data-say, from pageParts.js). */
-  .az-pane__scroll table[data-cards], .az-pane__scroll table[data-cards] > tbody { display: block; width: 100%; min-width: 0; }
+  .az-pane__scroll table[data-cards], .az-pane__scroll table[data-cards] > tbody { display: block; width: 100%; min-width: 0 !important; }
   .az-pane__scroll table[data-cards] > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .az-pane__scroll table[data-cards] > tbody > tr { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 14px; height: auto; border-bottom: 1px solid var(--line); }
   .az-pane__scroll table[data-cards] > tbody > tr:last-child { border-bottom: 0; }

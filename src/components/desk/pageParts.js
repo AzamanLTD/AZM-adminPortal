@@ -82,7 +82,8 @@ export function partsOf(root) {
   const found = [];
   const cards = Array.from(root.querySelectorAll('.i-card, .f-card')).filter((c) => headOf(c));
   /** @type {any[]} */ (Array.from(root.querySelectorAll('section, [data-part], .i-card, .f-card'))).forEach((el) => {
-    if (found.some((p) => p.el.contains(el))) return;
+    // What is on the page's front is seen there, and has no box of its own.
+    if (el.closest(ON_FRONT) || found.some((p) => p.el.contains(el))) return;
     if (isCard(el) && !el.dataset.part && (cards.length > MOST_CARDS || !cards.includes(el))) return;
     const held = el.parentElement?.closest(NOT_A_PART) || (el.matches('[data-parts="off"]') ? el : null);
     if (held && root.contains(held)) return;
@@ -186,7 +187,7 @@ function roleOf(cell, i, cells, head) {
   const first = cells.findIndex((c) => wordsOf(c) || c.querySelector('img'));
   if (i === first) return 'title';
   if (/^(actions?|)$/i.test(head) && cell.querySelector('button, a')) return 'acts';
-  if (cell.querySelectorAll('button, a').length > 1) return 'acts';
+  if (cell.querySelectorAll('button, a').length > 1 || (!words && cell.querySelector('button, a'))) return 'acts';
   if (cell.querySelector(STATE) && words.length <= 28 && !cells.slice(0, i).some((c) => c.getAttribute('data-as') === 'state')) return 'state';
   return '';
 }
@@ -213,6 +214,7 @@ export function nameCells(root) {
         const words = wordsOf(cell);
         put(cell, 'data-th', heads[i]);
         put(cell, 'data-as', role || null);
+        put(cell, 'data-lone', role === 'acts' && !words && cell.querySelectorAll('button, a').length === 1 ? '' : null);
         put(cell, 'data-say', !role && heads[i] && BARE.test(words) ? '' : null);
         put(cell, 'data-empty', !words && !cell.querySelector('img, svg, input, button') ? '' : null);
       });
