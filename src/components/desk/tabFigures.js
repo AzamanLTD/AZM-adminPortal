@@ -1,9 +1,9 @@
 /**
- * What a spine says about its page right now.
+ * What a tab says about its page right now.
  *
- * A folded page still tells you its one figure: disputes open, withdrawals
+ * A page that is open but not on screen still tells you its one figure: disputes open, withdrawals
  * waiting, businesses to verify. They are the same counts the menu's badges
- * show (src/lib/readers/queueCounts.js), shared by query key, so a spine
+ * show (src/lib/readers/queueCounts.js), shared by query key, so a tab
  * costs no request of its own. A count that did not load is shown as not
  * loaded, never as 0; one this admin may not see is not shown at all.
  */
@@ -12,7 +12,7 @@ import { useQueueCounts } from '@/lib/readers/queueCounts';
 const plural = (n) => (n === 1 ? '' : 's');
 
 /** page → [the menu's count key, what to say about it] */
-export const SPINE_FEEDS = {
+export const TAB_FEEDS = {
   '/war-room': ['disputes', (n) => (n === 0 ? 'No disputes are open.' : `${n} dispute${plural(n)} open.`)],
   '/escrow-disputes': ['escrow_disputes', (n) => (n === 0 ? 'No escrow disputes are waiting.' : `${n} escrow dispute${plural(n)} waiting.`)],
   '/users': ['kyc', (n) => (n === 0 ? 'No identity checks are waiting.' : `${n} identity check${plural(n)} waiting.`)],
@@ -21,16 +21,16 @@ export const SPINE_FEEDS = {
 };
 
 /**
- * @param {string[]} keys   pages folded on the desk
+ * @param {string[]} keys   pages open and not on screen
  * @param {(key: string) => boolean} may   whether this person may read a page's figure
  * @returns {Record<string, {state: string, figure?: number|string, tone?: string|null, line: string}>}
  */
-export function useSpineFigures(keys, may) {
+export function useTabFigures(keys, may) {
   const counts = useQueueCounts();
   /** @type {Record<string, {state: string, figure?: number|string, tone?: string|null, line: string}>} */
   const figures = {};
-  keys.filter((key) => SPINE_FEEDS[key] && may(key)).forEach((key) => {
-    const [countKey, say] = SPINE_FEEDS[key];
+  keys.filter((key) => TAB_FEEDS[key] && may(key)).forEach((key) => {
+    const [countKey, say] = TAB_FEEDS[key];
     const c = counts[/** @type {keyof typeof counts} */ (countKey)];
     if (!c || c.state === 'refused') return;
     if (c.state === 'ready' && typeof c.figure === 'number') {

@@ -73,7 +73,7 @@ function Landing() {
 /**
  * Every page of the portal, for one address. The desk draws this once for
  * each open sheet, each with that sheet's own address (components/desk), so
- * a page folded to its spine keeps what was on it.
+ * a page that is open but not on screen keeps what was on it.
  */
 const AdminPages = memo(function AdminPages({ location }) {
   return (

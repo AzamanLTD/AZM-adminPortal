@@ -15,7 +15,7 @@ import { Check, Info, RotateCcw } from '@/components/icons';
 import { useTheme } from '@/lib/theme';
 import { cleanHex } from '@/lib/look/color';
 import {
-  MODES, MOTIONS, PAPERS, PRESETS, deriveLook, presetLook,
+  MODES, MOTIONS, PAPERS, PRESETS, TABS_AT, deriveLook, presetLook,
 } from '@/lib/look/looks';
 import { Button } from '@/components/forge';
 import { PageHead } from '@/components/kit';
@@ -181,6 +181,7 @@ export default function Appearance() {
         <div className="az-look__cols" style={{ marginTop: 6 }}>
           <Choice label="Light or dark" options={MODES} value={comfort.mode} onPick={(mode) => setComfort({ mode })} />
           <Choice label="Movement" options={MOTIONS} value={comfort.motion} onPick={(motion) => setComfort({ motion })} />
+          <Choice label="Open pages" options={TABS_AT} value={comfort.tabs} onPick={(tabs) => setComfort({ tabs })} />
           <Choice label="Side bar" options={SIDENAV} value={comfort.sidenav} onPick={(sidenav) => setComfort({ sidenav })} />
         </div>
       </section>

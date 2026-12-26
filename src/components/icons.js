@@ -8,6 +8,8 @@ import {
   ArrowDownRightIcon as HArrowDownRight,
   ArrowDownToLineIcon as HArrowDownToLine,
   ArrowLeftIcon as HArrowLeft,
+  ArrowLeftRightIcon as HArrowLeftRight,
+  LayoutTwoColumnIcon as HColumns2,
   ArrowRightIcon as HArrowRight,
   ArrowUpIcon as HArrowUp,
   ArrowUpDownIcon as HArrowUpDown,
@@ -185,6 +187,8 @@ export const ArrowDown = make(HArrowDown, 'ArrowDown');
 export const ArrowDownRight = make(HArrowDownRight, 'ArrowDownRight');
 export const ArrowDownToLine = make(HArrowDownToLine, 'ArrowDownToLine');
 export const ArrowLeft = make(HArrowLeft, 'ArrowLeft');
+export const ArrowLeftRight = make(HArrowLeftRight, 'ArrowLeftRight');
+export const Columns2 = make(HColumns2, 'Columns2');
 export const ArrowRight = make(HArrowRight, 'ArrowRight');
 export const ArrowUp = make(HArrowUp, 'ArrowUp');
 export const ArrowUpDown = make(HArrowUpDown, 'ArrowUpDown');

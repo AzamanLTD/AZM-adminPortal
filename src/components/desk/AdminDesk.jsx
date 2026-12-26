@@ -48,7 +48,7 @@ export function AdminDesk({ counts, support, user, onLogout, renderPage }) {
   // it, so whether it is refused is the server's word.
   const deskRefusal = support?.refusal || null;
   const refusal = useCallback((/** @type {string} */ to) => (/^\/support(\/|$)/.test(to) ? deskRefusal : pageRefusal(user, to)), [user, deskRefusal]);
-  // A count this admin is refused is left off its spine by the count itself.
+  // A count this admin is refused is left off its tab by the count itself.
   const may = useCallback(() => true, []);
   return (
     <>

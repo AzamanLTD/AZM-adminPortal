@@ -9,14 +9,14 @@
 //     with the reason, and pressing it goes nowhere (the admin hides nothing);
 //   - settings open from the account menu, not the bottom bar;
 //   - a category goes back to where it was left;
-//   - pages laid on the desk fold to spines and close.
+//   - every open page is a tab; the one in use has the whole width.
 import { afterAll, beforeAll, describe, expect, it, vi, afterEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 vi.mock('@/lib/command', () => ({ useCommandPalette: () => ({ open: vi.fn(), isOpen: false, setOpen: vi.fn() }) }));
-// The queues' counts are given to the desk as props; the spines read none.
+// The queues' counts are given to the desk as props; the tabs read none.
 vi.mock('@/lib/readers/queueCounts', () => ({ useQueueCounts: () => ({}) }));
 
 import { AdminDesk } from './AdminDesk';
@@ -147,8 +147,8 @@ describe('Three bars, one level each', () => {
     expect(menu).toContain('Sign out');
     expect(menu).toContain('class="az-menu__role">Admin<');
     expect(menu).toContain('Ama Owusu');
-    // Light, dark, or as the device is.
-    expect([...menu.matchAll(/aria-pressed="(?:true|false)">([^<]+)</g)].map((m) => m[1])).toEqual(['Light', 'Dark', 'Device']);
+    // Light, dark, or as the device is; and where the open pages stand.
+    expect([...menu.matchAll(/aria-pressed="(?:true|false)">([^<]+)</g)].map((m) => m[1])).toEqual(['Light', 'Dark', 'Device', 'At the top', 'At the left']);
     expect(items.bottom).toEqual([]);
 
     const d = desk('/config');
@@ -273,20 +273,25 @@ describe('A page this admin may not read stays, switched off, with the reason, i
   });
 });
 
-describe('Pages laid on the desk fold to spines and close', () => {
-  it('home folds to a spine beside the page in use, and stays', () => {
+describe('Open pages are tabs', () => {
+  it('home keeps its tab while another page is in use, and is out of sight', () => {
     const d = desk('/withdrawals');
     expect(d.pane('/')).toEqual({ active: false });
     expect(d.pane('/withdrawals')).toEqual({ active: true });
-    expect(d.html).toContain('data-testid="spine-/"');
-    // Home was not opened yet: its spine is there, its page is drawn only when it is.
+    const tabs = d.html.slice(d.html.indexOf('data-testid="open-tabs"'), d.html.indexOf('class="az-stack"'));
+    expect(tabs).toContain('data-testid="tab-/"');
+    expect(tabs).toMatch(/data-testid="tab-\/withdrawals"[^>]*aria-current="page"/);
+    // Nothing of an open page stands beside the one in use: it cannot get narrower.
+    expect(d.html).not.toContain('spine');
+    expect(d.html).toMatch(/<section class="az-pane" data-active="false"[^>]*>(?:(?!<\/section>).)*inert/);
+    // Home was not opened yet: its tab is there, its page is drawn only when it is.
     expect(d.html.match(/data-testid="page-slot"/g)).toHaveLength(1);
     // The page in use has a close; home never has one.
     expect(d.html).toContain('aria-label="Close Withdrawals"');
     expect(d.html).not.toContain('aria-label="Close Home"');
   });
 
-  it('closing the sheet in use shows the one beside it; home cannot be closed', () => {
+  it('closing the page in use shows the tab before it; home cannot be closed', () => {
     const at = (pathname) => ({ pathname, search: '', hash: '', state: null, key: pathname });
     let s = initStack({ home: '/', key: '/', location: at('/') });
     s = visit(s, '/withdrawals', at('/withdrawals'));
