@@ -256,12 +256,12 @@ export function DatabasePart({ overview, open, onToggle }) {
   );
 }
 
-const JOB_TAG = { failed: ['bad', 'Failed'], late: ['warn', 'Late'], running: ['info', 'Running'], waiting: ['neutral', 'Not run yet'], ok: ['ok', 'On time'], off: ['neutral', 'Off'] };
+const JOB_TAG = { failed: ['bad', 'Failed', 'stopped'], late: ['warn', 'Late'], running: ['info', 'Running', 'live'], waiting: ['neutral', 'Not run yet', 'waiting'], ok: ['ok', 'On time'], off: ['neutral', 'Off', 'paused'] };
 const JOB_ORDER = ['failed', 'late', 'running', 'ok', 'waiting', 'off'];
 
 function JobTag({ state }) {
-  const [tone, words] = JOB_TAG[state] || ['neutral', 'Not known'];
-  return <Tag tone={tone}>{words}</Tag>;
+  const [tone, words, mark] = JOB_TAG[state] || ['neutral', 'Not known'];
+  return <Tag tone={tone} mark={mark}>{words}</Tag>;
 }
 
 export function JobsPart({ overview, open, onToggle }) {

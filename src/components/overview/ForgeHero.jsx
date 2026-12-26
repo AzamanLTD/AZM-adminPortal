@@ -52,7 +52,7 @@ export default function ForgeHero({ summary, tier }) {
   return (
     <section className="fh" data-testid="forge-hero" data-tier={tier} aria-label="Control room">
       <div className="fh__text">
-        <span className="fh__kicker"><i aria-hidden />Control room</span>
+        <span className="fh__kicker">Control room</span>
         <p className="fh__line" data-kind={line.kind} data-testid="forge-line">{line.text}</p>
       </div>
       <Forge />

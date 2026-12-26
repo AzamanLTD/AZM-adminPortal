@@ -1,5 +1,7 @@
 import { cn } from '@/lib/utils';
 
+import { StateMark } from './StateMark';
+
 /**
  * THE canonical status vocabulary. Adding a status means editing this map,
  * not writing a new colour object in a page file.
@@ -24,15 +26,16 @@ export const STATUS = {
 };
 
 /**
- * A pill with a still dot and a word. `dot={false}` for a plain label (a
- * role, a right) that is not a status.
- * @param {{ status?: string, tone?: string, children?: any, dot?: boolean, className?: string }} props
+ * A word on a label in the colour of its state, never a coloured dot beside it.
+ * `mark` draws what kind of state it is (StateMark): something is happening
+ * now, is on hold, waits for somebody, is done or has stopped.
+ * @param {{ status?: string, tone?: string, children?: any, mark?: 'live'|'paused'|'waiting'|'done'|'stopped', className?: string }} props
  */
-export function Tag({ status, tone, children, dot = true, className = '' }) {
+export function Tag({ status, tone, mark, children, className = '' }) {
   const [t, label] = STATUS[status] ?? [tone ?? 'neutral', children ?? status ?? 'Unknown'];
   return (
-    <span className={cn('f-tag', `f-tag--${tone ?? t}`, !dot && 'f-tag--plain', className)}>
-      {dot && <i aria-hidden />}
+    <span className={cn('f-tag', `f-tag--${tone ?? t}`, className)}>
+      {mark ? <StateMark of={mark} /> : null}
       {children ?? label}
     </span>
   );

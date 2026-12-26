@@ -101,10 +101,9 @@
 }
 .fh__text { display: grid; gap: 8px; min-width: 0; }
 .fh__kicker {
-  display: inline-flex; align-items: center; gap: 8px; justify-self: start; height: 24px; padding: 0 12px 0 10px;
+  display: inline-flex; align-items: center; gap: 8px; justify-self: start; height: 24px; padding: 0 12px;
   border-radius: var(--rp); background: var(--accent-soft); color: var(--accent-ink); font: 600 12px/1 var(--font);
 }
-.fh__kicker > i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .fh__line { margin: 0; font: 600 18px/1.3 var(--font); color: var(--text); overflow-wrap: anywhere; }
 .fh__line[data-kind='waiting'] { color: var(--hold); }
 .fh__line[data-kind='unchecked'] { color: var(--text-2); font-weight: 500; }

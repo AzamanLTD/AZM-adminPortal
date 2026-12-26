@@ -258,7 +258,7 @@ export function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff
             <span className="i-code" style={{ color: 'var(--text-2)' }}>#{trade.id}</span>
             <span className="i-num" style={{ font: '600 15px/1.3 var(--font)', color: 'var(--text)' }}>{money(trade.amountFiat, trade.currency)}</span>
             {usdcOn() && <span className="i-num i-small">{money(trade.amountCrypto, trade.crypto)}</span>}
-            {trade.paymentMethod && <Tag tone="neutral" dot={false}>{trade.paymentMethod}</Tag>}
+            {trade.paymentMethod && <Tag tone="neutral">{trade.paymentMethod}</Tag>}
             <AgeTag iso={trade.createdAt} now={now} />
           </div>
           <div className="i-small flex gap-4 flex-wrap" style={{ marginTop: 6 }}>

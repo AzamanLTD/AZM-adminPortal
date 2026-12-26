@@ -59,8 +59,8 @@ function WindowRow({ row, forBusiness, may, why, onReview }) {
         </span>
         {(words.unused || (row.platformOnly && !forBusiness)) && (
           <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-            {words.unused && <Tag tone="neutral" dot={false}>Not in use yet</Tag>}
-            {row.platformOnly && !forBusiness && <Tag tone="neutral" dot={false}>One number for everyone</Tag>}
+            {words.unused && <Tag tone="neutral">Not in use yet</Tag>}
+            {row.platformOnly && !forBusiness && <Tag tone="neutral">One number for everyone</Tag>}
           </span>
         )}
       </div>

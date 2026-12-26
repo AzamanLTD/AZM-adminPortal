@@ -113,7 +113,7 @@ export default function RideTimings() {
                       {RIDE_TIMINGS.map((t) => (s[t.key] == null ? (
                         <div key={t.key} className="f-field" data-testid={`not-reported-${t.key}`}>
                           <span className="i-label">{t.label}</span>
-                          <Tag tone="neutral" dot={false}>Not reported</Tag>
+                          <Tag tone="neutral">Not reported</Tag>
                           <span className="f-field__hint">{NOT_REPORTED}</span>
                         </div>
                       ) : (
@@ -164,7 +164,7 @@ export default function RideTimings() {
                 ].map((step) => (
                   <Card key={step.n}>
                     <CardBody className="grid gap-2 justify-items-start">
-                      <Tag tone="neutral" dot={false}>{`Step ${step.n}`}</Tag>
+                      <Tag tone="neutral">{`Step ${step.n}`}</Tag>
                       <h3 className="i-h3" style={{ marginTop: 4 }}>{step.title}</h3>
                       <p className="i-muted" style={{ margin: 0 }}>{step.body}</p>
                     </CardBody>

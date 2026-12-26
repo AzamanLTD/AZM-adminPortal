@@ -271,7 +271,7 @@ export function BottomBar({ categories, currentId, lastIn, refusal }) {
           const on = category.id === currentId;
           const to = categoryHref(category, { on, lastIn, refusal });
           // A queue this admin may not read is not counted as waiting here either.
-          const waiting = category.groups.some((s) => s.items.some((i) => waits(i.badge) && !refusal?.(i.to)));
+          const waiting = sectionCount({ items: category.groups.flatMap((s) => s.items).filter((i) => !refusal?.(i.to)) });
           return (
             <li key={category.id}>
               <BarLink
@@ -283,7 +283,7 @@ export function BottomBar({ categories, currentId, lastIn, refusal }) {
               >
                 <span className="az-bar__icon">
                   <Icon size={20} strokeWidth={1.75} />
-                  {waiting ? <span className="az-bar__dot" aria-hidden /> : null}
+                  {waiting ? <span className="az-bar__count i-num" aria-hidden>{waiting}</span> : null}
                 </span>
                 <span className="az-bar__label">{category.label}</span>
                 {waiting ? <span className="sr-only">, items waiting</span> : null}
