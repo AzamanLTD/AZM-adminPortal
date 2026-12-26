@@ -34,6 +34,18 @@ vi.mock('@/lib/readers/ops.hooks', async (importOriginal) => {
     useAuditPage: () => pick({ rows: [{ id: '1', at: null, who: 'Ama', action: 'APPROVE_KYC', targetType: 'USER', targetId: '9' }] }),
   };
 });
+// Sixty days, the last one with 7 people, 2 businesses and 12 payments.
+const days = Array.from({ length: 60 }, (_, i) => new Date(Date.UTC(2026, 9, 28 + i)).toISOString().slice(0, 10));
+const line = (last) => days.map((_, i) => (i === days.length - 1 ? last : 1));
+vi.mock('@/lib/readers/board.hooks', () => ({
+  BOARD_DAYS: 60,
+  usePlatformDays: () => pick({
+    days, people: { total: 1200, seenToday: 41, seenThisWeek: 300, joined: line(7) }, businesses: { total: 88, verified: 30, joined: line(2) },
+    orders: { byDay: line(9), byVertical: { eat: line(9), shop: line(0), stay: line(0), ride: line(0) } },
+  }),
+  usePaidDays: () => pick({ byDay: [{ key: days[59], payments: 12, amountGhs: '1840.50' }], byVertical: [{ key: 'EAT', payments: 12, amountGhs: '1840.50' }], confirmed: { payments: 12, amountGhs: '1840.50' }, waiting: { payments: 3, amountGhs: '96.00' } }),
+  usePaidSpan: () => pick({ byDay: [], byVertical: [{ key: 'EAT', payments: 12, amountGhs: '1840.50' }], confirmed: { payments: 12, amountGhs: '1840.50' }, waiting: { payments: 3, amountGhs: '96.00' } }),
+}));
 vi.mock('@/lib/adminSocket', () => ({ getAdminSocket: () => null }));
 
 const { default: Overview } = await import('./Overview');

@@ -126,7 +126,7 @@ describe('a conversation', () => {
 
   it('shows the person, what they linked, what was said and what was seen', async () => {
     const { text } = await draw('/support/c1');
-    for (const words of ['Yaw Darko', 'AZM-100000007', 'ORD-4471', 'Auntie Muni', 'Out for delivery', 'GHS 85.00', 'Still nothing.', '· Seen', 'note for staff', 'The rider is not answering.']) expect(text).toContain(words);
+    for (const words of ['Yaw Darko', 'AZM-100000007', 'ORD-4471', 'Auntie Muni', 'Out for delivery', 'GH₵ 85.00', 'Still nothing.', '· Seen', 'note for staff', 'The rider is not answering.']) expect(text).toContain(words);
     expect(text).toContain('Answer to Yaw Darko');
     expect(button('Mark solved').disabled).toBe(false);
     expect(button('Send').disabled).toBe(true);
