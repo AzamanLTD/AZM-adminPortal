@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { ForgeLayout } from '@/components/forge/ForgeLayout';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import SupportShell from '@/components/support/SupportShell';
+import ProofBox from '@/components/system/ProofBox';
 import Login from '@/pages/Login';
 import { Toaster } from 'sonner';
 import { ThemeProvider, useTheme } from '@/lib/theme';
@@ -147,7 +148,7 @@ const AuthenticatedApp = () => {
 
   if (/** @type {any} */ (user)?.access === 'support') return <SupportShell user={user} onLogout={logout}><SupportPages /></SupportShell>;
 
-  return <ForgeLayout renderPage={renderAdminPage} />;
+  return <><ForgeLayout renderPage={renderAdminPage} /><ProofBox /></>;
 };
 
 function Toasts() {
