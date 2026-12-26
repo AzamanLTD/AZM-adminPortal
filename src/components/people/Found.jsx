@@ -5,7 +5,7 @@ import { Tag } from '@/components/forge';
 import { Face } from '@/components/rows/Rows';
 import { personPath } from '@/lib/people';
 
-const BY = /** @type {Record<string, string>} */ ({ ORDER: 'Order', BILL: 'Bill', STAY: 'Stay', TRIP: 'Trip', TABLE: 'Table booking', BUSINESS: 'Owner of', SUPPORT: 'Wrote' });
+const BY = /** @type {Record<string, string>} */ ({ ORDER: 'Order', BILL: 'Bill', STAY: 'Stay', TRIP: 'Trip', TABLE: 'Table booking', BUSINESS: 'Owner of', SUPPORT: 'Wrote', OLD_USERNAME: 'Was' });
 
 /** Why they were found, when it was not by their name. @param {{ what: string|null, reference: string|null }} by */
 export const foundBy = (by) => (by.what && BY[by.what] && by.reference ? `${BY[by.what]} ${by.reference}` : null);
