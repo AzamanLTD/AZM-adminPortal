@@ -45,6 +45,11 @@ function docImage(title, colour) {
     + `<text x="28" y="250" font-family="sans-serif" font-size="22" fill="black" opacity="0.7">${title}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
+/** A drawn face, standing for the picture somebody has put on their account. */
+function facePicture(tint, i) {
+  const skin = ['#8d5a3b', '#6b4229', '#a9714b'][i % 3];
+  return `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="${tint}"/><path d="M12 84c2-20 14-28 28-28s26 8 28 28z" fill="#22252b"/><circle cx="40" cy="36" r="16" fill="${skin}"/><path d="M23 34c0-14 8-20 17-20s17 6 17 20c-6-8-12-9-17-9s-11 1-17 9z" fill="#17181a"/></svg>`)}`;
+}
 const TINTS = ['lightsteelblue', 'burlywood', 'darkseagreen', 'thistle', 'lightsalmon', 'khaki'];
 
 const TESTING_VERTICALS = [
@@ -71,10 +76,13 @@ function seed(empty) {
   const users = Array.from({ length: 46 }, (_, i) => {
     const name = pick(PEOPLE, i);
     const id = 1000 + i;
-    const kycStatus = i < 4 ? 'PENDING' : pick(['VERIFIED', 'UNVERIFIED', 'VERIFIED', 'REJECTED', 'UNVERIFIED'], i);
+    const kycStatus = i < 2 || i > 42 && i < 45 ? 'PENDING' : pick(['VERIFIED', 'UNVERIFIED', 'VERIFIED', 'REJECTED', 'UNVERIFIED'], i);
     return {
       id,
       username: handle(name, i),
+      displayName: i % 4 === 1 ? null : name,
+      azamanId: `AZM-${String(200000000 + i * 7919).slice(0, 9)}`,
+      profilePictureUrl: i % 3 === 0 ? facePicture(pick(TINTS, i), i) : null,
       email: `${handle(name, i)}@mail.example`,
       legalName: name,
       role: kycStatus === 'VERIFIED' && i % 3 === 0 ? 'VENDOR' : i === 45 ? 'ADMIN' : 'USER',
@@ -209,7 +217,7 @@ export function complianceStandIn(q, who = {}) {
 
   const userById = (id) => db.users.find((u) => u.id === Number(id));
   const bizRow = (b) => ({
-    id: b.id, bizId: b.bizId, businessName: b.businessName, kybStatus: b.kybStatus, isVerified: b.isVerified, isSuspended: b.isSuspended,
+    id: b.id, bizId: b.bizId, businessName: b.businessName, category: b.category, logoUrl: b.logoUrl, kybStatus: b.kybStatus, isVerified: b.isVerified, isSuspended: b.isSuspended,
     suspendReason: b.suspendReason, totalEscrows: b.totalEscrows, completedEscrows: b.completedEscrows, totalVolume: b.totalVolume,
     isTesting: b.isTesting === true, createdAt: b.createdAt, owner: (({ id, username, email }) => ({ id, username, email }))(userById(b.userId) || db.users[0]),
   });
@@ -411,10 +419,12 @@ export function complianceStandIn(q, who = {}) {
         const limit = Math.min(100, Math.max(1, parseInt(p.get('limit'), 10) || 20));
         const search = (p.get('search') || '').toLowerCase();
         let rows = [...db.users].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        if (search) rows = rows.filter((u) => [u.username, u.email, u.legalName].some((s) => s && s.toLowerCase().includes(search)));
+        for (const k of ['role', 'kycStatus', 'banStatus']) if (p.get(k)) rows = rows.filter((u) => u[k] === p.get(k));
+        if (search) rows = rows.filter((u) => [u.username, u.email, u.legalName, u.displayName, u.azamanId].some((s) => s && s.toLowerCase().includes(search)));
         const totalCount = rows.length;
         const users = rows.slice((page - 1) * limit, page * limit).map((u) => ({
-          id: u.id, username: u.username, email: u.email, role: u.role, kycStatus: u.kycStatus, banStatus: u.banStatus, banUntil: u.banUntil,
+          id: u.id, username: u.username, displayName: u.displayName, azamanId: u.azamanId, profilePictureUrl: u.profilePictureUrl,
+          email: u.email, role: u.role, kycStatus: u.kycStatus, banStatus: u.banStatus, banUntil: u.banUntil,
           strikeCount: u.strikeCount, tradesCompleted: u.tradesCompleted, completionRate: u.completionRate, availableBalance: u.availableBalance,
           azmBalance: u.azmBalance, vendorLevel: u.vendorLevel, loyaltyTier: u.loyaltyTier, loginStreak: u.loginStreak, lastLoginAt: u.lastLoginAt,
           createdAt: u.createdAt, _count: { tradesAsBuyer: u.tradesCompleted, tradesAsVendor: 0, ads: 0 },

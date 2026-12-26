@@ -11,7 +11,7 @@ function nextIndex(key, at, count) {
   return -1;
 }
 
-/** @param {{ options: Array<{ value: string, label: string }>, value: string, onChange: (value: string) => void, ariaLabel?: string }} props */
+/** @param {{ options: Array<{ value: string, label: string, count?: import('react').ReactNode }>, value: string, onChange: (value: string) => void, ariaLabel?: string }} props */
 export function Segmented({ options, value, onChange, ariaLabel = 'Options' }) {
   const gid = useId();
   const hasChosen = options.some((o) => o.value === value);
@@ -36,7 +36,7 @@ export function Segmented({ options, value, onChange, ariaLabel = 'Options' }) {
               <motion.span layoutId="seg-pill" className="f-seg__pill"
                            transition={spring.indicator} />
             )}
-            <span className="f-seg__words">{o.label}</span>
+            <span className="f-seg__words">{o.label}{o.count != null ? <span className="f-seg__count">{o.count}</span> : null}</span>
           </button>
         ))}
       </div>

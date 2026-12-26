@@ -365,7 +365,11 @@ export const trades = {
 
 // ── Users ─────────────────────────────────────────────────────────────────────
 export const users = {
-  list: (page = 1, search = '') => request(`/api/admin/users?page=${page}&search=${encodeURIComponent(search)}`),
+  /** @param {number} [page] @param {string} [search] @param {Record<string, string>} [only]  role, kycStatus, banStatus; an empty one is any */
+  list: (page = 1, search = '', only = {}) => {
+    const said = Object.entries(only).filter(([, v]) => v).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('');
+    return request(`/api/admin/users?page=${page}&search=${encodeURIComponent(search)}${said}`);
+  },
   // The server takes { action: 'BAN_24H'|'BAN_1W'|'BAN_INDEF'|'UNBAN', reason? }
   // (services/validation/financialSchemas.js banUserSchema).
   ban: (id, action, reason) => request(`/api/admin/users/${id}/ban`, { method: 'POST', body: JSON.stringify({ action, ...(reason ? { reason } : {}) }) }),

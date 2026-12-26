@@ -41,6 +41,12 @@ const SUBJECTS = [
   [/page|text|term|paper|document|note|detail/i, FileText, 'people'],
 ];
 
+/** The look of one thing by its own words alone. @param {string} name @returns {{ Picture: any, tone: string }} */
+export function lookOf(name) {
+  const [, Picture, tone] = SUBJECTS.find(([says]) => says.test(name)) || [null, Layers, 'system'];
+  return { Picture, tone };
+}
+
 /**
  * The looks of the parts of one page, in order. The first part of a subject
  * has its colour; a second one takes a colour not used yet, so two boxes are

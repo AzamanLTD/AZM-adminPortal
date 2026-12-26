@@ -8,7 +8,7 @@
  * No page has to know. A part is what every page already marks as one: a
  * <section> with its own <h2>, or a card with a head that names it, the
  * outermost ones only. A page may name one itself (`data-part="Name"`), say
- * how it stands (`data-part-note`), keep something for the front alone
+ * how it stands (`data-part-note`, `data-part-count`), keep something for the front alone
  * (`data-part-front`) or ask to be left whole (`data-parts="off"`).
  * Sections inside one form are never divided: they are sent together.
  *
@@ -56,7 +56,7 @@ const wordsOf = (node) => (node?.textContent || '').replace(/\s+/g, ' ').trim();
 function standingOf(part) {
   const heading = headingOf(part);
   const beside = Array.from(heading?.children || []).map(wordsOf).filter(Boolean);
-  const count = beside.find((w) => /^\d[\d,.]*\+?$/.test(w)) || '';
+  const count = part.dataset.partCount || beside.find((w) => /^\d[\d,.]*\+?$/.test(w)) || '';
   const said = part.dataset.partNote || beside.find((w) => w !== count);
   if (said) return { count, note: said };
   const head = heading?.closest('.i-section__head, .ov-panel__head, .i-card__head, .f-card__head, header') || heading?.parentElement;
@@ -199,7 +199,7 @@ const put = (el, name, value) => {
  * @param {HTMLElement} root
  */
 export function nameCells(root) {
-  root.querySelectorAll('table').forEach((table) => {
+  root.querySelectorAll('table:not([data-rows])').forEach((table) => {
     const heads = Array.from(table.querySelectorAll('thead tr:last-child > *')).map(wordsOf);
     if (!heads.length) return;
     put(table, 'data-cards', '');

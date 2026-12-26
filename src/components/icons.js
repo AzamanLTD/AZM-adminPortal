@@ -156,6 +156,7 @@ import {
   MagicWand01Icon as HWand2,
   WifiIcon as HWifi,
   WorkflowIcon as HWorkflow,
+  MoreHorizontalIcon as HMoreHorizontal,
   XIcon as HX,
   CancelCircleIcon as HXCircle,
   ZapIcon as HZap,
@@ -335,6 +336,7 @@ export const Wallet = make(HWallet, 'Wallet');
 export const Wand2 = make(HWand2, 'Wand2');
 export const Wifi = make(HWifi, 'Wifi');
 export const Workflow = make(HWorkflow, 'Workflow');
+export const MoreHorizontal = make(HMoreHorizontal, 'MoreHorizontal');
 export const X = make(HX, 'X');
 export const XCircle = make(HXCircle, 'XCircle');
 export const Zap = make(HZap, 'Zap');
