@@ -38,6 +38,7 @@ import { TooltipProvider } from '../src/components/forge/Tooltip';
 import { ForgeLayout } from '../src/components/forge/ForgeLayout';
 import { SupportPages, renderAdminPage } from '../src/App.jsx';
 import SupportShell from '../src/components/support/SupportShell';
+import ProofBox from '../src/components/system/ProofBox';
 
 import { serve } from './standin/serve.js';
 import { opsStandIn } from './standin/ops.js';
@@ -46,6 +47,7 @@ import { financeStandIn } from './standin/finance.js';
 import { systemStandIn } from './standin/system.js';
 import { controlStandIn } from './standin/control.js';
 import { supportStandIn } from './standin/support.js';
+import { careful } from './standin/proof.js';
 
 const q = new URLSearchParams(window.location.search);
 const failing = new Set((q.get('fail') || '').split(',').filter(Boolean));
@@ -84,6 +86,7 @@ const routes = Object.entries(areas).flatMap(([area, { routes: own }]) => own.fi
   return !owner || owner === area;
 }));
 serve(routes, { failing, delay: 90 });
+window.fetch = careful(window.fetch, (q.get('ways') || 'password').split(','));
 
 if (q.has('fresh')) {
   window.localStorage.removeItem('az-look:admin');
@@ -118,7 +121,7 @@ createRoot(document.getElementById('root')).render(
             <HashRouter>
               {q.has('support')
                 ? <SupportShell user={auth.user} onLogout={auth.logout}><SupportPages /></SupportShell>
-                : <ForgeLayout renderPage={renderAdminPage} />}
+                : <><ForgeLayout renderPage={renderAdminPage} /><ProofBox /></>}
             </HashRouter>
           </ThemeProvider>
         </QueryClientProvider>

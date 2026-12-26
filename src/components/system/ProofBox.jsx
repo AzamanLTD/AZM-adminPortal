@@ -73,7 +73,7 @@ export function ProofQuestion({ ways, onDone }) {
         )}
         {!asksCode && asksPassword && (
           <p className="i-small" style={{ margin: 0 }}>
-            An authenticator app is safer. <Link to="/config" onClick={() => onDone(false)}>Turn it on in Settings</Link>
+            An authenticator app is safer. <Link to="/config" className="underline" onClick={() => onDone(false)}>Turn it on in Settings</Link>
           </p>
         )}
       </div>
