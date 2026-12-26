@@ -1,16 +1,25 @@
 /**
  * Jump: Ctrl K (or the search button), type a page's name, go.
  *
+ * What is typed also finds people: a name, an Azaman ID, an email, a phone, or
+ * a number read off somebody's screen (lib/people.js). They stand first, and
+ * open everything under them.
+ *
  * It lists exactly the pages this person's menu lists, by the same rules, so
  * it can never offer a page they may not open. A page they are refused stays
  * in the list, switched off, as it does in the menu.
  */
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Command } from 'cmdk';
 import { Moon, Palette, Search, Sun } from '@/components/icons';
 
 import { useCommandPalette } from '@/lib/command';
 import { useTheme } from '@/lib/theme';
+import { useRights } from '@/components/compliance/useRights';
+import { Face } from '@/components/rows/Rows';
+import { alsoKnown, foundBy } from '@/components/people/Found';
+import { personPath, usePeopleFound } from '@/lib/people';
 import { AnimatePresence, m } from './motion';
 
 /**
@@ -26,6 +35,16 @@ export function Jump({ nav, refusal, appearanceTo = '/settings/appearance' }) {
   const open = !!palette?.isOpen;
   const close = () => palette?.setOpen(false);
   const go = (to) => { close(); navigate(to); };
+
+  const rights = useRights();
+  const full = rights.can('users.view');
+  const [typed, setTyped] = useState('');
+  const [words, setWords] = useState('');
+  useEffect(() => { if (!open) setTyped(''); }, [open]);
+  // Asked for once the typing rests, not at every letter.
+  useEffect(() => { const t = setTimeout(() => setWords(typed.trim()), typed ? 220 : 0); return () => clearTimeout(t); }, [typed]);
+  const asked = usePeopleFound(words, { full, on: open && (full || rights.can('support.desk')) });
+  const people = (words.length >= 2 && typed.trim().length >= 2 && asked.data) || [];
 
   return (
     <AnimatePresence>
@@ -54,11 +73,21 @@ export function Jump({ nav, refusal, appearanceTo = '/settings/appearance' }) {
             <Command label="Jump to a page" loop onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
               <div className="az-jump-panel__ask">
                 <Search size={17} />
-                <Command.Input autoFocus placeholder="Where to? Type a page's name…" />
+                <Command.Input autoFocus value={typed} onValueChange={setTyped} placeholder="A page, a person, an Azaman ID, a bill number…" />
                 <kbd className="i-kbd">Esc</kbd>
               </div>
               <Command.List>
-                <Command.Empty>No page by that name.</Command.Empty>
+                {people.length ? null : <Command.Empty>{asked.isFetching ? 'Looking…' : 'No page and nobody by that name.'}</Command.Empty>}
+                {people.length ? (
+                  <Command.Group heading="People" forceMount>
+                    {people.slice(0, 6).map((p) => (
+                      <Command.Item key={p.id} value={`person ${p.id}`} forceMount onSelect={() => go(personPath(p.id, full))}>
+                        <Face name={p.displayName || p.username} src={p.picture} />
+                        <span className="pf__words"><span className="pf__name">{p.name}</span><span className="pf__also">{[foundBy(p.by), alsoKnown(p)].filter(Boolean).join(' · ')}</span></span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                ) : null}
                 {nav.map((domain) => (
                   <Command.Group key={domain.id} heading={domain.label}>
                     {domain.groups.flatMap((group) => group.items).map((item) => {

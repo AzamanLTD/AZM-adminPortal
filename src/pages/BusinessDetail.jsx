@@ -17,6 +17,7 @@
  */
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useTabWords } from '@/lib/paneActive';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -91,6 +92,7 @@ export default function BusinessDetail() {
   });
   const found = findBusinessRow(lookup.data, bizId);
   const row = found?.row ?? null;
+  useTabWords(row?.businessName);
   const profileQ = useQuery({
     queryKey: ['compliance', 'business', 'profile', row?.id],
     queryFn: () => bizApi.profile(/** @type {string} */ (row?.id)),

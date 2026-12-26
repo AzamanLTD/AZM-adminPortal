@@ -250,7 +250,15 @@ a.i-link, .i-link { color: var(--accent-ink); font-weight: 500; text-decoration:
 .i-kv { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 10px var(--s-6); margin: 0; }
 .i-kv dt { font: 400 var(--t-md)/1.45 var(--font); color: var(--text-3); }
 .i-kv dd { margin: 0; font: 500 var(--t-md)/1.45 var(--font); color: var(--text); min-width: 0; overflow-wrap: anywhere; }
-@media (max-width: 480px) { .i-kv { grid-template-columns: 1fr; gap: 2px 0; } .i-kv dd { margin-bottom: 10px; } }
+/* On a phone each is one line, as in a phone's own settings: the name, and what it is at the right. */
+@media (max-width: 767px) {
+  .i-kv { grid-template-columns: minmax(88px, max-content) minmax(0, 1fr); gap: 0; }
+  .i-kv > :is(dt, dd) { padding: 11px 0; border-top: 1px solid var(--line); }
+  .i-kv > dt { max-width: 42vw; padding-right: 14px; }
+  .i-kv > dd { text-align: right; }
+  .i-kv > dd > :is(.pn-ways, .i-row__end) { justify-content: flex-end; }
+  .i-kv > :is(dt:first-of-type, dd:first-of-type) { border-top: 0; }
+}
 
 /* A notice on a page: a still icon, the words, and maybe an action. */
 .i-banner {

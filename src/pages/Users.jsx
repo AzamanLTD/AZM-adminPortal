@@ -9,16 +9,17 @@
  *   POST /api/vendor/applications/:id/review { decision: APPROVED|REJECTED, reason? }  admin
  *   GET  /api/admin/trade-accounts/pending              trades.view
  *   POST /api/admin/trade-accounts/:id/approve|reject   trades.account_approve
- * A person's own page is the drawer (components/UserDetailDrawer.jsx).
+ * A person's own page is pages/Person.jsx; what an administrator does to the
+ * account is the drawer (components/UserDetailDrawer.jsx).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { keepWhilePaging } from '@/lib/readers/ops.hooks';
 import { toast } from 'sonner';
 import {
   BadgeCheck, Copy, CreditCard, Eye, History, RefreshCw, ShieldCheck, ShieldX,
-  Store, UserCheck, Users as UsersIcon, UserX,
+  Store, UserCheck, UserCog, Users as UsersIcon, UserX,
 } from '@/components/icons';
 import api from '@/lib/api';
 import { usdcOn } from '@/lib/cryptoScope';
@@ -131,9 +132,10 @@ function StandingOf({ u, onIds }) {
  * @param {typeof NO_FILTER} props.only
  * @param {(o: typeof NO_FILTER) => void} props.setOnly
  * @param {(u: any) => void} props.onOpen
+ * @param {(u: any) => void} props.onManage
  * @param {() => void} props.onIds
  */
-function People({ query, page, setPage, search, setSearch, only, setOnly, onOpen, onIds }) {
+function People({ query, page, setPage, search, setSearch, only, setOnly, onOpen, onManage, onIds }) {
   const read = readUsersPage(query.data);
   const sifted = Boolean(search || Object.values(only).some(Boolean));
   const group = (/** @type {keyof typeof NO_FILTER} */ key, /** @type {string} */ name, /** @type {Array<[string, string]>} */ options) => ({
@@ -170,7 +172,8 @@ function People({ query, page, setPage, search, setSearch, only, setOnly, onOpen
                   {usdcOn() && <Pair figure main={usdc(u.availableBalance) ?? '—'} />}
                   <StandingOf u={u} onIds={onIds} />
                   <Dots of={u.displayName || `@${u.username}`} items={[
-                    { label: 'Open the account', icon: Eye, onClick: () => onOpen(u) },
+                    { label: 'Everything under them', icon: Eye, onClick: () => onOpen(u) },
+                    { label: 'Manage the account', icon: UserCog, onClick: () => onManage(u) },
                     { label: 'What was done to it', icon: History, to: `/audit-log?about=${u.id}` },
                     u.azamanId && { label: 'Copy the Azaman ID', why: u.azamanId, icon: Copy, onClick: () => copy(u.azamanId, 'Azaman ID') },
                     u.email && { label: 'Copy the email', why: u.email, icon: Copy, onClick: () => copy(u.email, 'Email') },
@@ -452,6 +455,7 @@ export function says({ everyone, ids, idsWords, vendors, accounts }) {
 
 export default function Users() {
   const rights = useRights();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const asked = searchParams.get('tab');
   const [tab, setTab] = useState(asked && TABS.includes(asked) ? asked : 'users');
@@ -514,7 +518,7 @@ export default function Users() {
         <Segmented ariaLabel="What to show" options={tabs} value={tab} onChange={setTab} />
         {tab === 'users' && (
           <People query={users} page={page} setPage={setPage} search={search} setSearch={setSearch} only={only} setOnly={setOnly}
-            onOpen={setOpen} onIds={() => setTab('kyc')} />
+            onOpen={(u) => navigate(`/users/${u.id}`)} onManage={setOpen} onIds={() => setTab('kyc')} />
         )}
         {tab === 'kyc' && <KycQueue query={kyc} rights={rights} />}
         {tab === 'vendors' && <VendorQueue query={vendors} />}

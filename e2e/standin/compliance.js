@@ -712,5 +712,5 @@ export function complianceStandIn(q, who = {}) {
     },
   ];
 
-  return { routes };
+  return { routes, users: db.users };
 }

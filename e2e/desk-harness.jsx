@@ -47,6 +47,7 @@ import { financeStandIn } from './standin/finance.js';
 import { systemStandIn } from './standin/system.js';
 import { controlStandIn } from './standin/control.js';
 import { supportStandIn } from './standin/support.js';
+import { peopleStandIn } from './standin/people.js';
 import { careful } from './standin/proof.js';
 
 const q = new URLSearchParams(window.location.search);
@@ -73,13 +74,15 @@ const OWNER = {
 };
 const keyOf = (route) => `${route.verb} ${route.pattern.source.replace(/^\^/, '').replace(/\$$/, '').replace(/\\\//g, '/')}`;
 
+const compliance = complianceStandIn(q, who);
 const areas = {
   control: controlStandIn(q, who),
   ops: opsStandIn(q, who),
-  compliance: complianceStandIn(q, who),
+  compliance,
   finance: financeStandIn(q, who),
   system: systemStandIn(q, who),
   support: supportStandIn(q, who),
+  people: peopleStandIn(q, who, compliance.users),
 };
 const routes = Object.entries(areas).flatMap(([area, { routes: own }]) => own.filter((route) => {
   const owner = OWNER[keyOf(route)];

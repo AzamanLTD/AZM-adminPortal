@@ -38,6 +38,7 @@ const SmartEscrowPolicy = lazy(() => import('@/pages/SmartEscrowPolicy'));
 const RideTimings = lazy(() => import('@/pages/RideTimings'));
 const ExpiryWindows = lazy(() => import('@/pages/ExpiryWindows'));
 const WarRoom = lazy(() => import('@/pages/WarRoom'));
+const Person = lazy(() => import('@/pages/Person'));
 const Users = lazy(() => import('@/pages/Users'));
 const Withdrawals = lazy(() => import('@/pages/Withdrawals'));
 const AuditLog = lazy(() => import('@/pages/AuditLog'));
@@ -84,6 +85,7 @@ const AdminPages = memo(function AdminPages({ location }) {
         <Route path="/paid-direct" element={<Page><PaidDirect /></Page>} />
         <Route path="/reports" element={<Page><Reports /></Page>} />
         <Route path="/support/people" element={<Page><SupportPeople /></Page>} />
+        <Route path="/support/person/:id" element={<Page><Person desk /></Page>} />
         <Route path="/support/:id?" element={<Page><Support /></Page>} />
         <Route path="/account-deletions" element={<Page><AccountDeletions /></Page>} />
         <Route path="/launch" element={<Page><Launch /></Page>} />
@@ -110,6 +112,7 @@ const AdminPages = memo(function AdminPages({ location }) {
         <Route path="/businesses/:bizId" element={<Page><BusinessDetail /></Page>} />
         <Route path="/notifications" element={<Page><Notifications /></Page>} />
         <Route path="/users" element={<Page><Users /></Page>} />
+        <Route path="/users/:id" element={<Page><Person /></Page>} />
         <Route path="/withdrawals" element={<Page><Withdrawals /></Page>} />
         <Route path="/audit-log" element={<Page><AuditLog /></Page>} />
         <Route path="/config" element={<Page><Config /></Page>} />
@@ -127,6 +130,7 @@ export function SupportPages() {
   return (
     <Routes>
         <Route path="/support/people" element={<Page><SupportPeople /></Page>} />
+        <Route path="/support/person/:id" element={<Page><Person desk /></Page>} />
         <Route path="/support/:id?" element={<Page><Support /></Page>} />
         <Route path="/appearance" element={<Page><Appearance /></Page>} />
         <Route path="*" element={<Navigate to="/support" replace />} />

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from '@/components/icons';
-import { modalV, scrimV } from '@/lib/motion';
+import { modalV, onPhone, scrimV, sheetV } from '@/lib/motion';
 import { KeyScope } from '@/lib/keys';
 import { cn } from '@/lib/utils';
 
@@ -16,7 +16,7 @@ export function Modal({ open, onClose, title, description = '', children,
           <div className="f-modal-root">
             <KeyScope id="modal">
               <motion.div className={cn('f-modal', `f-modal--${size}`)}
-                variants={modalV} initial="initial" animate="animate" exit="exit"
+                variants={onPhone() ? sheetV : modalV} initial="initial" animate="animate" exit="exit"
                 role="dialog" aria-modal="true" aria-label={title}>
                 <header className="f-modal__head">
                   <div>

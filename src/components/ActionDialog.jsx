@@ -75,7 +75,7 @@ export default function ActionDialog({
   const confirmVariant = variant === 'destructive' ? 'danger' : 'primary';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div className="f-dialog-root fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 f-scrim" onClick={handleCancel} />
       <div role="dialog" aria-modal="true" aria-label={title} className="relative bg-surface-raised border border-line rounded-az-lg w-full max-w-md mx-4 p-6 space-y-4 shadow-float">
         <div className="flex items-start gap-3">

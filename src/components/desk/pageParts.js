@@ -136,7 +136,9 @@ export function showPart(root, parts, at) {
       const holds = parts.some((p) => p.el && (p.el === child || child.contains(p.el)));
       if (holds) {
         // Beside other parts there may be a notice or a filter for the whole page.
-        if (parts.some((p) => p.el === child) || !child.querySelector(STAYS)) child.setAttribute(OUT, '');
+        // So may the page's own front, and what it says outside its parts.
+        const only = parts.some((p) => p.el === child) || !(loose || child.querySelector(`${STAYS}, ${ON_FRONT}`));
+        if (only) child.setAttribute(OUT, '');
         else walk(child);
       } else if (!stays(child)) child.setAttribute(OUT, '');
     });
