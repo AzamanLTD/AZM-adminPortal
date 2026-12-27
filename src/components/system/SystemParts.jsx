@@ -7,6 +7,7 @@ import {
 } from '@/components/icons';
 import { Button, Card, CardBody, Tag } from '@/components/forge';
 import { Ago, Fact } from '@/components/ops/OpsBits';
+import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
 import { duration } from '@/components/ops/LiveOperations';
 import { Figures, Panel } from '@/components/overview/OverviewParts';
 import { count, millis } from '@/lib/readers/ops';
@@ -305,22 +306,18 @@ export function JobsPart({ overview, open, onToggle }) {
           )}
         </CardBody>
         {open && (
-          <div className="i-table-wrap" data-testid="system-jobs-table">
-            <table className="i-table">
-              <thead><tr><th>Job</th><th>State</th><th>Runs</th><th data-numeric>Last finished</th><th data-numeric>Took</th><th data-numeric>Failures</th></tr></thead>
-              <tbody>
-                {all.map((j) => (
-                  <tr key={j.name}>
-                    <td className="sys-cell">{jobWords(j.name)}{j.lastError && <span className="i-small sys-error">{j.lastError}</span>}</td>
-                    <td><JobTag state={j.state} /></td>
-                    <td>{everyWords(j.everyMillis) || '—'}</td>
-                    <td data-numeric><Ago iso={j.lastSuccessAt} /></td>
-                    <td data-numeric className="i-num">{j.lastDurationMillis === null ? '—' : millis(j.lastDurationMillis)}</td>
-                    <td data-numeric className="i-num">{j.failures === null ? '—' : count(j.failures)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div data-testid="system-jobs-table">
+            <Rows name="Jobs" dots={false} head={['Job', 'State', 'Last finished', 'Took', 'Failures']}>
+              {all.map((j) => (
+                <Row key={j.name}>
+                  <Who noFace name={jobWords(j.name)} detail={j.lastError ? <span className="sys-error">{j.lastError}</span> : null} />
+                  <Pair main={<JobTag state={j.state} />} />
+                  <Pair main={<Ago iso={j.lastSuccessAt} />} sub={everyWords(j.everyMillis) || '—'} />
+                  <Pair figure main={j.lastDurationMillis === null ? '—' : millis(j.lastDurationMillis)} />
+                  <Pair figure main={j.failures === null ? '—' : count(j.failures)} sub="failed" />
+                </Row>
+              ))}
+            </Rows>
           </div>
         )}
       </Card>

@@ -12,6 +12,7 @@ import { readWorkforceSummary, readActivityPage } from '@/lib/readers/system';
 import { Button, Card, CardBody, Skel, TableSkeleton } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed, refusedBy } from '@/components/kit';
 import ReconciliationQueue from '@/components/admin/ReconciliationQueue';
+import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
 import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
 
 const PAGE = 50;
@@ -73,23 +74,15 @@ export default function ControlPlane() {
             ) : activity.data && activity.data.events.length === 0 ? (
               <Empty icon={History} title={page > 1 ? 'Nothing on this page' : 'No staff activity yet'} />
             ) : activity.data && (
-              <div className="i-table-wrap">
-                <table className="i-table">
-                  <thead><tr><th>What</th><th>Who</th><th>On</th><th>When</th></tr></thead>
-                  <tbody>
-                    {activity.data.events.map((e) => (
-                      <tr key={e.id}>
-                        <td style={{ color: 'var(--text)', fontWeight: 500 }}>{words(e.eventType)}</td>
-                        <td>{e.actor || 'The system'}{e.subject && e.subject !== e.actor ? <span className="i-small block">about {e.subject}</span> : null}</td>
-                        <td>{e.targetType || e.targetId ? (
-                          <>{e.targetType ? words(e.targetType) : ''}{e.targetId ? <>{e.targetType ? ' ' : ''}<span className="i-code">{e.targetType ? '#' : ''}{e.targetId}</span></> : null}</>
-                        ) : '—'}</td>
-                        <td className="i-small whitespace-nowrap">{fmtDateTime(e.createdAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Rows name="Staff activity" dots={false} head={['What and who', 'On', 'When']}>
+                {activity.data.events.map((e) => (
+                  <Row key={e.id}>
+                    <Who name={words(e.eventType)} letters={e.actor || 'The system'} detail={<>{e.actor || 'The system'}{e.subject && e.subject !== e.actor ? `, about ${e.subject}` : ''}</>} />
+                    <Pair main={e.targetType || e.targetId ? <>{e.targetType ? words(e.targetType) : ''}{e.targetId ? <>{e.targetType ? ' ' : ''}<span className="i-code">{e.targetType ? '#' : ''}{e.targetId}</span></> : null}</> : null} />
+                    <Pair main={fmtDateTime(e.createdAt)} />
+                  </Row>
+                ))}
+              </Rows>
             )}
           </Card>
           {activity.data && (page > 1 || activity.data.hasMore) && (

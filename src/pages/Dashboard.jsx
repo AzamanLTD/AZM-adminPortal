@@ -36,6 +36,7 @@ import {
 } from '@/lib/readers/ops.hooks';
 import { readStats, readHealth, readProfit, readDineIn, money, count, failureOf, profitForPeriod } from '@/lib/readers/ops';
 import { ReadFailed, Ago, Fact, Who, sayEnum } from '@/components/ops/OpsBits';
+import { Pair, Row, Rows, Stands, Who as RowWho } from '@/components/rows/Rows';
 import { usdcOn } from '@/lib/cryptoScope';
 import { LiveOperations } from '@/components/ops/LiveOperations';
 import { ServicePerformance } from '@/components/ops/ServicePerformance';
@@ -43,7 +44,7 @@ import { ServicePerformance } from '@/components/ops/ServicePerformance';
 /** Two sections side by side, or one alone at full width. */
 const pairedGrid = (two) => (two ? 'grid grid-cols-1 xl:grid-cols-3 gap-6' : 'grid grid-cols-1 gap-6');
 
-const TAB_TONE = { OPEN: 'ok', FINALIZED: 'warn' };
+const TAB_TONE = { OPEN: 'go', FINALIZED: 'hold' };
 
 const PERIODS = [
   { value: '24h', label: '24 h' }, { value: '7d', label: '7 days' },
@@ -261,22 +262,16 @@ export default function Dashboard() {
               : disputes.failed || !disputes.value ? <ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} />
                 : disputes.value.items.length === 0 ? <Empty icon={CheckCircle2} title="No trade is in dispute" body="When a buyer or vendor disputes a trade, it appears here." />
                   : (
-                    <div className="i-table-wrap">
-                      <table className="i-table">
-                        <thead><tr><th>Trade</th><th>Buyer</th><th>Vendor</th><th data-numeric>Amount</th><th data-numeric>Trade began</th></tr></thead>
-                        <tbody>
-                          {disputes.value.items.slice(0, 5).map((t) => (
-                            <tr key={t.id} onClick={() => navigate('/war-room')} style={{ cursor: 'pointer' }}>
-                              <td><span className="i-code">#{t.id}</span></td>
-                              <td><Who party={t.buyer} /></td>
-                              <td><Who party={t.vendor} /></td>
-                              <td data-numeric className="i-num">{money(t.amountFiat, t.currency)}</td>
-                              <td style={{ textAlign: 'right', color: 'var(--text-3)' }}><Ago iso={t.createdAt} /></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <Rows name="Newest trade disputes" dots={false} head={['Trade', 'Buyer', 'Vendor', 'Amount']}>
+                      {disputes.value.items.slice(0, 5).map((t) => (
+                        <Row key={t.id} onOpen={() => navigate('/war-room')}>
+                          <RowWho noFace name={`#${t.id}`} onOpen={() => navigate('/war-room')} openLabel={`Open trade ${t.id} in the war room`} detail={<Ago iso={t.createdAt} />} />
+                          <Pair main={<Who party={t.buyer} />} sub="buyer" />
+                          <Pair main={<Who party={t.vendor} />} sub="vendor" />
+                          <Pair figure main={money(t.amountFiat, t.currency)} />
+                        </Row>
+                      ))}
+                    </Rows>
                   )}
           </Card>
         </section>}
@@ -338,22 +333,16 @@ export default function Dashboard() {
                   <Card>
                     {d.recent.length === 0 ? <Empty icon={Utensils} title="No dine-in tabs yet" body="Tabs opened at a restaurant's tables appear here." />
                       : (
-                        <div className="i-table-wrap">
-                          <table className="i-table">
-                            <thead><tr><th>Business</th><th>Tab</th><th>Status</th><th>Invoice</th><th data-numeric>Total</th></tr></thead>
-                            <tbody>
-                              {d.recent.slice(0, 8).map((t) => (
-                                <tr key={t.id}>
-                                  <td style={{ color: 'var(--text)' }}>{t.business || <span style={{ color: 'var(--text-3)' }}>Not named</span>}</td>
-                                  <td><span className="i-code">…{t.id.slice(-6)}</span></td>
-                                  <td><Tag tone={TAB_TONE[t.status] || 'neutral'}>{t.status ? sayEnum(t.status) : '—'}</Tag></td>
-                                  <td>{t.invoiceStatus ? <Tag tone={t.invoiceStatus === 'PAID' ? 'ok' : 'neutral'}>{sayEnum(t.invoiceStatus)}</Tag> : <span style={{ color: 'var(--text-3)' }}>None</span>}</td>
-                                  <td data-numeric className="i-num">{t.total.amount !== null ? money(t.total.amount, t.total.currency) : <span style={{ color: 'var(--text-3)' }}>{t.total.note}</span>}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                        <Rows name="Newest dine-in tabs" dots={false} head={['Restaurant', 'Status', 'Invoice', 'Total']}>
+                          {d.recent.slice(0, 8).map((t) => (
+                            <Row key={t.id} quiet={t.status === 'CLOSED'}>
+                              <RowWho name={t.business || 'Not named'} detail={<span className="i-code">…{t.id.slice(-6)}</span>} />
+                              <Pair main={<Stands tone={TAB_TONE[t.status]}>{t.status ? sayEnum(t.status) : '—'}</Stands>} />
+                              <Pair main={t.invoiceStatus ? sayEnum(t.invoiceStatus) : 'None'} sub="invoice" />
+                              <Pair figure main={t.total.amount !== null ? money(t.total.amount, t.total.currency) : null} sub={t.total.amount !== null ? null : t.total.note} />
+                            </Row>
+                          ))}
+                        </Rows>
                       )}
                   </Card>
                 </>

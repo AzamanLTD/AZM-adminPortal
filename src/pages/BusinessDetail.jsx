@@ -33,6 +33,7 @@ import { useRights } from '@/components/compliance/useRights';
 import {
   CATEGORY_LABELS, CONTACTS_HIDDEN, day, failureText, findBusinessRow, ownerContacts, readBusinessProfile, refusalOf, usdc,
 } from '@/lib/readers/compliance';
+import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
 import { usdcOn } from '@/lib/cryptoScope';
 import { safeUrl } from '@/lib/safeUrl';
 
@@ -246,21 +247,15 @@ export default function BusinessDetail() {
           <section className="i-section">
             <div className="i-section__head"><div><h2 className="i-h2">Products</h2><p className="i-section__lede">The newest ten.</p></div></div>
             {p.products.length ? (
-              <Card>
-                <div className="i-table-wrap rounded-[inherit]">
-                  <table className="i-table">
-                    <thead><tr><th>Product</th>{usdcOn() && <th data-numeric>Price</th>}<th data-numeric>Orders</th><th>On sale</th></tr></thead>
-                    <tbody>{p.products.map((pr) => (
-                      <tr key={pr.id}>
-                        <td className="text-[var(--text)]">{pr.name}</td>
-                        {usdcOn() && <td data-numeric>{usdc(pr.priceUsdc) ?? '—'}</td>}
-                        <td data-numeric>{pr.totalOrders ?? '—'}</td>
-                        <td>{pr.isActive ? <Tag tone="ok">Yes</Tag> : <Tag tone="neutral">No</Tag>}</td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              </Card>
+              <Rows name="Products" dots={false} head={['Product', ...(usdcOn() ? ['Price'] : []), 'Orders']}>
+                {p.products.map((pr) => (
+                  <Row key={pr.id} quiet={!pr.isActive}>
+                    <Who name={pr.name} detail={pr.isActive ? 'On sale' : 'Not on sale'} />
+                    {usdcOn() && <Pair figure main={usdc(pr.priceUsdc) ?? '—'} />}
+                    <Pair figure main={pr.totalOrders ?? '—'} sub={pr.totalOrders === 1 ? 'order' : 'orders'} />
+                  </Row>
+                ))}
+              </Rows>
             ) : <Card><Empty icon={Package} title="No products yet" /></Card>}
             <p className="i-small i-num">
               {[['ad posts', p.counts.adPosts], ['reservations', p.counts.reservations], ['dine-in tabs', p.counts.dineInTabs], ['transit trips', p.counts.transitTrips], ['showcases', p.counts.showcase]]

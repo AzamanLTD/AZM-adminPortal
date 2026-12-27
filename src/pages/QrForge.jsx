@@ -335,21 +335,15 @@ export default function QrForge() {
             <Card>
               <div className="px-5 pb-2 pt-5"><h3 className="i-h3">The last ten scans</h3></div>
               {a.lastScans.length === 0 ? <Empty icon={ScanLine} title="No scans yet" /> : (
-                <div className="i-table-wrap rounded-[inherit]">
-                  <table className="i-table">
-                    <thead><tr><th>When</th><th>Code</th><th>IP address</th><th>Came from</th></tr></thead>
-                    <tbody>
-                      {a.lastScans.map((s) => (
-                        <tr key={s.id}>
-                          <td className="whitespace-nowrap">{fmtDateTime(s.createdAt)}</td>
-                          <td>{s.campaignId ? (campaignName.get(s.campaignId) || 'A campaign') : 'Permanent'}</td>
-                          <td className="whitespace-nowrap">{s.ipAddress ? <span className="i-code text-[var(--text-2)]">{s.ipAddress}</span> : 'Not recorded'}</td>
-                          <td className="max-w-[160px] truncate" title={s.referrer || s.userAgent || ''}>{s.referrer || 'Direct'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <Rows name="The last ten scans" dots={false} head={['Code', 'When', 'Came from']}>
+                  {a.lastScans.map((s) => (
+                    <Row key={s.id}>
+                      <Who noFace name={s.campaignId ? (campaignName.get(s.campaignId) || 'A campaign') : 'Permanent'} detail={s.ipAddress ? <span className="i-code">{s.ipAddress}</span> : 'Address not recorded'} />
+                      <Pair main={fmtDateTime(s.createdAt)} />
+                      <Pair main={s.referrer || 'Direct'} title={s.referrer || s.userAgent || undefined} />
+                    </Row>
+                  ))}
+                </Rows>
               )}
             </Card>
           </div>
