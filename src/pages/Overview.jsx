@@ -57,6 +57,7 @@ import { needsNow, queueLine, platformState, verticalFigures, VERTICALS } from '
 import { MorningBoard } from '@/components/overview/MorningBoard';
 import { usePaidDays, usePaidSpan, usePlatformDays } from '@/lib/readers/board.hooks';
 import { useMotionTier } from '@/lib/motionTier';
+import { Pair, Row, Rows, Who as RowWho } from '@/components/rows/Rows';
 import { usdcOn } from '@/lib/cryptoScope';
 import {
   Panel, Figures, PlatformCard, QueueList, VerticalTile, AuditList,
@@ -251,22 +252,16 @@ export default function Overview() {
                 : disputes.failed || !disputes.value ? <ReadFailed error={disputes.error} what="the dispute queue" onRetry={() => disputes.refetch()} />
                   : disputes.value.items.length === 0 ? <Empty icon={CheckCircle2} title="No trade is in dispute" body="When a buyer or vendor disputes a trade, it appears here." />
                     : (
-                      <div className="i-table-wrap">
-                        <table className="i-table">
-                          <thead><tr><th>Trade</th><th>Buyer</th><th>Vendor</th><th data-numeric>Amount</th><th data-numeric>Began</th></tr></thead>
-                          <tbody>
-                            {disputes.value.items.slice(0, 5).map((t) => (
-                              <tr key={t.id} onClick={() => open('/war-room')} style={{ cursor: 'pointer' }}>
-                                <td><span className="i-code">#{t.id}</span></td>
-                                <td><Who party={t.buyer} /></td>
-                                <td><Who party={t.vendor} /></td>
-                                <td data-numeric className="i-num">{money(t.amountFiat, t.currency)}</td>
-                                <td data-numeric style={{ color: 'var(--text-3)' }}><Ago iso={t.createdAt} /></td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                      <Rows name="Newest trade disputes" dots={false} head={['Trade', 'Buyer', 'Vendor', 'Amount']}>
+                        {disputes.value.items.slice(0, 5).map((t) => (
+                          <Row key={t.id} onOpen={() => open('/war-room')}>
+                            <RowWho noFace name={`#${t.id}`} onOpen={() => open('/war-room')} openLabel={`Open trade ${t.id} in the war room`} detail={<Ago iso={t.createdAt} />} />
+                            <Pair main={<Who party={t.buyer} />} sub="buyer" />
+                            <Pair main={<Who party={t.vendor} />} sub="vendor" />
+                            <Pair figure main={money(t.amountFiat, t.currency)} />
+                          </Row>
+                        ))}
+                      </Rows>
                     )}
             </Card>}
           </div>

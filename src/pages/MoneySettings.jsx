@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, History, KeyRound, ListChecks, RefreshCw, UserCog, X } from '@/components/icons';
+import { CheckCircle2, Edit2, History, KeyRound, ListChecks, RefreshCw, UserCog, X } from '@/components/icons';
 import { Button, Card, CardBody, CardHead, CardTitle, Field, Input, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import { useAuth } from '@/lib/AuthContext';
@@ -21,6 +21,7 @@ import {
     resolveMoneySettingsGateway,
 } from '@/lib/moneySettingsGateway';
 import { readMoneySettingSave } from '@/lib/readers/finance';
+import { Do, Dots, Pair, Row, Rows, Says, Who } from '@/components/rows/Rows';
 import { usdcOn } from '@/lib/cryptoScope';
 import { useGate } from '@/lib/inFlight';
 import { whyNot } from '@/lib/rights';
@@ -59,7 +60,6 @@ const SOURCE_LABEL = { revision: 'Set by an admin', owner_decision: 'Owner decis
 /** A revision's standing, in words. */
 const REVISION_STATUS = { active: 'Active', scheduled: 'Scheduled', superseded: 'Superseded' };
 /** A table cell that holds more than one line. */
-const CELL = { paddingTop: 12, paddingBottom: 12, verticalAlign: 'top' };
 /** A server code as words, for a value the server names in its own terms. @param {string} v */
 const sentence = (v) => { const s = String(v).toLowerCase().replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
 
@@ -412,56 +412,20 @@ export default function MoneySettings() {
                     <div className="i-section__head">
                         <div><h2 className="i-h2">{group}</h2></div>
                     </div>
-                    <Card>
-                        <div className="i-table-wrap">
-                            <table className="i-table" style={{ tableLayout: 'fixed', minWidth: 880 }}>
-                                {/* The same columns in every group, so the tables line up. */}
-                                <colgroup>
-                                    <col />
-                                    <col style={{ width: 160 }} />
-                                    <col style={{ width: 190 }} />
-                                    <col style={{ width: 140 }} />
-                                    <col style={{ width: 210 }} />
-                                </colgroup>
-                                <thead>
-                                    <tr>
-                                        <th>Setting</th>
-                                        <th data-numeric>In force</th>
-                                        <th>Since</th>
-                                        <th>Source</th>
-                                        <th aria-label="Actions" />
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {settings.filter((s) => s.group === group).map((setting) => (
-                                        <tr key={setting.key}>
-                                            <td style={CELL}>
-                                                <div style={{ color: 'var(--text)', fontWeight: 500 }}>{setting.label}</div>
-                                                <div className="i-small">{setting.description}</div>
-                                                <div className="i-small">{setting.boundHint}</div>
-                                            </td>
-                                            <td data-numeric style={CELL}>
-                                                {setting.ownerDecision && !setting.editable ? `${sentence(setting.ownerDecision)} (owner decision)` : setting.display}
-                                            </td>
-                                            <td style={CELL}>{at(setting.effectiveFrom) || '—'}</td>
-                                            <td style={CELL}>{SOURCE_LABEL[setting.source] || (setting.source ? sentence(setting.source) : '—')}</td>
-                                            <td style={{ ...CELL, paddingTop: 8, textAlign: 'right' }}>
-                                                <div className="inline-flex items-center gap-1">
-                                                    {setting.editable && (
-                                                        <Button size="sm" onClick={() => beginEdit({ ...setting, rawValue: '' })}>Change</Button>
-                                                    )}
-                                                    <Button size="sm" variant="ghost" icon={History} onClick={() => openHistory(setting.key)}>History</Button>
-                                                </div>
-                                                {!setting.editable && setting.reason && (
-                                                    <div className="i-small mt-1 max-w-[16rem] ml-auto whitespace-normal">{setting.reason}</div>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    </Card>
+                    <Rows name={group} head={['Setting', 'In force', 'Since', 'What to do']}>
+                        {settings.filter((s) => s.group === group).map((setting) => (
+                            <Row key={setting.key}>
+                                <Who noFace name={setting.label} detail={<>{setting.description}<br />{setting.boundHint}</>} />
+                                <Pair main={setting.ownerDecision && !setting.editable ? `${sentence(setting.ownerDecision)} (owner decision)` : setting.display} />
+                                <Pair main={at(setting.effectiveFrom) || '—'} sub={SOURCE_LABEL[setting.source] || (setting.source ? sentence(setting.source) : null)} />
+                                <Says>
+                                    {setting.editable && <Do icon={Edit2} label={`Change ${setting.label}`} onClick={() => beginEdit({ ...setting, rawValue: '' })}>Change</Do>}
+                                    {!setting.editable && setting.reason && <span className="i-small">{setting.reason}</span>}
+                                </Says>
+                                <Dots of={setting.label} items={[{ label: 'History', icon: History, onClick: () => openHistory(setting.key) }]} />
+                            </Row>
+                        ))}
+                    </Rows>
                 </section>
             ))}
 

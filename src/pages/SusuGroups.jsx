@@ -21,7 +21,7 @@ import {
 const PAGE = 50;
 const STAND = { warn: 'hold', bad: 'stop', hold: 'hold', stop: 'stop' };
 const STATUS_TONE = { CONFIGURING: 'info', ACTIVE: 'ok', COMPLETED: 'neutral', CANCELLED: 'neutral', FROZEN_DISPUTE: 'bad' };
-const CYCLE_TONE = { PENDING: 'neutral', COLLECTING: 'warn', COLLECTING_GRACE: 'bad', PAID_OUT: 'ok', DEFAULTED: 'bad' };
+const CYCLE_TONE = { COLLECTING: 'hold', COLLECTING_GRACE: 'stop', DEFAULTED: 'stop' };
 const MEMBER_TONE = { PENDING_VOUCH: 'neutral', PENDING_CONTRACT: 'warn', ACTIVE: 'ok', DEFAULTED: 'bad', REMOVED: 'neutral' };
 const STATUS_LABEL = { CONFIGURING: 'Configuring', ACTIVE: 'Active', FROZEN_DISPUTE: 'Frozen', COMPLETED: 'Completed', CANCELLED: 'Cancelled' };
 const FILTERS = [{ value: 'ALL', label: 'All' }, ...SUSU_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))];
@@ -98,24 +98,16 @@ function DetailDialog({ susuId, onClose, onResolve, onMember }) {
             <section className="i-section">
               <SectionHead title={<span className="inline-flex items-center gap-2">Cycles <span className="i-count">{s.cycles.length}</span></span>} />
               {s.cycles.length === 0 ? <Empty icon={CalendarClock} title="No cycles scheduled yet" /> : (
-                <Card>
-                  <div className="i-table-wrap">
-                    <table className="i-table">
-                      <thead><tr><th>Cycle</th><th>Collection</th><th>Paid to</th>{usdcOn() && <th data-numeric>Payout</th>}<th>Status</th></tr></thead>
-                      <tbody>
-                        {s.cycles.map((c) => (
-                          <tr key={c.id}>
-                            <td className="i-num">{c.cycleNumber}</td>
-                            <td className="whitespace-nowrap">{fmtDate(c.collectionDate)}{c.status === 'COLLECTING_GRACE' && c.graceUntil ? <span className="block" style={{ font: '400 13px/1.4 var(--font)', color: 'var(--stop)' }}>Grace until {fmtDateTime(c.graceUntil)}</span> : null}</td>
-                            <td>{c.payoutUserId != null ? (nameOf.get(c.payoutUserId) || `User ${c.payoutUserId}`) : '—'}{c.escrowDivertedAt ? <span className="block" style={{ font: '400 13px/1.4 var(--font)', color: 'var(--hold)' }}>Diverted to treasury</span> : null}</td>
-                            {usdcOn() && <td data-numeric className="i-num">{money(c.payoutAmountUsdc, 'USDC')}</td>}
-                            <td><Tag tone={CYCLE_TONE[c.status] || 'neutral'}>{c.status === 'COLLECTING_GRACE' ? 'In grace' : words(c.status)}</Tag></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </Card>
+                <Rows name="Cycles" dots={false} head={['Cycle', 'Paid to', ...(usdcOn() ? ['Payout'] : []), 'Status']}>
+                  {s.cycles.map((c) => (
+                    <Row key={c.id} quiet={c.status === 'PAID_OUT'}>
+                      <Who noFace name={`Cycle ${c.cycleNumber}`} detail={`Collected ${fmtDate(c.collectionDate)}`} />
+                      <Pair main={c.payoutUserId != null ? (nameOf.get(c.payoutUserId) || `User ${c.payoutUserId}`) : '—'} sub={c.escrowDivertedAt ? 'Diverted to treasury' : null} />
+                      {usdcOn() && <Pair figure main={money(c.payoutAmountUsdc, 'USDC')} />}
+                      <Pair main={<Stands tone={CYCLE_TONE[c.status]}>{c.status === 'COLLECTING_GRACE' ? 'In grace' : words(c.status)}</Stands>} sub={c.status === 'COLLECTING_GRACE' && c.graceUntil ? `until ${fmtDateTime(c.graceUntil)}` : null} />
+                    </Row>
+                  ))}
+                </Rows>
               )}
             </section>
 

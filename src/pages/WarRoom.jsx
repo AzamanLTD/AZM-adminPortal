@@ -52,6 +52,7 @@ import { useGate, sendOnce } from '@/lib/inFlight';
 import { forceTradePlan, readFrozenUsdc, tradeRulingPlan, usdcUnits } from '@/lib/moneyConfirm';
 import { whyNot } from '@/lib/rights';
 import { safeUrl } from '@/lib/safeUrl';
+import { Pair, Row, Rows, Who as RowWho } from '@/components/rows/Rows';
 import { usdcOn } from '@/lib/cryptoScope';
 import { momentText } from '@/lib/dates';
 
@@ -467,29 +468,21 @@ export default function WarRoom() {
               : liveItems.length === 0 ? <Empty icon={Activity} title="No trade is in progress" body="Trades appear here from the moment they are opened until they complete or are cancelled." />
                 : (
                   <>
-                    <div className="i-table-wrap">
-                      <table className="i-table">
-                        <thead>
-                          <tr><th>Trade</th><th>Status</th><th data-numeric>{usdcOn() ? 'Fiat' : 'Amount'}</th>{usdcOn() && <th data-numeric>Crypto</th>}<th>Buyer</th><th>Vendor</th><th data-numeric>Began</th></tr>
-                        </thead>
-                        <tbody>
-                          {liveItems.map((t) => {
-                            const [tone, label] = TRADE_STATUS[t.status] || ['neutral', t.status ? sayEnum(t.status) : 'Unknown'];
-                            return (
-                              <tr key={t.id}>
-                                <td><span className="i-code">#{t.id}</span></td>
-                                <td><Tag tone={tone}>{label}</Tag></td>
-                                <td data-numeric className="i-num">{money(t.amountFiat, t.currency)}</td>
-                                {usdcOn() && <td data-numeric className="i-num">{money(t.amountCrypto, t.crypto)}</td>}
-                                <td><Who party={t.buyer} /></td>
-                                <td><Who party={t.vendor} /></td>
-                                <td style={{ textAlign: 'right', color: 'var(--text-3)' }}><Ago iso={t.createdAt} /></td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                    <Rows name="Trades not finished" dots={false} head={['Trade', 'Status', usdcOn() ? 'Fiat' : 'Amount', ...(usdcOn() ? ['Crypto'] : []), 'Buyer', 'Vendor']}>
+                      {liveItems.map((t) => {
+                        const [tone, label] = TRADE_STATUS[t.status] || ['neutral', t.status ? sayEnum(t.status) : 'Unknown'];
+                        return (
+                          <Row key={t.id}>
+                            <RowWho noFace name={`#${t.id}`} detail={<Ago iso={t.createdAt} />} />
+                            <Pair main={<Tag tone={tone}>{label}</Tag>} />
+                            <Pair figure main={money(t.amountFiat, t.currency)} />
+                            {usdcOn() && <Pair figure main={money(t.amountCrypto, t.crypto)} />}
+                            <Pair main={<Who party={t.buyer} />} sub="buyer" />
+                            <Pair main={<Who party={t.vendor} />} sub="vendor" />
+                          </Row>
+                        );
+                      })}
+                    </Rows>
                     {live.value.total !== null && live.value.total > liveItems.length && (
                       <p className="i-small" style={{ margin: 0, padding: '12px 20px', borderTop: '1px solid var(--line)' }}>
                         Showing the newest {liveItems.length} of {count(live.value.total)}.
