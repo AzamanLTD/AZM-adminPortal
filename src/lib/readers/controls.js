@@ -7,6 +7,7 @@
 import { sayCode } from '@/lib/codeWords';
 import { safeUrl } from '@/lib/safeUrl';
 import { toNumber } from './ops';
+import { momentText } from '@/lib/dates';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' && v.trim() !== '' ? v : null);
@@ -62,7 +63,7 @@ function copyOf(snapshot) {
     if (Array.isArray(v)) return v.length ? [{ label: fieldWords(key).replace(/ urls$/, 's'), text: `${v.length} item${v.length === 1 ? '' : 's'}, not shown here`, file: true }] : [];
     if (typeof v === 'number' || typeof v === 'boolean') return [{ label: fieldWords(key), text: String(v) }];
     if (!str(v)) return [];
-    if (/At$/.test(key) && when(v)) return [{ label: fieldWords(key), text: new Date(v).toLocaleString() }];
+    if (/At$/.test(key) && when(v)) return [{ label: fieldWords(key), text: momentText(v) }];
     // What a person wrote is shown as written; only the server's own codes are said in words.
     return [{ label: fieldWords(key), text: /(type|status|category)$/i.test(key) ? sayCode(v) : v }];
   });

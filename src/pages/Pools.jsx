@@ -36,6 +36,7 @@ import {
   readPayoutSettings, readSystemHealth, refusalOf,
 } from '@/lib/readers/finance';
 import { usdcOn } from '@/lib/cryptoScope';
+import { momentText } from '@/lib/dates';
 
 const EMPTY_BUY = { usdcAmount: '', fiatSentTotal: '', discountRate: '', actualMarketRate: '' };
 const EMPTY_COLD = { amountUsdc: '', direction: 'TO_COLD', notes: '' };
@@ -54,7 +55,7 @@ const words = (code) => {
 };
 
 /** @param {string | null} at */
-const ago = (at) => (at ? new Date(at).toLocaleString() : 'not recorded');
+const ago = (at) => (at ? momentText(at) : 'not recorded');
 /** A fresh key for one purchase (reused if that same purchase is resent). */
 const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `cp-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 

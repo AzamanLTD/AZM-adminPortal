@@ -30,6 +30,7 @@ import { readSettingsChange, SETTINGS_CHANGE_ACTION } from '@/lib/feeChangeHisto
 import {
   FEE_LAB_OWNED, formatMoney, fractionPct, holdsRight, readAuditLogs, readRevenue, readSettings, readSettingsSave, refusalOf,
 } from '@/lib/readers/finance';
+import { dayText } from '@/lib/dates';
 
 /** @typedef {import('@/lib/readers/finance').FinanceSettings} FinanceSettings */
 
@@ -595,7 +596,7 @@ function timeAgo(d) {
   if (hrs < 24) return `${hrs}h ago`;
   const days = Math.floor(hrs / 24);
   if (days < 30) return `${days}d ago`;
-  return new Date(d).toLocaleDateString();
+  return dayText(d);
 }
 
 function ChangeHistory() {

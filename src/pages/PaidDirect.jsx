@@ -19,12 +19,13 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { paidDirect } from '@/lib/api';
 import {
-  AXIS, Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, GRID, Segmented, Tag,
+  AXIS, Button, Card, CardBody, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, GRID, Segmented,
 } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard, refusedBy } from '@/components/kit';
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, HandCoins, RefreshCw, RotateCcw, Undo2 } from '@/components/icons';
 import { Ago, ReadFailed } from '@/components/ops/OpsBits';
 import { SectionHead } from '@/components/system/parts';
+import { Do, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import { readAs, useRead } from '@/lib/readers/ops.hooks';
 import { count, money } from '@/lib/readers/ops';
 import {
@@ -37,9 +38,8 @@ const LISTS = [{ value: 'businesses', label: 'Businesses' }, { value: 'payments'
 const cedis = (/** @type {unknown} */ v) => money(v, 'GHS');
 const payments = (/** @type {number} */ n) => `${count(n)} payment${n === 1 ? '' : 's'}`;
 const dayWords = (/** @type {string} */ iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const business = (/** @type {{ bizId: string | null, name: string | null }} */ b) => (
-  b.bizId ? <Link className="i-link" to={`/businesses/${encodeURIComponent(b.bizId)}`}>{b.name || b.bizId}</Link> : b.name || '—'
-);
+/** Whose payment it is: the business, which opens its page. */
+const shop = (/** @type {{ bizId: string | null, name: string | null }} */ b) => ({ name: b.name || b.bizId || 'No name', to: b.bizId ? `/businesses/${encodeURIComponent(b.bizId)}` : undefined });
 
 /** @param {{ active?: boolean, payload?: Array<{ payload: { day: string, amount: number, payments: number } }> }} props */
 function DayTip({ active, payload }) {
@@ -92,19 +92,17 @@ function Pages({ query, ask, read, what, empty, head, row, testId }) {
   const v = q.value;
   return (
     <>
-      <Card>
-        {q.loading ? <CardBody><div className="i-skel" style={{ height: 180 }} /></CardBody>
-          : q.failed || !v ? <ReadFailed error={q.error} what={what} onRetry={() => q.refetch()} testId={`${testId}-failed`} />
-            : v.rows.length === 0 && page === 0 ? empty
-              : (
-                <div className="i-table-wrap" data-testid={testId} aria-busy={q.fetching}>
-                  <table className="i-table">
-                    <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
-                    <tbody>{v.rows.map((r) => <tr key={r.id}>{row(r).map((cell, i) => <td key={head[i]}>{cell}</td>)}</tr>)}</tbody>
-                  </table>
-                </div>
-              )}
-      </Card>
+      {v && !q.failed && !q.loading && (v.rows.length > 0 || page > 0) ? (
+        <Rows name={what} testId={testId} busy={q.fetching} dots={false} head={head}>
+          {v.rows.map((r) => <Row key={r.id}>{row(r)}</Row>)}
+        </Rows>
+      ) : (
+        <Card>
+          {q.loading ? <CardBody><div className="i-skel" style={{ height: 180 }} /></CardBody>
+            : q.failed || !v ? <ReadFailed error={q.error} what={what} onRetry={() => q.refetch()} testId={`${testId}-failed`} />
+              : empty}
+        </Card>
+      )}
       {v && (page > 0 || v.more) && (
         <div className="flex items-center justify-between gap-3">
           <span className="i-small">Page {page + 1}</span>
@@ -218,45 +216,68 @@ export default function PaidDirect() {
       )}
       <section className="i-section">
         <SectionHead title="The payments behind it" actions={<Segmented options={LISTS} value={list} onChange={setList} ariaLabel="Which list" />} />
-        {list === 'businesses' && (
+        {list === 'businesses' && (t && !q.loading && !q.failed && t.businesses.length > 0 ? (
+          <Rows name="Businesses" testId="paid-businesses" dots={false} head={['Business', 'Payments', 'Confirmed']}>
+            {t.businesses.map((b) => (
+              <Row key={b.bizId}>
+                <Who {...shop(b)} />
+                <Pair figure main={payments(b.payments)} />
+                <Pair figure main={amount(b.amountGhs)} />
+              </Row>
+            ))}
+          </Rows>
+        ) : (
           <Card>
             {q.loading ? <CardBody><div className="i-skel" style={{ height: 180 }} /></CardBody>
               : q.failed || !t ? <ReadFailed error={q.error} what="the confirmed payments" onRetry={() => q.refetch()} testId="paid-failed" />
                 : t.businesses.length === 0 ? <Empty icon={HandCoins} title="No payment was confirmed in this period" body="When a business confirms that a customer paid it, the payment is counted here." />
-                  : (
-                    <div className="i-table-wrap" data-testid="paid-businesses">
-                      <table className="i-table">
-                        <thead><tr><th>Business</th><th data-numeric>Payments</th><th data-numeric>Confirmed</th></tr></thead>
-                        <tbody>{t.businesses.map((b) => <tr key={b.bizId}><td>{business(b)}</td><td data-numeric className="i-num">{count(b.payments)}</td><td data-numeric>{amount(b.amountGhs)}</td></tr>)}</tbody>
-                      </table>
-                    </div>
-                  )}
+                  : null}
           </Card>
-        )}
+        ))}
         {list === 'payments' && (
           <Pages key={days} query={['rows', period.from, period.to]} ask={(page) => paidDirect.rows({ ...period, page })} read={readPaidRows} what="the payments" testId="paid-rows"
             empty={<Empty icon={HandCoins} title="No payment was confirmed in this period" body="When a business confirms that a customer paid it, the payment appears here." />}
-            head={['Business', 'For', 'How', 'Amount', 'Confirmed']}
-            row={(r) => [business({ bizId: r.bizId, name: r.business }), kindWord(r.kind), methodWord(r.method),
-              <span key="a">{amount(r.amountGhs)} {r.takenBack && <Tag tone="warn">Taken back</Tag>}</span>, <Ago key="t" iso={r.at} />]} />
+            head={['Business', 'Amount', 'How', 'Confirmed']}
+            row={(r) => (
+              <>
+                <Who {...shop({ bizId: r.bizId, name: r.business })} />
+                <Pair figure main={amount(r.amountGhs)} sub={r.takenBack ? 'taken back' : kindWord(r.kind)} />
+                <Pair main={methodWord(r.method)} />
+                <Pair main={<Ago iso={r.at} />} />
+              </>
+            )} />
         )}
         {list === 'problems' && (
           <Pages query={['problems']} ask={(page) => paidDirect.problems({ page })} read={readPaidProblems} what="the payments said not to have come" testId="paid-problem-rows"
             empty={<Empty icon={CheckCircle2} title="No payment is in question" body="When a customer says they paid and the business says it did not come, it stays here until one of them puts it right." />}
-            head={['Business', 'Customer', 'For', 'Amount', 'The business says', 'Since', 'Details']}
-            row={(r) => [business({ bizId: r.bizId, name: r.business }), r.customer ? <Link key="c" className="i-link" to={`/users?q=${encodeURIComponent(r.customer)}`}>@{r.customer}</Link> : '—',
-              <>{kindWord(r.kind)} {r.reference ? <span className="i-small" style={{ whiteSpace: 'nowrap' }}>{r.reference}</span> : null}</>,
-              <span key="a">{amount(r.amountGhs)}{r.receivedGhs !== null && <span className="i-small"> · {cedis(r.receivedGhs)} came</span>}</span>,
-              <span key="w">{answerWord(r.reason)}{r.note && <span className="i-small" style={{ display: 'block', overflowWrap: 'anywhere' }}>“{r.note}”</span>} {r.settled && <Tag tone="ok">Settled since</Tag>}</span>,
-              <Ago key="t" iso={r.answeredAt} />,
-              <Button key="o" size="sm" aria-label={`What happened to ${r.reference || kindWord(r.kind)}`} onClick={() => setBill({ kind: r.kind, billId: r.billId, title: r.reference || kindWord(r.kind) })}>What happened</Button>]} />
+            head={['Business', 'Amount', 'Customer', 'The business says', 'Since', '']}
+            row={(r) => {
+              const what = [kindWord(r.kind), r.reference].filter(Boolean).join(' ');
+              return (
+                <>
+                  <Who {...shop({ bizId: r.bizId, name: r.business })} />
+                  <Pair figure main={amount(r.amountGhs)} sub={r.receivedGhs !== null ? `${cedis(r.receivedGhs)} came` : what} />
+                  <Pair main={r.customer ? <Link className="i-link" to={`/users?q=${encodeURIComponent(r.customer)}`}>@{r.customer}</Link> : '—'} sub={r.receivedGhs !== null ? what : null} />
+                  <Pair main={answerWord(r.reason)} sub={r.note || r.settled ? <>{r.note && <span style={{ overflowWrap: 'anywhere' }}>“{r.note}”</span>}{r.note && r.settled ? ' · ' : null}{r.settled && 'settled since'}</> : null} />
+                  <Pair main={<Ago iso={r.answeredAt} />} />
+                  <Says><Do label={`What happened to ${r.reference || kindWord(r.kind)}`} onClick={() => setBill({ kind: r.kind, billId: r.billId, title: r.reference || kindWord(r.kind) })}>What happened</Do></Says>
+                </>
+              );
+            }} />
         )}
         {list === 'refunds' && (
           <Pages query={['refunds']} ask={(page) => paidDirect.refunds({ page })} read={readPaidRefunds} what="the money to be given back" testId="paid-refunds"
             empty={<Empty icon={CheckCircle2} title="No business owes money back" body="When money arrives for a bill that was already closed, the business has to give it back. It stays here until the customer says it arrived." />}
-            head={['Business', 'Customer', 'For', 'Amount', 'State', 'Since']}
-            row={(r) => [business({ bizId: r.bizId, name: r.business }), r.customer ? `@${r.customer}` : '—', <>{kindWord(r.kind)} {r.reference ? <span className="i-small" style={{ whiteSpace: 'nowrap' }}>{r.reference}</span> : null}</>, amount(r.amountGhs),
-              <Tag key="s" tone={r.long ? 'bad' : 'warn'}>{r.state === 'SENT' ? 'Sent, not yet arrived' : r.long ? 'Late' : 'To be sent'}</Tag>, <Ago key="t" iso={r.owedAt} />]} />
+            head={['Business', 'Amount', 'Customer', 'How it stands', 'Since']}
+            row={(r) => (
+              <>
+                <Who {...shop({ bizId: r.bizId, name: r.business })} />
+                <Pair figure main={amount(r.amountGhs)} sub={[kindWord(r.kind), r.reference].filter(Boolean).join(' ')} />
+                <Pair main={r.customer ? `@${r.customer}` : '—'} />
+                <Pair main={<Stands tone={r.long ? 'stop' : 'hold'}>{r.state === 'SENT' ? 'Sent, not yet arrived' : r.long ? 'Late' : 'To be sent'}</Stands>} />
+                <Pair main={<Ago iso={r.owedAt} />} />
+              </>
+            )} />
         )}
       </section>
       {bill && <BillHistory {...bill} onClose={() => setBill(null)} />}

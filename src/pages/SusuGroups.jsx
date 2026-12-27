@@ -12,12 +12,14 @@ import {
 } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
 import MemberDetailDialog from '@/components/admin/MemberDetailDialog';
+import { Do, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import { ResolveSusuDialog } from '@/components/system/ResolveSusuDialog';
 import {
   SectionHead, fmtDate, fmtDateTime, capped, words, frozenSusuQuery, FROZEN_CAP, failMessage,
 } from '@/components/system/parts';
 
 const PAGE = 50;
+const STAND = { warn: 'hold', bad: 'stop', hold: 'hold', stop: 'stop' };
 const STATUS_TONE = { CONFIGURING: 'info', ACTIVE: 'ok', COMPLETED: 'neutral', CANCELLED: 'neutral', FROZEN_DISPUTE: 'bad' };
 const CYCLE_TONE = { PENDING: 'neutral', COLLECTING: 'warn', COLLECTING_GRACE: 'bad', PAID_OUT: 'ok', DEFAULTED: 'bad' };
 const MEMBER_TONE = { PENDING_VOUCH: 'neutral', PENDING_CONTRACT: 'warn', ACTIVE: 'ok', DEFAULTED: 'bad', REMOVED: 'neutral' };
@@ -204,49 +206,22 @@ export default function SusuGroups() {
           </Card>
         ) : (
           <>
-            <Card>
-              <div className="i-table-wrap">
-                <table className="i-table">
-                  <thead>
-                    <tr><th>Group</th><th>Status</th><th data-numeric>{usdcOn() ? 'Contribution' : 'How often'}</th><th>Members</th><th>Next cycle</th><th aria-label="Actions" /></tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((s) => (
-                      <tr key={s.id}>
-                        <td style={{ paddingTop: 8, paddingBottom: 8 }}>
-                          <button type="button" className="text-left" onClick={() => setDetailId(s.id)}>
-                            <span className="block" style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{s.name}</span>
-                            <span className="i-small block">Started {fmtDate(s.createdAt)}</span>
-                          </button>
-                        </td>
-                        <td><Tag tone={STATUS_TONE[s.status] || 'neutral'}>{STATUS_LABEL[s.status] || words(s.status)}</Tag></td>
-                        <td data-numeric className="i-num whitespace-nowrap">{contribution(s)}</td>
-                        <td className="whitespace-nowrap">
-                          <span className="i-num">{s.activeMembers ?? '—'}</span> active of <span className="i-num">{s.memberCount ?? '—'}</span>
-                          {s.defaultedMembers ? <span className="block" style={{ font: '400 13px/1.4 var(--font)', color: 'var(--stop)' }}>{s.defaultedMembers} in default</span> : null}
-                        </td>
-                        <td className="whitespace-nowrap">
-                          {s.nextCycle ? (
-                            <>
-                              Cycle {s.nextCycle.cycleNumber} · {fmtDate(s.nextCycle.collectionDate)}
-                              {s.nextCycle.status === 'COLLECTING_GRACE' && <span className="block" style={{ font: '400 13px/1.4 var(--font)', color: 'var(--stop)' }}>In grace</span>}
-                            </>
-                          ) : <span style={{ color: 'var(--text-3)' }}>None left</span>}
-                        </td>
-                        <td className="whitespace-nowrap" style={{ textAlign: 'right' }}>
-                          <span className="inline-flex items-center justify-end gap-1">
-                            {s.frozen && (
-                              <Button size="sm" variant="danger" icon={Snowflake} onClick={() => setResolving({ id: s.id, name: s.name, frozenReason: s.frozenReason })}>Decide</Button>
-                            )}
-                            <Button size="sm" variant="ghost" icon={Eye} aria-label={`Open ${s.name}`} onClick={() => setDetailId(s.id)} />
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
+            <Rows name="Susu groups" testId="susu-list" dots={false} head={['Group', usdcOn() ? 'Contribution' : 'How often', 'Members', 'Next cycle', 'How it stands', '']}>
+              {rows.map((s) => {
+                const open = () => setDetailId(s.id);
+                const grace = s.nextCycle?.status === 'COLLECTING_GRACE';
+                return (
+                  <Row key={s.id} onOpen={open}>
+                    <Who name={s.name} detail={`Started ${fmtDate(s.createdAt)}`} openLabel={`Open ${s.name}`} onOpen={open} />
+                    <Pair main={contribution(s)} />
+                    <Pair figure main={`${s.activeMembers ?? '—'} of ${s.memberCount ?? '—'} active`} sub={s.defaultedMembers ? <span style={{ color: 'var(--stop)' }}>{s.defaultedMembers} in default</span> : null} />
+                    <Pair main={s.nextCycle ? fmtDate(s.nextCycle.collectionDate) : 'None left'} sub={s.nextCycle ? <>Cycle {s.nextCycle.cycleNumber}{grace ? <span style={{ color: 'var(--stop)' }}> · in grace</span> : null}</> : null} />
+                    <Pair main={<Stands tone={STAND[STATUS_TONE[s.status]]}>{STATUS_LABEL[s.status] || words(s.status)}</Stands>} />
+                    <Says>{s.frozen ? <Do icon={Snowflake} tone="stop" label={`Decide about ${s.name}`} onClick={() => setResolving({ id: s.id, name: s.name, frozenReason: s.frozenReason })}>Decide</Do> : null}</Says>
+                  </Row>
+                );
+              })}
+            </Rows>
             {list.isError && <Failed inline title={failMessage(list.error, 'The next page could not be loaded.')} onRetry={() => list.fetchNextPage()} />}
             {list.hasNextPage && (
               <div className="flex justify-center">

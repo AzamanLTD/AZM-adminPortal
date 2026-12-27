@@ -55,6 +55,7 @@ import {
 } from '@/lib/readers/finance';
 import { moment } from '@/lib/readers/compliance';
 import { hidesCurrency, usdcOn } from '@/lib/cryptoScope';
+import { momentText } from '@/lib/dates';
 
 const KEY = ['admin', 'withdrawals'];
 
@@ -100,7 +101,7 @@ const money = (m) => (m ? formatMoney(m.value, m.currency) : 'Amount not readabl
 /** The amount in the currency it is held in, where the payout is decided. @param {import('@/lib/readers/finance').Money | null} m */
 const held = (m) => (m ? formatHeld(m.value, m.currency) : 'Amount not readable');
 /** @param {string | null} at */
-const whenText = (at) => (at ? new Date(at).toLocaleString() : '—');
+const whenText = (at) => (at ? momentText(at) : '—');
 /** @param {any} row */
 const who = (row) => row.user?.username || row.user?.email || (row.user?.id != null ? `User #${row.user.id}` : 'Unknown account');
 /** An optimistic status this page set while the server answers. @param {string | null} s */

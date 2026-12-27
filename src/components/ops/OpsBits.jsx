@@ -4,6 +4,7 @@
 import { Failed } from '@/components/kit';
 import { failureOf, age } from '@/lib/readers/ops';
 import { hasOwnWords, sayCode } from '@/lib/codeWords';
+import { momentText } from '@/lib/dates';
 
 /**
  * A failed read, said as one: a refusal names the right, anything else is a
@@ -25,7 +26,7 @@ export function ReadFailed({ error, what, onRetry, inline = false, testId }) {
 export function Ago({ iso, prefix = '' }) {
   const a = age(iso);
   if (!a) return <span style={{ color: 'var(--text-3)' }}>—</span>;
-  return <time dateTime={iso} style={{ whiteSpace: 'nowrap' }} title={new Date(iso).toLocaleString()}>{prefix}{a} ago</time>;
+  return <time dateTime={iso} style={{ whiteSpace: 'nowrap' }} title={momentText(iso)}>{prefix}{a} ago</time>;
 }
 
 /**

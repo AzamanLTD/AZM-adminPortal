@@ -21,12 +21,15 @@ import {
 } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed, refusedBy } from '@/components/kit';
 import { SectionHead, fmtDateTime, failMessage, words } from '@/components/system/parts';
+import { Do, Dots, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import AzamanTeam from '@/components/system/AzamanTeam';
 import TeamJobs from '@/components/system/TeamJobs';
 import SpecialNumbers from '@/components/system/SpecialNumbers';
 
 const EMPTY_FORM = { userId: '', employeeType: '', departmentId: '', supervisorId: '' };
 /** @param {string|null} v */
+// What is drawn beside a word that asks for care.
+const STAND = { SUSPENDED: 'hold', INACTIVE: 'stop' };
 const tone = (v) => (v === 'ACTIVE' || v === 'ONLINE' ? 'ok' : v === 'SUSPENDED' || v === 'AWAY' ? 'warn' : v === 'INACTIVE' ? 'bad' : 'neutral');
 
 /** A short label above a group of tags, with its icon. @param {{ icon: any, children: import('react').ReactNode }} props */
@@ -138,6 +141,31 @@ export default function Workforce() {
 
         <section className="i-section">
           <SectionHead title="Staff directory" lede="Open a person to see their permissions and duties. Your own profile and, unless you are a global super admin, a global super admin's cannot be changed here." />
+          {staff.data && !staff.isError && rows.length > 0 ? (
+            <Rows name="Staff" testId="staff-list" head={['Person', 'Authority', 'Department', 'How it stands', '']}>
+              {rows.map((s) => {
+                const name = s.username || s.email || `User ${s.userId}`;
+                const open = () => setSelected(s.id);
+                return (
+                  <Row key={s.id} onOpen={open} quiet={s.status !== 'ACTIVE'}>
+                    <Who name={name} detail={s.email} onOpen={open} after={s.userId === Number(me) ? <span className="i-small">you</span> : null} />
+                    <Pair main={s.isGlobalSuperAdmin ? 'Global super admin' : words(s.authorityClass)} sub={words(s.adminType || s.employeeType)} />
+                    <Pair main={s.departmentName || 'No department'} />
+                    <Pair main={<Stands tone={STAND[s.status]}>{words(s.status)}</Stands>} sub={s.status === 'ACTIVE' ? words(s.presence) : null} />
+                    <Says>
+                      {canChange(s) && s.status !== 'ACTIVE' ? (
+                        <Do icon={UserCheck} label={`Activate ${name}`} disabled={change.isPending && change.variables?.id === s.id} onClick={() => change.mutate({ id: s.id, action: 'activate' })}>Activate</Do>
+                      ) : null}
+                    </Says>
+                    <Dots of={name} items={[
+                      { label: 'Permissions and duties', icon: KeyRound, onClick: open },
+                      canChange(s) && s.status === 'ACTIVE' && { label: 'Suspend', icon: UserX, danger: true, onClick: () => setLifecycle({ id: s.id, name, action: 'suspend' }) },
+                    ]} />
+                  </Row>
+                );
+              })}
+            </Rows>
+          ) : (
           <Card>
             {staff.isLoading ? <TableSkeleton rows={5} cols={6} /> : staff.isError ? (
               staffRefused
@@ -146,38 +174,9 @@ export default function Workforce() {
             ) : rows.length === 0 ? (
               <Empty icon={Users} title="No staff profiles yet" body="Give an existing user a profile to bring them into the control plane."
                 action={<Button icon={Plus} onClick={() => setAdding(true)}>Add a staff profile</Button>} />
-            ) : (
-              <div className="i-table-wrap">
-                <table className="i-table">
-                  <thead><tr><th>Person</th><th>Authority</th><th>Department</th><th>Status</th><th>Presence</th><th aria-label="Actions" /></tr></thead>
-                  <tbody>
-                    {rows.map((s) => (
-                      <tr key={s.id}>
-                        <td style={{ paddingTop: 10, paddingBottom: 10 }}>
-                          <button type="button" className="text-left hover:underline" style={{ textUnderlineOffset: 3 }} onClick={() => setSelected(s.id)}>
-                            <span className="block" style={{ color: 'var(--text)', fontWeight: 500 }}>{s.username || s.email || `User ${s.userId}`}{s.userId === Number(me) ? ' (you)' : ''}</span>
-                            <span className="block i-small">{s.email}</span>
-                          </button>
-                        </td>
-                        <td className="whitespace-nowrap" style={{ paddingTop: 10, paddingBottom: 10 }}>
-                          <span className="block" style={{ color: 'var(--text)' }}>{s.isGlobalSuperAdmin ? 'Global super admin' : words(s.authorityClass)}</span>
-                          <span className="block i-small">{words(s.adminType || s.employeeType)}</span>
-                        </td>
-                        <td>{s.departmentName || <span className="i-muted">None</span>}</td>
-                        <td><Tag tone={tone(s.status)}>{words(s.status)}</Tag></td>
-                        <td><Tag tone={tone(s.presence)}>{words(s.presence)}</Tag></td>
-                        <td className="whitespace-nowrap text-right">
-                          {canChange(s) && (s.status === 'ACTIVE'
-                            ? <Button size="sm" icon={UserX} onClick={() => setLifecycle({ id: s.id, name: s.username || s.email || `User ${s.userId}`, action: 'suspend' })}>Suspend</Button>
-                            : <Button size="sm" icon={UserCheck} loading={change.isPending && change.variables?.id === s.id} onClick={() => change.mutate({ id: s.id, action: 'activate' })}>Activate</Button>)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            ) : null}
           </Card>
+          )}
         </section>
 
         <div className="i-grid-2" style={{ gap: 24 }}>

@@ -41,6 +41,7 @@ import { useEscrowDisputeList, useEscrowStatusCounts } from '@/lib/readers/ops.h
 import { money, moneyHeld, count, adminMay, escrowRulingBody, isExtremeSplit, toNumber } from '@/lib/readers/ops';
 import { safeUrl } from '@/lib/safeUrl';
 import { ReadFailed, Ago, Fact, Notice, Who, RulingChoice, sayEnum } from '@/components/ops/OpsBits';
+import { momentText } from '@/lib/dates';
 
 const PAGE_SIZE = 25;
 
@@ -169,8 +170,8 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
               <Fact label="Escrow fee"><span className="i-num">{moneyHeld(held?.fee, held?.currency)}</span></Fact>
               <Fact label="Payer (buyer)"><Who party={e?.payer} /></Fact>
               <Fact label="Payee (seller)"><Who party={e?.payee} /></Fact>
-              <Fact label="Funded">{e?.fundedAt ? new Date(e.fundedAt).toLocaleString() : '—'}</Fact>
-              <Fact label="Raised by"><Who party={d.raisedBy} /> {d.createdAt ? `on ${new Date(d.createdAt).toLocaleString()}` : ''}</Fact>
+              <Fact label="Funded">{e?.fundedAt ? momentText(e.fundedAt) : '—'}</Fact>
+              <Fact label="Raised by"><Who party={d.raisedBy} /> {d.createdAt ? `on ${momentText(d.createdAt)}` : ''}</Fact>
               <Fact label="Escrow state">{e?.status ? sayEnum(e.status) : '—'}</Fact>
               <Fact label="Assigned to">{d.assignedTo ? <Who party={d.assignedTo} /> : 'Nobody yet'}</Fact>
             </dl>
@@ -187,7 +188,7 @@ function EscrowDisputeCard({ d, mayResolve, resolveOff, me }) {
           <div className="grid gap-3 content-start">
             {d.status === 'RESOLVED' ? (
               <Notice tone="go" icon={CheckCircle2}>
-                <div className="i-banner__title">{RULING_WORDS[d.ruling] || (d.ruling ? sayEnum(d.ruling) : 'Ruled')}{d.resolvedAt ? ` · ${new Date(d.resolvedAt).toLocaleString()}` : ''}</div>
+                <div className="i-banner__title">{RULING_WORDS[d.ruling] || (d.ruling ? sayEnum(d.ruling) : 'Ruled')}{d.resolvedAt ? ` · ${momentText(d.resolvedAt)}` : ''}</div>
                 {d.ruling === 'SPLIT' && <div>Payer {d.payerPct ?? '—'}% · payee {d.payeePct ?? '—'}%</div>}
                 {d.rulingNotes && <div style={{ color: 'var(--text-2)' }}>{d.rulingNotes}</div>}
               </Notice>
