@@ -1,6 +1,7 @@
 // src/components/system/SystemParts.jsx
 // The pieces of the System page. Each draws what it is given and makes no
 // request. A figure that is not known is "—" with the reason beside it.
+import SmsReports from './SmsReports';
 import { Link } from 'react-router-dom';
 import {
   Activity, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, CloudOff, Database, ListChecks, Server, Workflow, Zap,
@@ -321,6 +322,7 @@ export function JobsPart({ overview, open, onToggle }) {
           </div>
         )}
       </Card>
+      {open && <SmsReports />}
       {open && <p className="i-small" style={{ margin: 0 }}>Counted since the server last started. A restart clears it.</p>}
     </Panel>
   );
