@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { momentText } from '@/lib/dates';
 import { admin } from '@/lib/api';
 
 export function Report({ result }) {
@@ -41,7 +42,7 @@ export default function SmsReports() {
     <button className="i-btn i-btn--outline" disabled={busy} onClick={() => read()}>{items ? 'Refresh dispatches' : 'Recent verification texts'}</button>
     {items?.length === 0 && <p>No dispatches recorded yet.</p>}
     {items?.map(item => <div key={item.id} className="i-row">
-      <span className="i-row__main">{item.supportRef}<small className="i-row__meta">{item.delivered === undefined ? 'Accepted' : item.delivered > 0 ? 'Delivery reported' : 'Delivery unconfirmed'} / {new Date(item.recordedAt).toLocaleString()}</small></span>
+      <span className="i-row__main">{item.supportRef}<small className="i-row__meta">{item.delivered === undefined ? 'Accepted' : item.delivered > 0 ? 'Delivery reported' : 'Delivery unconfirmed'} / {momentText(item.recordedAt)}</small></span>
       <button className="i-btn i-btn--outline" disabled={busy} onClick={() => read({ id: item.id })}>Check status</button>
     </div>)}
     <form style={{marginBlock:16}} onSubmit={e => {e.preventDefault(); read({reference:reference.trim()});}}>
