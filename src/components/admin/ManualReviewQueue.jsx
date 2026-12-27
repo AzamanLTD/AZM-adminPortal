@@ -26,6 +26,7 @@ import { sayCode } from '@/lib/codeWords';
 import {
   checkReason, readResolveOutcome, resolveFailure, resolvePlan, REASON_MAX, REASON_MIN,
 } from '@/lib/readers/manualReview';
+import { momentText } from '@/lib/dates';
 
 const RIGHT = 'withdrawals.approve';
 
@@ -67,7 +68,7 @@ const howPaid = (row) => `${row.method ? sayCode(row.method) : 'Method not state
 /** The rail on the list: one that is not in cedis is named in full only in the confirmation. @param {ManualReviewRow} row */
 const railOf = (row) => (hidesCurrency(row.amount?.currency) && row.method === 'CRYPTO' ? 'Outside wallet' : howPaid(row));
 /** @param {string | null} at */
-const whenText = (at) => (at ? new Date(at).toLocaleString() : 'time not sent');
+const whenText = (at) => (at ? momentText(at) : 'time not sent');
 
 /** @param {{ queue: QueueRead, rights: Rights }} props */
 export default function ManualReviewQueue({ queue, rights }) {

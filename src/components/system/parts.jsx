@@ -27,14 +27,14 @@ export function SectionHead({ title, lede, actions, id }) {
 export function fmtDate(d) {
   if (!d) return '—';
   const t = new Date(d);
-  return Number.isNaN(t.getTime()) ? '—' : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return Number.isNaN(t.getTime()) ? '—' : t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 /** @param {string|null|undefined} d */
 export function fmtDateTime(d) {
   if (!d) return '—';
   const t = new Date(d);
-  return Number.isNaN(t.getTime()) ? '—' : t.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(t.getTime()) ? '—' : t.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 /** A count the server capped: 100 rows back may mean more exist. @param {number} n @param {number} cap */

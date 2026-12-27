@@ -19,12 +19,13 @@ import { Button, Card, CardBody, Field, Input, Tag } from '@/components/forge';
 import { Empty, Failed, PageHead, StatCard } from '@/components/kit';
 import api from '@/lib/api';
 import { escrowPolicyChanges, fractionPct, readAuditLogs, readSettings, readSettingsSave, refusalOf } from '@/lib/readers/finance';
+import { momentText } from '@/lib/dates';
 
 const SETTINGS_KEY = ['admin', 'settings', 'finance'];
 const TRAIL_SIZE = 50;
 
 /** @param {string | null} at */
-const ago = (at) => (at ? new Date(at).toLocaleString() : 'time not recorded');
+const ago = (at) => (at ? momentText(at) : 'time not recorded');
 /** Where a change was made, by the names the portal gives its pages. */
 const ORIGIN = /** @type {Record<string, string>} */ ({ 'Fee Lab': 'Fee lab', 'Smart Escrow': 'Smart escrow' });
 

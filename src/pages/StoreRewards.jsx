@@ -24,6 +24,7 @@ import {
   killSwitchPlan, readDraws, readLimits, readRevoked, readRunDraw, readSavedLimits, revokePlan, runDrawPlan, savePlan,
   showLimit, skipReasonWords, winnerName,
 } from '@/lib/storeRewards';
+import { momentText } from '@/lib/dates';
 
 export const LIMITS_KEY = ['admin', 'store-rewards', 'limits'];
 export const DRAWS_KEY = ['admin', 'store-rewards', 'draws'];
@@ -32,7 +33,7 @@ export const DRAWS_KEY = ['admin', 'store-rewards', 'draws'];
 const when = (at) => {
   if (!at) return '—';
   const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? '—' : momentText(d);
 };
 
 /** @param {{ failure: ReturnType<typeof failureOf> }} props */

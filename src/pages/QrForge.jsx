@@ -17,11 +17,12 @@ import {
   readQrDestination, readQrAnalytics, readQrCampaigns, readQrCampaign, fillScanDays,
 } from '@/lib/readers/system';
 import {
-  Button, Input, Field, Tag, Card, Skel, TableSkeleton,
+  Button, Input, Field, Card, Skel, TableSkeleton,
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/forge';
 import { PageHead, StatCard, Empty, Failed } from '@/components/kit';
 import { SectionHead, fmtDate, fmtDateTime, failMessage } from '@/components/system/parts';
+import { Do, Dots, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import { API_BASE_URL } from '@/lib/apiBase';
 import { safeUrl } from '@/lib/safeUrl';
 
@@ -365,39 +366,32 @@ export default function QrForge() {
           <Card><Empty icon={QrCode} title="No campaigns yet" body="Create one to get a code with its own address and its own scan count."
             action={<Button icon={Plus} onClick={() => setNewOpen(true)}>New campaign</Button>} /></Card>
         ) : (
-          <Card>
-            <div className="i-table-wrap rounded-[inherit]">
-              <table className="i-table">
-                <thead><tr><th>Campaign</th><th>Leads to</th><th data-numeric>Scans</th><th>State</th><th aria-label="Actions" /></tr></thead>
-                <tbody>
-                  {(campaigns.data || []).map((c) => {
-                    const url = `${PERMANENT_QR_URL}/${c.slug}`;
-                    return (
-                      <tr key={c.id}>
-                        <td className="py-2.5">
-                          <span className="block font-medium text-[var(--text)]">{c.name}</span>
-                          <span className="i-small block whitespace-nowrap"><span className="i-code text-[var(--text-2)]">/{c.slug}</span> · since {fmtDate(c.createdAt)}</span>
-                        </td>
-                        <td className="max-w-[220px] truncate" title={c.destinationUrl || ''}>{c.destinationUrl || '—'}</td>
-                        <td data-numeric>{c.totalScans?.toLocaleString() ?? '—'}</td>
-                        <td><Tag tone={c.isActive ? 'ok' : 'neutral'}>{c.isActive ? 'On' : 'Off'}</Tag></td>
-                        <td className="whitespace-nowrap text-right">
-                          <Button size="sm" variant="ghost" icon={Copy} aria-label={`Copy the address of ${c.name}`} onClick={() => copy(url, 'The campaign address')} />
-                          <Button size="sm" variant="ghost" icon={Download} aria-label={`Download the ${c.name} code`} loading={downloading === c.id} disabled={!!downloading}
-                            onClick={() => download(url, 1200, `azaman_qr_${c.slug}`, c.id)} />
-                          <Button size="sm" variant="ghost" icon={Link2} aria-label={`Change where ${c.name} leads`} onClick={() => setEditing({ id: c.id, name: c.name, url: c.destinationUrl || '' })} />
-                          <Button size="sm" variant="ghost" icon={c.isActive ? EyeOff : Eye} aria-label={c.isActive ? `Turn ${c.name} off` : `Turn ${c.name} on`}
-                            loading={updateCampaign.isPending && updateCampaign.variables?.id === c.id && !editing}
-                            onClick={() => updateCampaign.mutate({ id: c.id, data: { isActive: !c.isActive } })} />
-                          <Button size="sm" variant="ghost" icon={Trash2} aria-label={`Delete ${c.name}`} onClick={() => setDeleting({ id: c.id, name: c.name })} />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+          <Rows name="Campaigns" testId="qr-campaigns" head={['Campaign', 'Leads to', 'Scans', 'How it stands', '']}>
+            {(campaigns.data || []).map((c) => {
+              const url = `${PERMANENT_QR_URL}/${c.slug}`;
+              return (
+                <Row key={c.id} quiet={!c.isActive}>
+                  <Who noFace name={c.name} detail={<><span className="i-code">/{c.slug}</span> · since {fmtDate(c.createdAt)}</>} />
+                  <Pair main={<span style={{ overflowWrap: 'anywhere' }}>{c.destinationUrl || '—'}</span>} />
+                  <Pair figure main={c.totalScans?.toLocaleString() ?? '—'} sub="scans" />
+                  <Pair main={<Stands>{c.isActive ? 'On' : 'Off'}</Stands>} />
+                  <Says>
+                    <Do icon={Download} label={`Download the ${c.name} code`} disabled={!!downloading} onClick={() => download(url, 1200, `azaman_qr_${c.slug}`, c.id)}>{downloading === c.id ? 'Getting it' : 'Download'}</Do>
+                    <Do icon={Copy} label={`Copy the address of ${c.name}`} onClick={() => copy(url, 'The campaign address')}>Copy</Do>
+                  </Says>
+                  <Dots of={c.name} items={[
+                    { label: 'Change where it leads', icon: Link2, onClick: () => setEditing({ id: c.id, name: c.name, url: c.destinationUrl || '' }) },
+                    {
+                      label: c.isActive ? 'Turn it off' : 'Turn it on', icon: c.isActive ? EyeOff : Eye,
+                      disabled: updateCampaign.isPending && updateCampaign.variables?.id === c.id && !editing,
+                      onClick: () => updateCampaign.mutate({ id: c.id, data: { isActive: !c.isActive } }),
+                    },
+                    { label: 'Delete', icon: Trash2, danger: true, onClick: () => setDeleting({ id: c.id, name: c.name }) },
+                  ]} />
+                </Row>
+              );
+            })}
+          </Rows>
         )}
       </section>
 

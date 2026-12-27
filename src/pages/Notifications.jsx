@@ -37,6 +37,7 @@ import { Ago, Notice, sayEnum } from '@/components/ops/OpsBits';
 import { QueueRow } from '@/components/system/SystemParts';
 import { useAttention } from '@/lib/readers/systemView.hooks';
 import { queueLines } from '@/lib/systemView';
+import { momentText } from '@/lib/dates';
 
 const READ_KEY = 'admin_notifications_read';
 const READ_CAP = 500;
@@ -110,7 +111,7 @@ function NotificationRow({ n, onRead, onOpen }) {
               {details.map(([k, v]) => (
                 <div key={k} className="contents">
                   <dt>{k}</dt>
-                  <dd>{/^\d{4}-\d{2}-\d{2}T/.test(String(v)) ? new Date(v).toLocaleString() : sayEnum(v)}</dd>
+                  <dd>{/^\d{4}-\d{2}-\d{2}T/.test(String(v)) ? momentText(v) : sayEnum(v)}</dd>
                 </div>
               ))}
             </dl>

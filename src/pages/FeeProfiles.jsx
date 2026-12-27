@@ -33,6 +33,7 @@ import {
   FEE_PROFILE_SCOPES, feeProfileBody, fractionPct, holdsRight, readFeeProfileDeactivated, readFeeProfileSaved,
   readFeeProfiles, readResolvedProfile, refusalOf,
 } from '@/lib/readers/finance';
+import { dayText } from '@/lib/dates';
 
 /** @typedef {import('@/lib/readers/finance').FeeProfile} FeeProfile */
 
@@ -220,7 +221,7 @@ export default function FeeProfiles() {
                         )}
                         {(p.validFrom || p.validUntil) && (
                           <span className="i-small flex items-center gap-1.5">
-                            <Calendar size={14} strokeWidth={1.75} aria-hidden /> <span className="i-num">{p.validFrom ? new Date(p.validFrom).toLocaleDateString() : 'Now'} → {p.validUntil ? new Date(p.validUntil).toLocaleDateString() : 'no end'}</span>
+                            <Calendar size={14} strokeWidth={1.75} aria-hidden /> <span className="i-num">{p.validFrom ? dayText(p.validFrom) : 'Now'} → {p.validUntil ? dayText(p.validUntil) : 'no end'}</span>
                           </span>
                         )}
                       </div>

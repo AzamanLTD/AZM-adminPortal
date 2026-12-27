@@ -12,6 +12,7 @@ import { Figures, Panel } from '@/components/overview/OverviewParts';
 import { count, millis } from '@/lib/readers/ops';
 import { sayCode } from '@/lib/codeWords';
 import { bytes, everyWords, jobWords, percent, plural } from '@/lib/systemView';
+import { momentText } from '@/lib/dates';
 
 /** @typedef {import('@/lib/systemView').SystemOverview} SystemOverview */
 
@@ -213,7 +214,7 @@ export function ServerPart({ overview, open, onToggle, now }) {
           <Fact label="Running version"><Known value={server.commit ? <span className="i-code">{server.commit.slice(0, 7)}</span> : null} reason={older ? notSent : 'The host does not say which commit it runs.'} /></Fact>
           {open && (
             <>
-              <Fact label="Started"><Known value={server.startedAt ? new Date(server.startedAt).toLocaleString() : null} reason={notSent} /></Fact>
+              <Fact label="Started"><Known value={server.startedAt ? momentText(server.startedAt) : null} reason={notSent} /></Fact>
               <Fact label="Branch"><Known value={server.branch} reason={older ? notSent : 'The host does not say.'} /></Fact>
               <Fact label="Release"><Known value={server.version} reason={notSent} /></Fact>
               <Fact label="Runs as"><Known value={server.environment} reason={notSent} /></Fact>

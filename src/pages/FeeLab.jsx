@@ -21,6 +21,7 @@ import {
 } from '@/lib/feeLabModel';
 import { useGate } from '@/lib/inFlight';
 import { bookedUsdc, readFeeLab, readFeeLabHistory, readFeeLabPublish, refusalOf } from '@/lib/readers/finance';
+import { clockText, dayText, momentText } from '@/lib/dates';
 
 /**
  * Fee Lab: every point where Azaman charges (or could charge), what it earned
@@ -206,7 +207,7 @@ export default function FeeLab() {
                 {staleSince != null && (
                     <Failed
                         inline
-                        title={`The Fee Lab could not be refreshed just now: these are the values read at ${new Date(staleSince).toLocaleTimeString()}. ${err.message}`}
+                        title={`The Fee Lab could not be refreshed just now: these are the values read at ${clockText(staleSince)}. ${err.message}`}
                         onRetry={() => overview.refetch()}
                     />
                 )}
@@ -657,7 +658,7 @@ function ScenarioBar({ catalog, draft, assumptions, onLoad, onReset }) {
                                     <li key={s.name} className="i-row" style={{ minHeight: 52, padding: '8px 0' }}>
                                         <div className="i-row__main">
                                             <span className="i-row__title">{s.name}</span>
-                                            <span className="i-row__meta">Saved {new Date(s.savedAt).toLocaleDateString()}</span>
+                                            <span className="i-row__meta">Saved {dayText(s.savedAt)}</span>
                                         </div>
                                         <div className="i-row__end">
                                             <Button size="sm" aria-label={`Load ${s.name}`} onClick={() => onLoad(s)}>Load</Button>
@@ -927,7 +928,7 @@ function HistoryCard({ query, catalog }) {
                                 {rows.map((h) => (
                                     <li key={h.id} className="i-row" style={{ alignItems: 'flex-start' }}>
                                         <div className="i-row__main">
-                                            <span className="i-row__title">{h.at ? new Date(h.at).toLocaleString() : 'Time not recorded'} · {h.who}</span>
+                                            <span className="i-row__title">{h.at ? momentText(h.at) : 'Time not recorded'} · {h.who}</span>
                                             {h.reason && <span className="i-text">{h.reason}</span>}
                                             <ul className="i-small m-0 list-none p-0">
                                                 {h.items.map((it) => {

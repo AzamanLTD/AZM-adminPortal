@@ -24,6 +24,7 @@ import { readMoneySettingSave } from '@/lib/readers/finance';
 import { usdcOn } from '@/lib/cryptoScope';
 import { useGate } from '@/lib/inFlight';
 import { whyNot } from '@/lib/rights';
+import { momentText } from '@/lib/dates';
 
 /**
  * Money Settings: quote lifetimes, FX spreads and the step-up threshold, as
@@ -52,7 +53,7 @@ function localInputToIso(value) {
 }
 
 /** @param {string | null | undefined} iso */
-const at = (iso) => (iso ? new Date(iso).toLocaleString() : null);
+const at = (iso) => (iso ? momentText(iso) : null);
 
 const SOURCE_LABEL = { revision: 'Set by an admin', owner_decision: 'Owner decision', documented_default: 'Default', default: 'Default', unset: 'Not set', mock: 'Mock' };
 /** A revision's standing, in words. */

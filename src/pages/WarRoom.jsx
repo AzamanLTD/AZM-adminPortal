@@ -53,6 +53,7 @@ import { forceTradePlan, readFrozenUsdc, tradeRulingPlan, usdcUnits } from '@/li
 import { whyNot } from '@/lib/rights';
 import { safeUrl } from '@/lib/safeUrl';
 import { usdcOn } from '@/lib/cryptoScope';
+import { momentText } from '@/lib/dates';
 
 const RULINGS = [
   { value: 'BUYER_WINS', label: 'Buyer wins', desc: 'The escrow goes to the buyer.' },
@@ -302,7 +303,7 @@ export function DisputeCard({ trade, all, now, mayResolve, mayInject, resolveOff
                     return (
                       <div key={m.id} style={{ display: 'flex', justifyContent: r.align }}>
                         <div style={{ maxWidth: '85%', padding: '8px 12px', borderRadius: 'var(--r4)', background: r.bg, border: r.line }}>
-                          <div className="i-caption">{r.label}{m.at ? ` · ${new Date(m.at).toLocaleString()}` : ''}</div>
+                          <div className="i-caption">{r.label}{m.at ? ` · ${momentText(m.at)}` : ''}</div>
                           <div style={{ marginTop: 2, font: '400 14px/1.5 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>
                             {m.text}
                             {m.mediaUrl && (safeUrl(m.mediaUrl)
