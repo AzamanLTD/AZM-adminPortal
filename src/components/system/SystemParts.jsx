@@ -273,7 +273,7 @@ export function JobsPart({ overview, open, onToggle }) {
   const wrong = all.filter((j) => j.state === 'failed' || j.state === 'late');
   const newest = all.map((j) => j.lastSuccessAt).filter(Boolean).sort().pop();
   return (
-    <Panel title="Background jobs" span={open ? 'ov-span-12' : 'ov-span-6 ov-top'} testId="system-jobs" lede="Work the server does by itself: payouts, expiries, reminders."
+    <Panel title="Background jobs" span={open ? 'ov-span-12' : 'ov-span-6 ov-top'} testId="system-jobs" lede="Scheduled work such as releasing unpaid bookings and sending reminders."
       action={all.length > 0 && <MoreButton open={open} onToggle={onToggle} what="the background jobs" />}>
       <Card id="sys-jobs">
         <CardBody>
@@ -284,12 +284,14 @@ export function JobsPart({ overview, open, onToggle }) {
                   {jobs.value.scheduling === false && <Tag tone="bad">Not running</Tag>}
                   {n('failed') > 0 && <Tag tone="bad">{count(n('failed'))} failed</Tag>}
                   {n('late') > 0 && <Tag tone="warn">{count(n('late'))} late</Tag>}
-                  {n('ok') + n('running') > 0 && <Tag tone="ok">{count(n('ok') + n('running'))} on time</Tag>}
+                  {n('ok') > 0 && <Tag tone="ok">{count(n('ok'))} on time</Tag>}
+                  {n('running') > 0 && <Tag tone="info">{count(n('running'))} running</Tag>}
+                  {n('off') > 0 && <Tag tone="neutral">{count(n('off'))} off</Tag>}
                   {n('waiting') > 0 && <Tag tone="neutral">{count(n('waiting'))} not run yet</Tag>}
                 </span>
               ) : null} />
             </Fact>
-            <Fact label="Last finished"><Known value={newest ? <Ago iso={newest} /> : null} reason={jobs.reason || 'None has finished since the server started.'} /></Fact>
+            <Fact label="Last success"><Known value={newest ? <Ago iso={newest} /> : null} reason={jobs.reason || 'No successful run recorded since the server started.'} /></Fact>
             <Fact label="Messages to business systems">
               <Known reason={queue.reason} value={queue.value ? `${count(queue.value.waiting)} waiting${queue.value.failedLastDay === null ? '' : `, ${count(queue.value.failedLastDay)} failed in 24 hours`}` : null} />
             </Fact>
@@ -307,7 +309,7 @@ export function JobsPart({ overview, open, onToggle }) {
         </CardBody>
         {open && (
           <div data-testid="system-jobs-table">
-            <Rows name="Jobs" dots={false} head={['Job', 'State', 'Last finished', 'Took', 'Failures']}>
+            <Rows name="Jobs" dots={false} head={['Job', 'State', 'Last success', 'Took', 'Failures']}>
               {all.map((j) => (
                 <Row key={j.name}>
                   <Who noFace name={jobWords(j.name)} detail={j.lastError ? <span className="sys-error">{j.lastError}</span> : null} />

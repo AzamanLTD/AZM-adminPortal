@@ -38,7 +38,21 @@ const JOBS = Object.freeze({
   analytics: 'Business figures',
   cfo: 'Spending review',
   'no-show-sweep': 'Mark guests who did not come',
-  savings: 'Savings interest',
+  savings: 'Savings reminders',
+  'account-events-old': 'Remove old account activity',
+  'stored-files': 'Clean up deleted files and messages',
+  'forgotten-files': 'Find unreferenced uploads',
+  'vehicle-papers': 'Remind operators about vehicle documents',
+  'invoice-repeats': 'Create recurring invoices',
+  'testing-businesses': 'Maintain test businesses',
+  'sold-out-for-today': 'Restore items sold out for the day',
+  'sms-code-cleanup': 'Remove expired verification codes',
+  'item-interest-tidy': 'Clear old and opted-out browsing history',
+  'item-figures': 'Update product rankings',
+  'item-pairs': 'Refresh related products',
+  'reservation-reminder': 'Remind businesses to answer reservations',
+  'hotel-room-repair': 'Correct stuck room availability',
+  'support-desk': 'Assign support conversations',
   'withdrawal-recon': 'Confirm withdrawals',
   'payout-batch': 'Send payouts in batches',
   'deposit-recon': 'Confirm deposits',
@@ -235,7 +249,12 @@ export function systemNodes({ loading, overview, problems, queues, down = false,
     return { key, label, state: /** @type {any} */ (loading ? 'loading' : 'unknown'), words: loading ? 'Checking' : refused && key !== 'queues' ? 'Not in your role' : 'Not known' };
   };
   const jobs = overview?.jobs.value;
-  const counted = jobs?.jobs.filter((j) => j.state === 'ok' || j.state === 'running').length;
+  const counted = jobs?.jobs.filter((j) => j.state === 'ok').length;
+  const running = jobs?.jobs.filter((j) => j.state === 'running').length;
+  const summary = [
+    counted && `${count(counted)} on time`,
+    running && `${count(running)} running`,
+  ].filter(Boolean).join(', ');
   const failing = jobs?.jobs.filter((j) => j.state === 'failed' || j.state === 'late').length;
   const providers = overview?.providers.value?.items;
   const working = providers?.filter((p) => p.state === 'working').length;
@@ -253,7 +272,7 @@ export function systemNodes({ loading, overview, problems, queues, down = false,
   return [
     down ? { ...server, state: 'bad', words: 'Not answering' } : server,
     node('database', 'Database', overview && (!overview.database.reachable ? 'Not answering' : ping !== null ? `${count(Math.round(ping))} ms` : 'Answering')),
-    node('jobs', 'Jobs', !jobs ? null : jobs.scheduling === false ? 'Not running' : failing ? `${count(failing)} failed or late` : counted ? `${count(counted)} on time` : 'Not run yet'),
+    node('jobs', 'Jobs', !jobs ? null : jobs.scheduling === false ? 'Not running' : failing ? `${count(failing)} failed or late` : summary || (jobs.jobs.some((j) => j.state === 'waiting') ? 'Not run yet' : jobs.jobs.length && jobs.jobs.every((j) => j.state === 'off') ? 'Off' : null)),
     node('services', 'Services', !providers ? null : failed ? `${count(failed)} failing` : working ? `${count(working)} working` : 'Not used yet'),
     queueNode,
   ];
