@@ -90,3 +90,19 @@ describe('System', () => {
     spy.mockRestore();
   });
 });
+
+it('keeps running and disabled jobs separate from successful runs', () => {
+  const body = overviewBody({ calm: true });
+  const jobs = body.data.jobs.value;
+  jobs.jobs = ['ok', 'running', 'off'].map((state, i) => ({
+    ...jobs.jobs[i], state, name: ['savings', 'hotel-room-repair', 'sms-code-cleanup'][i],
+  }));
+  const html = draw({ overview: read(readSystemOverview(body)), startOpen: ['jobs'] });
+  expect(html).toContain('1 on time, 1 running');
+  const panel = part(html, 'system-jobs');
+  for (const label of ['1 running', '1 off', 'Last success', 'Savings reminders',
+    'Correct stuck room availability', 'Remove expired verification codes']) {
+    expect(panel).toContain(label);
+  }
+  expect(panel).not.toContain('2 on time');
+});
