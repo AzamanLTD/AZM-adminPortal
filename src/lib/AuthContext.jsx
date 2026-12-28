@@ -5,7 +5,7 @@ import { createRightsKeeper } from './rightsKeeper';
 import { toast } from 'sonner';
 import { readSession } from './session';
 import { queryClientInstance } from './query-client';
-import { SUPPORT_KEY, SUPPORT_ONLY } from './support';
+import { SUPPORT_ONLY } from './support';
 import { clearDrafts } from './supportDrafts';
 
 /** @typedef {{ success: boolean, message?: string, code?: string, statusCode?: number }} SignInResult */
@@ -83,23 +83,30 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
+  // An older restore must never reset a newer login or undo sign-out.
+  const authAttempt = useRef(0);
   const checkAuth = useCallback(async () => {
+    const attempt = ++authAttempt.current;
     setIsLoadingAuth(true);
     try {
       // No localStorage token is trusted. The backend validates and rotates the
       // HttpOnly refresh cookie, then returns a short-lived access JWT.
       const session = await api.auth.restore();
+      if (attempt !== authAttempt.current) return;
       await applySession(session);
     } catch (error) {
+      if (attempt !== authAttempt.current) return;
       keeper.current?.stop();
       setRights(NOT_READ);
+      queryClientInstance.clear();
+      clearDrafts();
       clearAccessToken();
       disconnectAdminSocket();
       setSessionUser(null);
       setIsAuthenticated(false);
       setAuthError({ type: 'auth_required', message: error.message || 'Please log in' });
     } finally {
-      setIsLoadingAuth(false);
+      if (attempt === authAttempt.current) setIsLoadingAuth(false);
     }
   }, [applySession]);
 
@@ -127,6 +134,10 @@ export const AuthProvider = ({ children }) => {
     try {
       const data = await asked;
       if (!data.success) throw new Error(data.message || 'Login failed');
+      authAttempt.current += 1;
+      setIsLoadingAuth(false);
+      queryClientInstance.clear();
+      clearDrafts();
       await applySession(data);
       if (typeof data.backupCodesLeft === 'number') tellBackupCodeUsed(data.backupCodesLeft);
       return { success: true };
@@ -138,22 +149,18 @@ export const AuthProvider = ({ children }) => {
   const loginWithProvider = (proof) => enter(api.auth.loginWithProvider(proof));
 
   const logout = async () => {
-    try {
-      await api.auth.logout();
-    } finally {
-      // Revoke the REST session and immediately tear down the authenticated
-      // admin_spy socket. Keeping it alive after logout would leave the old
-      // authenticated connection subscribed to privileged realtime data.
-      keeper.current?.stop();
-      setRights(NOT_READ);
-      disconnectAdminSocket();
-      // The next person here must not find this one's desk or unsent answers.
-      queryClientInstance.removeQueries({ queryKey: SUPPORT_KEY });
-      clearDrafts();
-      setSessionUser(null);
-      setIsAuthenticated(false);
-      setAuthError({ type: 'auth_required', message: 'Logged out' });
-    }
+    authAttempt.current += 1;
+    // Clear the desk locally even when revoking the cookie takes time.
+    const revocation = api.auth.logout();
+    keeper.current?.stop();
+    setRights(NOT_READ);
+    queryClientInstance.clear();
+    clearDrafts();
+    setSessionUser(null);
+    setIsAuthenticated(false);
+    setIsLoadingAuth(false);
+    setAuthError({ type: 'auth_required', message: 'Logged out' });
+    await revocation;
   };
 
   const retryRights = useCallback(() => { keeper.current?.refresh(); }, []);
