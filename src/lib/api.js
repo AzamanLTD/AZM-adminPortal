@@ -466,13 +466,6 @@ export const payouts = {
   batchProcess: () => request('/api/admin/payouts/batch-process', { method: 'POST' }),
 };
 
-// ── Vendors ───────────────────────────────────────────────────────────────────
-export const vendors = {
-  applications: (status = 'PENDING') => request(`/api/vendor/applications?status=${status}`),
-  // The server reads { decision: 'APPROVED'|'REJECTED', reason? } (vendorApplicationController.reviewApplication).
-  review: (id, decision, reason) => request(`/api/vendor/applications/${id}/review`, { method: 'POST', body: JSON.stringify({ decision, ...(reason ? { reason } : {}) }) }),
-};
-
 // ── Trade Accounts ────────────────────────────────────────────────────────────
 export const tradeAccounts = {
   pending: () => request('/api/admin/trade-accounts/pending'),
@@ -696,7 +689,6 @@ export const opsReads = {
   needsReview: (params) => request(`/api/admin/payouts/needs-review${opsQuery(params)}`),
   escrowDisputes: (params) => request(`/api/admin/escrow-disputes${opsQuery(params)}`),
   businessKyb: (params) => request(`/api/admin/business-kyb${opsQuery(params)}`),
-  vendorApplications: (params) => request(`/api/vendor/applications${opsQuery(params)}`),
   disputeResolutions: (params) => request(`/api/admin/disputes/resolutions${opsQuery(params)}`),
   warRoomAlerts: (params) => request(`/api/admin/war-room/alerts${opsQuery(params)}`),
   residencyQueue: () => request('/api/admin/proof-of-residency/queue'),
@@ -726,7 +718,7 @@ export const expiryWindows = {
 
 export default {
   auth, admin, settings, feeProfiles, trades, users, kyc, withdrawals,
-  payouts, vendors, tradeAccounts, warRoom, susuIncidents, susuAdmin,
+  payouts, tradeAccounts, warRoom, susuIncidents, susuAdmin,
   proofOfResidency, papers, versionGate, auditLog, aiOps, twoFactor, passwordReset,
   businessKyb, escrow, businesses, paymentHealth, storefronts, qr, storeRewardsAdmin, expiryWindows,
 };

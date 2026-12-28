@@ -12,7 +12,6 @@
  *   GET /api/admin/escrow-disputes?page=1&limit=100         disputes.view
  *   GET /api/admin/war-room/alerts?acknowledged=false|true  admin
  *   GET /api/admin/kyc/pending?page=1&limit=100             users.view
- *   GET /api/vendor/applications?status=PENDING&limit=50    admin
  *   GET /api/admin/proof-of-residency/queue                 admin
  *
  *   GET /api/admin/system-health/attention                  admin: the To do list,
@@ -24,13 +23,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell, CheckCheck, ChevronDown, ChevronUp, ChevronRight, Wallet, Swords, Lock, PiggyBank,
-  ShieldCheck, Store, Home, Circle, RefreshCw, CloudOff,
+  ShieldCheck, Home, Circle, RefreshCw, CloudOff,
 } from '@/components/icons';
 import { PageHead, Empty, Failed } from '@/components/kit';
 import { Button, Card, CardBody, Tag, Segmented } from '@/components/forge';
 import {
   useWithdrawalFeed, useNeedsReviewFeed, useDisputeQueue, useResolutionFeed, useEscrowDisputeList,
-  useSusuAlertFeed, useKycFeed, useVendorFeed, useResidencyFeed,
+  useSusuAlertFeed, useKycFeed, useResidencyFeed,
 } from '@/lib/readers/ops.hooks';
 import { buildFeed, failureOf, count } from '@/lib/readers/ops';
 import { Ago, Notice, sayEnum } from '@/components/ops/OpsBits';
@@ -59,7 +58,6 @@ const SOURCE_META = {
   ESCROW: { label: 'Escrow', icon: Lock },
   SUSU: { label: 'Susu', icon: PiggyBank },
   KYC: { label: 'Identity', icon: ShieldCheck },
-  VENDOR: { label: 'Vendors', icon: Store },
   RESIDENCY: { label: 'Residency', icon: Home },
 };
 const SEVERITY = { CRITICAL: ['bad', 'Critical'], HIGH: ['warn', 'High'], MEDIUM: ['info', 'Medium'], LOW: ['neutral', 'Low'] };
@@ -169,7 +167,6 @@ export default function Notifications() {
   const escrow = useEscrowDisputeList(undefined, 1, 100);
   const susu = useSusuAlertFeed();
   const kyc = useKycFeed();
-  const vendors = useVendorFeed();
   const residency = useResidencyFeed();
   const attention = useAttention();
 
@@ -181,7 +178,6 @@ export default function Notifications() {
     { key: 'escrow', label: 'Escrow disputes', read: escrow },
     { key: 'susu', label: 'Susu incidents', read: susu },
     { key: 'kyc', label: 'Identity checks', read: kyc },
-    { key: 'vendors', label: 'Vendor applications', read: vendors },
     { key: 'residency', label: 'Proof of residency', read: residency },
   ];
 

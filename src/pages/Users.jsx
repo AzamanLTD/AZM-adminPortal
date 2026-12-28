@@ -3,10 +3,8 @@
  *
  *   GET  /api/admin/users?page=&search=&role=&kycStatus=&banStatus=   users.view
  *   GET  /api/admin/kyc/pending                         users.view
- *   POST /api/admin/kyc/approve   { userId }            users.kyc_approve  (also makes the person a vendor)
+ *   POST /api/admin/kyc/approve   { userId }            users.kyc_approve
  *   POST /api/admin/kyc/reject    { userId, reason? }   users.kyc_reject
- *   GET  /api/vendor/applications?status=PENDING        users.view (each carries the applicant's account)
- *   POST /api/vendor/applications/:id/review { decision: APPROVED|REJECTED, reason? }  admin
  *   GET  /api/admin/trade-accounts/pending              trades.view
  *   POST /api/admin/trade-accounts/:id/approve|reject   trades.account_approve
  * A person's own page is pages/Person.jsx; what an administrator does to the
@@ -35,13 +33,12 @@ import { DecisionDialog } from '@/components/compliance/DecisionDialog';
 import { useRights } from '@/components/compliance/useRights';
 import {
   BAN_LABELS, countLabel, day, failureText, readKycPending, readTradeAccounts, readUsersPage,
-  readVendorApplications, refusalOf, usdc,
+  refusalOf, usdc,
 } from '@/lib/readers/compliance';
 import { age } from '@/lib/readers/ops';
 import { refreshQueueBadges } from '@/lib/readers/queueCounts';
 
-const TABS = ['users', 'kyc', 'vendors', 'trade-accounts'];
-const ROLE_LABEL = { USER: 'User', VENDOR: 'Vendor', ADMIN: 'Admin' };
+const TABS = ['users', 'kyc', 'trade-accounts'];
 /** Server words a person reads that do not come out right as a sentence. */
 const SAID = {
   MTN_MOMO: 'MTN MoMo', VODAFONE_CASH: 'Vodafone Cash', AIRTELTIGO_MONEY: 'AirtelTigo Money', TELECEL_CASH: 'Telecel Cash',
@@ -248,7 +245,7 @@ function KycQueue({ query, rights }) {
         open={target?.decision === 'approve'}
         onClose={() => setTarget(null)}
         title={`Approve ${app?.legalName || `@${app?.username}`}`}
-        body="Their identity is marked verified and they become a vendor. They are signed out everywhere and sign in again with the new role."
+        body="Their identity is marked verified. They will need to sign in again on every device. Their role stays the same."
         confirmLabel="Approve KYC"
         pending={decide.isPending}
         error={error}
@@ -266,87 +263,6 @@ function KycQueue({ query, rights }) {
         pending={decide.isPending}
         error={error}
         onConfirm={(reason) => app && decide.mutateAsync({ id: app.id, decision: 'reject', reason }).catch(() => undefined)}
-      />
-    </div>
-  );
-}
-
-// ── Vendor applications ──────────────────────────────────────────────────────
-
-/** @param {{ query: any }} props */
-function VendorQueue({ query }) {
-  const invalidate = useInvalidate();
-  const [target, setTarget] = useState(/** @type {null | { app: any, decision: 'APPROVED' | 'REJECTED' }} */ (null));
-  const [error, setError] = useState(/** @type {string | null} */ (null));
-  const review = useMutation({
-    mutationFn: /** @param {{ id: string, decision: 'APPROVED' | 'REJECTED', reason?: string }} v */ (v) => api.vendors.review(v.id, v.decision, v.reason),
-    onSuccess: (_d, v) => { invalidate('vendor-apps', 'users'); setTarget(null); toast.success(v.decision === 'APPROVED' ? 'Vendor application approved' : 'Vendor application rejected'); },
-    onError: (e) => setError(e.message),
-  });
-  const read = readVendorApplications(query.data);
-
-  // The applications carry each applicant's account: the server shows them
-  // to admins with users.view only, and a refusal says so.
-  if (query.isError && !query.data) return <ListFailed query={query} what="vendor applications" right="users.view" />;
-  if (query.isLoading) return <div className="grid gap-3">{[0, 1].map((i) => <Skel key={i} h={190} />)}</div>;
-  if (!read) return <Card><Failed title="Vendor applications came back in a shape this page does not read." onRetry={() => query.refetch()} /></Card>;
-  if (!read.rows.length) return <Card><Empty icon={Store} title="No vendor applications waiting" /></Card>;
-
-  const app = target?.app;
-  return (
-    <div className="grid gap-3" data-testid="vendor-queue">
-      {read.rows.map((a) => (
-        <Card key={a.id} className="grid gap-4 p-5 md:grid-cols-[1fr_auto]">
-          <div className="grid min-w-0 gap-4">
-            <div className="grid gap-1">
-              <h3 className="i-h3">{a.legalName || 'Legal name not sent'}</h3>
-              <p className="i-small">
-                {a.user?.username ? `@${a.user.username}` : 'Account not sent'}{a.user?.email ? ` · ${a.user.email}` : ''} · applied {day(a.createdAt) ?? '—'}
-              </p>
-              <div className="i-text flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span>{[a.addressCity, a.addressRegion, a.country].filter(Boolean).join(', ') || 'Address not sent'}</span>
-                <span>ID: {words(a.idType) || '—'}</span>
-                <span>Funds from: {words(a.sourceOfFunds) || '—'}</span>
-                <span>Monthly volume: {words(a.monthlyVolumeEstimate) || '—'}</span>
-                {a.user?.kycStatus && <span className="inline-flex items-center gap-1.5">KYC: <KycTag status={a.user.kycStatus} /></span>}
-              </div>
-            </div>
-            <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-4">
-              <PaperPreview of={`application:${a.id}:front`} url={a.idImageFront} label="ID front" height={96} />
-              <PaperPreview of={`application:${a.id}:back`} url={a.idImageBack} label="ID back" height={96} />
-              <PaperPreview of={`application:${a.id}:selfie`} url={a.selfieWithId} label="Selfie with ID" height={96} />
-              <PaperPreview of={`application:${a.id}:address`} url={a.proofOfAddress} label="Proof of address" height={96} />
-            </div>
-          </div>
-          <div className="flex flex-wrap items-start gap-2 md:flex-col md:items-stretch">
-            <Button icon={UserCheck} onClick={() => { setError(null); setTarget({ app: a, decision: 'APPROVED' }); }}>Approve</Button>
-            <Button variant="danger" icon={UserX} onClick={() => { setError(null); setTarget({ app: a, decision: 'REJECTED' }); }}>Reject</Button>
-          </div>
-        </Card>
-      ))}
-      {read.total > read.rows.length && <p className="i-small">Showing {read.rows.length} of {read.total} waiting.</p>}
-      <DecisionDialog
-        open={target?.decision === 'APPROVED'}
-        onClose={() => setTarget(null)}
-        title={`Approve ${app?.legalName || 'this application'}`}
-        body="They become a vendor and are signed out everywhere, to sign in again with the new role."
-        confirmLabel="Approve application"
-        pending={review.isPending}
-        error={error}
-        onConfirm={() => app && review.mutateAsync({ id: app.id, decision: 'APPROVED' }).catch(() => undefined)}
-      />
-      <DecisionDialog
-        open={target?.decision === 'REJECTED'}
-        onClose={() => setTarget(null)}
-        title={`Reject ${app?.legalName || 'this application'}`}
-        body="They are told it was rejected, with your reason, and may apply again."
-        reason="required"
-        reasonLabel="Why it is rejected (they will read this)"
-        confirmLabel="Reject application"
-        tone="danger"
-        pending={review.isPending}
-        error={error}
-        onConfirm={(reason) => app && review.mutateAsync({ id: app.id, decision: 'REJECTED', reason }).catch(() => undefined)}
       />
     </div>
   );
@@ -437,17 +353,16 @@ function TradeAccountQueue({ query, rights }) {
 
 /**
  * How things stand, in one sentence. A figure that is not known is not said.
- * @param {{ everyone: number | null, ids: number | null, idsWords: string | null, vendors?: number, accounts?: number }} n
+ * @param {{ everyone: number | null, ids: number | null, idsWords: string | null, accounts?: number }} n
  */
-export function says({ everyone, ids, idsWords, vendors, accounts }) {
+export function says({ everyone, ids, idsWords, accounts }) {
   const waiting = [
     ids ? `${idsWords} ${ids === 1 ? 'ID' : 'IDs'} to check` : null,
-    vendors ? `${vendors} asking to be ${vendors === 1 ? 'a vendor' : 'vendors'}` : null,
     accounts ? `${accounts} trade ${accounts === 1 ? 'account' : 'accounts'}` : null,
   ].filter(Boolean);
   const all = everyone == null ? '' : `${everyone.toLocaleString('en-US')} ${everyone === 1 ? 'person' : 'people'}. `;
   if (waiting.length) return `${all}Waiting on you: ${waiting.join(', ')}.`;
-  const known = ids != null && vendors != null && accounts != null;
+  const known = ids != null && accounts != null;
   return known ? `${all}Nothing is waiting on you.` : all.trim() || 'Find a person, and decide the checks waiting on you.';
 }
 
@@ -484,12 +399,10 @@ export default function Users() {
     placeholderData: keepWhilePaging(usersKey, 2),
   });
   const kyc = useQuery({ queryKey: ['compliance', 'kyc'], queryFn: () => api.kyc.pending() });
-  const vendors = useQuery({ queryKey: ['compliance', 'vendor-apps'], queryFn: () => api.vendors.applications('PENDING') });
   const accounts = useQuery({ queryKey: ['compliance', 'trade-accounts'], queryFn: () => api.tradeAccounts.pending() });
 
   const people = readUsersPage(users.data);
   const kycRead = readKycPending(kyc.data);
-  const vendorRead = readVendorApplications(vendors.data);
   const accountRows = readTradeAccounts(accounts.data);
   const kycCount = kycRead ? (kycRead.total ?? kycRead.rows.length) : null;
 
@@ -502,16 +415,15 @@ export default function Users() {
   const tabs = useMemo(() => [
     { value: 'users', label: 'People', count: everyone?.toLocaleString('en-US') },
     { value: 'kyc', label: 'IDs to check', count: idsWaiting },
-    { value: 'vendors', label: 'Vendors to be', count: vendorRead?.total },
     { value: 'trade-accounts', label: 'Trade accounts', count: accountRows?.length },
-  ], [everyone, idsWaiting, vendorRead, accountRows]);
+  ], [everyone, idsWaiting, accountRows]);
 
   return (
     <>
       <PageHead
         title="Users and KYC"
-        lede={says({ everyone, ids: kycCount, idsWords: idsWaiting, vendors: vendorRead?.total, accounts: accountRows?.length })}
-        actions={<Button icon={RefreshCw} onClick={() => { users.refetch(); kyc.refetch(); vendors.refetch(); accounts.refetch(); }}>Refresh</Button>}
+        lede={says({ everyone, ids: kycCount, idsWords: idsWaiting, accounts: accountRows?.length })}
+        actions={<Button icon={RefreshCw} onClick={() => { users.refetch(); kyc.refetch(); accounts.refetch(); }}>Refresh</Button>}
       />
 
       <div className="i-stack">
@@ -521,7 +433,6 @@ export default function Users() {
             onOpen={(u) => navigate(`/users/${u.id}`)} onManage={setOpen} onIds={() => setTab('kyc')} />
         )}
         {tab === 'kyc' && <KycQueue query={kyc} rights={rights} />}
-        {tab === 'vendors' && <VendorQueue query={vendors} />}
         {tab === 'trade-accounts' && <TradeAccountQueue query={accounts} rights={rights} />}
       </div>
 

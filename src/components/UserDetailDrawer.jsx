@@ -296,7 +296,6 @@ export default function UserDetailDrawer({ userId, summary = null, onClose }) {
                 <Fact label="Trades completed" value={record.user.tradesCompleted} />
                 <Fact label="Reviews" value={reviewsText(record.user)} />
                 {(who.role === 'VENDOR' || who.role === 'ADMIN') && <>
-                  <Fact label="Vendor level" value={words(record.user.vendorLevel)} />
                   {usdcShown && <Fact label="Volume" value={usdc(record.user.totalVolumeUsdc)} />}
                   {usdcShown && <Fact label="Profit" value={usdc(record.user.totalProfitUsdc)} />}
                 </>}
