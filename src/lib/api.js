@@ -14,15 +14,35 @@ import { askForProof, forgetProof, proofNow } from './adminProof';
 const REQUEST_TIMEOUT_MS = 30_000;
 let accessToken = null;
 let refreshPromise = null;
+// A login starts a different session. Token rotation stays in the same one.
+let signedOut = false;
+let session = 0;
+let rotation = 0;
 
-export function setAccessToken(token) {
+function requireSession(start) {
+  if (start !== session) throw new Error('The signed-in account changed. Please try again.');
+}
+
+function rotateToken(token) {
+  rotation += 1;
   accessToken = token || null;
   if (accessToken) updateAdminSocketToken(accessToken);
+}
+
+export function setAccessToken(token) {
+  signedOut = false;
+  session += 1;
+  refreshPromise = null;
+  forgetProof();
+  if (accessToken) disconnectAdminSocket();
+  rotateToken(token);
 }
 
 export function getAccessToken() { return accessToken; }
 
 export function clearAccessToken() {
+  session += 1;
+  refreshPromise = null;
   accessToken = null;
   forgetProof();
   disconnectAdminSocket();
@@ -39,7 +59,9 @@ async function fetchWithTimeout(path, options = {}) {
 }
 
 async function refreshSession() {
+  if (signedOut) throw new Error("You signed out. Please sign in again.");
   if (!refreshPromise) {
+    const start = session;
     refreshPromise = fetchWithTimeout('/api/auth/admin-session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -47,11 +69,14 @@ async function refreshSession() {
     })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.accessToken) throw new Error(data.message || 'Session refresh failed');
-        setAccessToken(data.accessToken);
+        requireSession(start);
+        if (!res.ok || !data.accessToken) {
+          throw Object.assign(new Error(data.message || 'Session refresh failed'), { statusCode: res.status });
+        }
+        rotateToken(data.accessToken);
         return data;
       })
-      .finally(() => { refreshPromise = null; });
+      .finally(() => { if (start === session) refreshPromise = null; });
   }
   return refreshPromise;
 }
@@ -61,15 +86,13 @@ export async function restoreAdminSession() {
 }
 
 export async function logoutAdminSession() {
-  try {
-    await fetchWithTimeout('/api/auth/admin-session/logout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-    });
-  } finally {
-    clearAccessToken();
-  }
+  signedOut = true;
+  clearAccessToken();
+  await fetchWithTimeout('/api/auth/admin-session/logout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  });
 }
 
 /**
@@ -139,18 +162,31 @@ async function request(path, options = {}) {
     });
   }
 
+  const start = session;
+  let sentAt = rotation;
   let res = await send(accessToken);
+  requireSession(start);
 
   if (res.status === 401 && !isLoginCall && !isSessionCall && !factorBearing) {
-    try {
-      await refreshSession();
+    // A slower 401 can arrive after a sibling request already finished
+    // renewing this session. Reuse that token without rotating the cookie again.
+    if (sentAt === rotation) {
+      try {
+        await refreshSession();
+      } catch (error) {
+        requireSession(start);
+        if (![401, 403].includes(error.statusCode)) throw error;
+      }
+    }
+    requireSession(start);
+    if (sentAt !== rotation) {
+      sentAt = rotation;
       res = await send(accessToken);
-    } catch (_) {
-      clearAccessToken();
     }
   }
 
   let data = await res.json().catch(() => ({ message: res.statusText }));
+  requireSession(start);
   // A grave act: the server did nothing yet and wants to know it is really this
   // person. The box asks, and the same request goes once more.
   if (res.status === 403 && data.code === 'ADMIN_PROOF_REQUIRED') {
@@ -162,9 +198,12 @@ async function request(path, options = {}) {
       error.code = 'ADMIN_PROOF_REQUIRED';
       throw error;
     }
+    requireSession(start);
+    sentAt = rotation;
     res = await send(accessToken);
     data = await res.json().catch(() => ({ message: res.statusText }));
   }
+  requireSession(start);
   if (!res.ok) {
     if (res.status === 401 && factorBearing) {
       /** @type {ApiRequestError} */
@@ -175,15 +214,18 @@ async function request(path, options = {}) {
         throw error;
       }
       try {
-        await refreshSession();
+        if (sentAt === rotation) await refreshSession();
+        requireSession(start);
         error.code = 'SESSION_RENEWED';
-      } catch (_) {
+      } catch (problem) {
+        requireSession(start);
+        if (![401, 403].includes(problem.statusCode)) throw problem;
         clearAccessToken();
         error.code = 'SESSION_EXPIRED';
       }
       throw error;
     }
-    if (res.status === 401 && !isLoginCall && !isSessionCall) {
+    if (res.status === 401 && !isLoginCall && !isSessionCall && sentAt === rotation) {
       clearAccessToken();
       if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
         window.location.assign('/login');
@@ -246,12 +288,16 @@ export const auth = {
   // → { proof, until }. A session that ended while the box was open is renewed
   // first; the answer itself was not read then, so it is still good.
   prove: async (answer) => {
+    const start = session;
+    const sentAt = rotation;
     const ask = () => request('/api/auth/admin-session/proof', { method: 'POST', body: JSON.stringify(answer) });
     try {
       return await ask();
     } catch (error) {
       if (!SESSION_ENDED.has(error.code)) throw error;
-      await refreshSession();
+      requireSession(start);
+      if (sentAt === rotation) await refreshSession();
+      requireSession(start);
       return ask();
     }
   },
