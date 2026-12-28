@@ -26,8 +26,9 @@ export const QUEUE_PAGE = Object.freeze({
   receivingAccounts: '/business-kyb',
   reports: '/reports',
   identity: '/users?tab=kyc',
+  // Older queue summaries can still name vendors. Open People without a review action.
+  vendors: '/users',
   businesses: '/business-kyb',
-  vendors: '/users?tab=vendors',
   susu: '/susu-incidents',
   deletions: '/account-deletions',
 });

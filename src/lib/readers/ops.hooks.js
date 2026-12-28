@@ -299,14 +299,6 @@ export function useKycFeed() {
   }));
 }
 
-export function useVendorFeed() {
-  return useRead(useQuery({
-    queryKey: ['ops', 'vendor-applications'],
-    queryFn: () => read(() => opsReads.vendorApplications({ status: 'PENDING', page: 1, limit: 50 }), R.readVendorApplications, 'the vendor applications'),
-    refetchInterval: 60_000,
-  }));
-}
-
 export function useResidencyFeed() {
   return useRead(useQuery({
     queryKey: ['ops', 'residency'],
