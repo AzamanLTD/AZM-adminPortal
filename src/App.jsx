@@ -3,10 +3,7 @@ import { queryClientInstance } from '@/lib/query-client'
 import { BrowserRouter as Router, Route, Routes, Navigate, useLocation } from 'react-router-dom';
 import { Suspense, lazy, memo } from 'react';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
-import { ForgeLayout } from '@/components/forge/ForgeLayout';
 import ErrorBoundary from '@/components/ErrorBoundary';
-import SupportShell from '@/components/support/SupportShell';
-import ProofBox from '@/components/system/ProofBox';
 import Login from '@/pages/Login';
 import { Toaster } from 'sonner';
 import { ThemeProvider, useTheme } from '@/lib/theme';
@@ -140,19 +137,23 @@ export function SupportPages() {
 
 export const renderAdminPage = (location) => <AdminPages location={location} />;
 
+// The login and password reset routes do not need either signed-in workspace.
+const SupportShell = lazy(() => import('@/components/support/SupportShell'));
+const Desk = lazy(() => import('@/components/desk/SignedInDesk'));
+
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isAuthenticated, user, logout } = useAuth();
   const { pathname } = useLocation();
   useAdminRealtime();
 
   // A reset link opens for everyone, whoever is signed in here.
-  if (pathname === '/reset-password') return <Suspense fallback={null}><ResetPassword /></Suspense>;
+  if (pathname === '/reset-password') return <Page><ResetPassword /></Page>;
   if (isLoadingAuth) return <div className="fixed inset-0 flex items-center justify-center bg-bg"><div className="text-center"><div className="h-8 w-8 rounded-md bg-surface-sunken mx-auto" /><p className="text-sm text-ink-3 mt-4">Verifying credentials</p></div></div>;
   if (!isAuthenticated) return <Routes><Route path="/login" element={<Login />} /><Route path="*" element={<Navigate to="/login" replace />} /></Routes>;
 
-  if (/** @type {any} */ (user)?.access === 'support') return <SupportShell user={user} onLogout={logout}><SupportPages /></SupportShell>;
+  if (/** @type {any} */ (user)?.access === 'support') return <Page><SupportShell user={user} onLogout={logout}><SupportPages /></SupportShell></Page>;
 
-  return <><ForgeLayout renderPage={renderAdminPage} /><ProofBox /></>;
+  return <Page><Desk renderPage={renderAdminPage} /></Page>;
 };
 
 function Toasts() {

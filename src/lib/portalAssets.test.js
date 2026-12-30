@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkAssets } from '../../scripts/check-assets.mjs';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
@@ -63,5 +66,43 @@ describe('bundle recovery', () => {
     document.querySelector('#reload-page').click();
     expect(reload).toHaveBeenCalledTimes(1);
     window.close();
+  });
+});
+
+describe('compiled admin output', () => {
+  it('fails the build if a signed-in chunk or an entry resource is stale', () => {
+    const root = mkdtempSync(join(tmpdir(), 'admin-output-'));
+    const put = (name, text) => writeFileSync(join(root, name), text);
+    try {
+      for (const dir of ['.vite', 'assets', '.well-known']) mkdirSync(join(root, dir));
+      put('.well-known/security.txt', read('public/.well-known/security.txt'));
+      put('.vite/manifest.json', JSON.stringify({
+        'index.html': { isEntry: true, file: 'assets/main.js', dynamicImports: ['desk'] },
+        desk: { file: 'assets/desk.js', css: ['assets/desk.css'] },
+      }));
+      const html = '<script src="/theme-first.js"></script><script type="module" src="/assets/main.js"></script>' +
+        '<script src="/load-recovery.js"></script><link rel="stylesheet" href="/assets/base.css">';
+      put('index.html', html);
+      for (const script of ['theme-first.js', 'load-recovery.js', 'assets/main.js']) put(script, 'export {}');
+      put('assets/base.css', 'body {}');
+      put('assets/desk.css', '.desk {}');
+      put('assets/Desk.js', 'export {}');
+      expect(() => checkAssets(root)).toThrow('Missing output: assets/desk.js');
+      rmSync(join(root, 'assets/Desk.js'));
+      put('assets/desk.js', '<!DOCTYPE html>');
+      expect(() => checkAssets(root)).toThrow('HTML output: assets/desk.js');
+      put('assets/desk.js', 'export {}');
+      expect(checkAssets(root)).toBe(6);
+      put('index.html', html.replace('main.js', 'old.js'));
+      expect(() => checkAssets(root)).toThrow('HTML does not reference');
+      put('index.html', html);
+      put('assets/base.css', '  ');
+      expect(() => checkAssets(root)).toThrow('Empty or HTML output');
+      put('assets/base.css', 'body {}');
+      put('.well-known/security.txt', 'Contact: mailto:example@example.com');
+      expect(() => checkAssets(root)).toThrow('Unexpected security contact');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
