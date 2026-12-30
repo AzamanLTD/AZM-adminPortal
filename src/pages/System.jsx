@@ -4,6 +4,7 @@
  *
  *   GET /api/admin/system-health/overview    reports.view   every 15 s in view
  *   GET /api/admin/system-health/attention   every admin    every 30 s in view
+ *   GET /api/admin/system-health/requests    super admins   only while open
  *   GET /readyz                              public         only while the first fails
  *
  * Read only. A figure the server does not send is "—" with the reason. When
@@ -15,6 +16,7 @@ import { PageHead } from '@/components/kit';
 import { Clock, RefreshCw } from '@/components/icons';
 import { Notice, ReadFailed } from '@/components/ops/OpsBits';
 import { LiveOperations } from '@/components/ops/LiveOperations';
+import { RequestActivity } from '@/components/system/RequestActivity';
 import {
   DatabasePart, JobsPart, LiveActivity, NeedsYou, ServerPart, ServicesPart, SystemHead,
 } from '@/components/system/SystemParts';
@@ -41,7 +43,7 @@ function ServerAreas() {
  * @param {{
  *   overview: { data?: any, isError?: boolean, error?: any, isFetching?: boolean, dataUpdatedAt?: number, refetch: () => void },
  *   attention: { data?: any, isError?: boolean, error?: any, isFetching?: boolean, dataUpdatedAt?: number, refetch: () => void },
- *   reach: { answered: boolean, database: boolean | null } | null,
+ *   reach: { answered: boolean, database: boolean | null, ready?: boolean } | null,
  *   tier: 'full' | 'lite' | 'still', now: number, startOpen?: string[],
  * }} props
  */
@@ -89,6 +91,7 @@ export function SystemView({ overview, attention, reach, tier, now, startOpen = 
 
       <div className="ov-grid">
         <NeedsYou problems={problems} queues={queues} loading={loading} onSection={goTo} />
+        <RequestActivity />
         {!seen || refused ? (
           <Card className="ov-span-12">
             {overview.isError ? <ReadFailed error={refused ? overview.error : { shape: overview.error?.shape }} what="how the system is doing" onRetry={() => overview.refetch()} testId="system-failed" />

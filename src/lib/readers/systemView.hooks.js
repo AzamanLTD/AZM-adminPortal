@@ -3,6 +3,8 @@
 // without it (404) is read through the routes it does have, so the page works
 // before and after the server is updated.
 import { useQuery } from '@tanstack/react-query';
+import { useId } from 'react';
+import { z } from 'zod';
 import { admin, opsReads, paymentHealth, reconciliation } from '@/lib/api';
 import { usePaneActive } from '@/lib/paneActive';
 import { ShapeError } from './ops.hooks';
@@ -80,6 +82,42 @@ export async function fetchAttention(api = { admin, opsReads, reconciliation }) 
 /** A refusal cannot change by asking again; anything else is tried on the next turn. @param {number} ms */
 const every = (ms) => (/** @type {any} */ query) => (query.state.error?.statusCode === 403 ? false : ms);
 const live = /** @type {const} */ ({ retry: false, staleTime: 0, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
+
+// Keep only the list fields. Even if a server adds an address to an event,
+// that value must never reach the shared query cache.
+const recent = z.object({
+  success: z.literal(true),
+  data: z.object({
+    windowSeconds: z.number().int().positive(),
+    events: z.array(z.object({
+      id: z.string().min(1), at: z.iso.datetime(), area: z.string().min(1), method: z.string().min(1),
+      status: z.number().int().nullable(), durationMs: z.number().nonnegative().nullable(),
+      signal: z.enum(['ok', 'slow', 'server_error', 'invalid_json', 'rejected', 'denied', 'rate_limited', 'interrupted']),
+    })).max(80),
+  }),
+});
+
+/** Each opening starts a fresh read. No previous sheet's late answer can populate it. */
+export function useRecentRequests() {
+  const opening = useId();
+  return useQuery({
+    queryKey: ['ops', 'recent-requests', opening],
+    queryFn: async ({ signal, client, queryKey }) => {
+      try {
+        const result = recent.safeParse(await admin.recentRequests());
+        signal.throwIfAborted();
+        if (!result.success) throw new ShapeError('recent requests');
+        return result.data.data;
+      } catch (error) {
+        // A failed refresh normally keeps the previous rows in memory. Clear
+        // this private sample as soon as access or connectivity is lost.
+        if (!signal.aborted) client.setQueryData(queryKey, null);
+        throw error;
+      }
+    },
+    ...live, gcTime: 0, refetchInterval: every(OVERVIEW_POLL_MS),
+  });
+}
 
 /** What is waiting in each queue: the System page, the To do list and the menu's badges read the same answer. */
 export function useAttention() {
