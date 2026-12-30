@@ -203,7 +203,7 @@ const PART_WORDS = { jobs: 'background jobs', activity: 'activity', providers: '
 /**
  * The one line the page opens with.
  * @param {{
- *   loading: boolean, reach: { answered: boolean, database: boolean | null } | null,
+ *   loading: boolean, reach: { answered: boolean, database: boolean | null, ready?: boolean } | null,
  *   overview: SystemOverview | null, overviewRefused: boolean, problems: Problem[], queues: ReturnType<typeof queueLines> | null,
  *   late?: string[],
  * }} seen
@@ -212,6 +212,7 @@ const PART_WORDS = { jobs: 'background jobs', activity: 'activity', providers: '
 export function verdict({ loading, reach, overview, overviewRefused, problems, queues, late = [] }) {
   if (reach && !reach.answered) return { kind: 'down', text: 'The server is not answering', detail: 'The app and the portals cannot work until it does. This page keeps trying.' };
   if (reach && reach.database === false) return { kind: 'down', text: 'The server answers, but its database does not', detail: 'Nothing that reads or saves works until it does. This page keeps trying.' };
+  if (reach?.ready === false) return { kind: 'down', text: 'The server is not ready', detail: 'It answered the readiness check but did not report which service failed. This page keeps trying.' };
 
   const things = problems.length + (queues || []).filter((q) => q.state === 'waiting').length;
   // Request timing that is switched off is said in its own place: it is a choice, not a part that failed.

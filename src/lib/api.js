@@ -326,17 +326,19 @@ export const passwordReset = {
 // ── Admin Stats & Health ──────────────────────────────────────────────────────
 
 /**
- * GET /readyz, public: asked only when an admin read failed, to tell a server
- * that is down from one whose database is. A page in front of the server (a
- * host's own "unavailable" page) is not the server answering.
- * @returns {Promise<{ answered: boolean, database: boolean | null }>}
+ * The public readiness probe no longer identifies which dependency failed.
+ * Keep the database detail only when an older server actually reports it.
+ * @returns {Promise<{ answered: boolean, database: boolean | null, ready?: boolean }>}
  */
 async function readiness() {
   try {
-    const body = await (await fetchWithTimeout('/readyz')).json();
-    const database = body?.checks?.database;
-    if (typeof database !== 'string') return { answered: false, database: null };
-    return { answered: true, database: database === 'connected' ? true : database === 'unavailable' ? false : null };
+    const body = await (await fetchWithTimeout('/readyz', { cache: 'no-store' })).json();
+    const check = body?.checks?.database;
+    const database = check === 'connected' ? true : check === 'unavailable' ? false : null;
+    if (body?.status === 'ready' || body?.status === 'not_ready') {
+      return { answered: true, ready: body.status === 'ready', database };
+    }
+    return { answered: typeof check === 'string', database };
   } catch (_) {
     return { answered: false, database: null };
   }
@@ -354,6 +356,8 @@ export const admin = {
   // work waiting in each queue (every admin; each count needs its own right).
   systemOverview: () => request('/api/admin/system-health/overview'),
   systemAttention: () => request('/api/admin/system-health/attention'),
+  recentRequests: () => request('/api/admin/system-health/requests', { cache: 'no-store' }),
+  requestAddress: (id) => request(`/api/admin/system-health/requests/${encodeURIComponent(id)}/address`, { cache: 'no-store' }),
   readiness,
   profitBreakdown: (period = '30d') => request(`/api/admin/profit-breakdown?period=${encodeURIComponent(period)}`),
   dineInOverview: () => request('/api/admin/dine-in/overview'),
