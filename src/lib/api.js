@@ -19,6 +19,28 @@ let signedOut = false;
 let session = 0;
 let rotation = 0;
 
+// These reads feed the live System view and queue badges. Only retain a
+// deadline within the current signed-in session. A 429 on a PIN, an address
+// disclosure or a write must never suppress a separate operation.
+let resumeMonitoringAt = 0;
+const monitoringPaths = new Set([
+  '/api/admin/system-health',
+  '/api/admin/system-health/overview',
+  '/api/admin/system-health/attention',
+  '/api/admin/system-health/requests',
+  '/api/admin/system-health/operations',
+  '/api/admin/escrow-disputes',
+  '/api/admin/withdrawals/pending',
+  '/api/admin/payouts/needs-review',
+]);
+
+/** @param {Response} response */
+function pauseMonitoring(response) {
+  const header = response.headers?.get('retry-after') ?? response.headers?.get('ratelimit-reset');
+  const seconds = header && /^\d+$/.test(header) ? Number(header) : 30;
+  resumeMonitoringAt = Math.max(resumeMonitoringAt, Date.now() + Math.max(1, Math.min(seconds, 120)) * 1000);
+}
+
 function requireSession(start) {
   if (start !== session) throw new Error('The signed-in account changed. Please try again.');
 }
@@ -32,6 +54,7 @@ function rotateToken(token) {
 export function setAccessToken(token) {
   signedOut = false;
   session += 1;
+  resumeMonitoringAt = 0;
   refreshPromise = null;
   forgetProof();
   if (accessToken) disconnectAdminSocket();
@@ -42,6 +65,7 @@ export function getAccessToken() { return accessToken; }
 
 export function clearAccessToken() {
   session += 1;
+  resumeMonitoringAt = 0;
   refreshPromise = null;
   accessToken = null;
   forgetProof();
@@ -144,7 +168,11 @@ async function request(path, options = {}) {
   const isLoginCall = path === '/api/auth/admin-session/login';
   const isSessionCall = path.startsWith('/api/auth/admin-session');
 
+  const monitoring = (fetchOptions.method || 'GET') === 'GET' && monitoringPaths.has(path.split('?')[0]);
   async function send(token) {
+    if (monitoring && Date.now() < resumeMonitoringAt) {
+      throw Object.assign(new Error('The server asked for a pause. Try again shortly.'), { statusCode: 429 });
+    }
     // Caller headers remain available for non-security concerns. Authentication
     // is computed last so stale caller input can never replace the live session.
     const headers = new Headers(fetchOptions.headers || {});
@@ -205,6 +233,7 @@ async function request(path, options = {}) {
   }
   requireSession(start);
   if (!res.ok) {
+    if (monitoring && res.status === 429) pauseMonitoring(res);
     if (res.status === 401 && factorBearing) {
       /** @type {ApiRequestError} */
       const error = new Error(data.message || 'Not authorised.');

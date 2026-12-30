@@ -110,3 +110,45 @@ it('does not refresh from the outgoing cookie while logout is pending', async ()
   late.resolve(answer(200));
   await logout;
 });
+
+it('pauses badge and health reads across panes without delaying actions or the next operator', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  try {
+    const fetch = vi.fn().mockResolvedValue(answer(200))
+      .mockResolvedValueOnce({ ...answer(429), headers: new Headers({ 'retry-after': '32' }) });
+    vi.stubGlobal('fetch', fetch);
+    const path = '/api/admin/system-health/overview';
+    await expect(apiRequest(path)).rejects.toMatchObject({ statusCode: 429 });
+    clock.mockReturnValue(32000);
+    for (const route of ['/api/admin/system-health/attention', '/api/admin/escrow-disputes?limit=1', path]) {
+      await expect(apiRequest(route)).rejects.toMatchObject({ statusCode: 429 });
+    }
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await apiRequest('/api/admin/stats');
+    await apiRequest('/api/admin/escrow-disputes', { method: 'POST' });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    clock.mockReturnValue(33000);
+    await apiRequest(path);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    fetch.mockResolvedValueOnce(answer(429));
+    await expect(apiRequest(path)).rejects.toMatchObject({ statusCode: 429 });
+    setAccessToken('different');
+    await apiRequest(path);
+    expect(fetch).toHaveBeenCalledTimes(6);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('a late rate limit cannot pause a different operator', async () => {
+  const old = pending();
+  const path = '/api/admin/system-health/requests';
+  const fetch = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue(answer(200));
+  vi.stubGlobal('fetch', fetch);
+  const first = apiRequest(path);
+  setAccessToken('new');
+  old.resolve(answer(429));
+  await expect(first).rejects.toThrow(/account changed/);
+  await apiRequest(path);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
