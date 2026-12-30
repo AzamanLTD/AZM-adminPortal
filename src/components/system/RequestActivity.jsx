@@ -71,20 +71,45 @@ function RequestRows({ events, refused }) {
   );
 }
 
+function RequestTotals({ summary }) {
+  if (!summary) return <p className="i-small">Full counts unavailable. Showing the sample only.</p>;
+  const { since, until, counts } = summary;
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  return (
+    <>
+      <p className="i-small">
+        {total} requests on this server · {since.slice(11, 19)}–{until.slice(11, 19)} UTC
+      </p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        {['server_error', 'interrupted', 'rate_limited', 'invalid_json', 'denied', 'slow', 'rejected', 'ok']
+          .filter(key => counts[key] > 0)
+          .map(key => <Tag key={key} tone={signals[key][0]}>{signals[key][1]} · {counts[key]}</Tag>)}
+      </div>
+    </>
+  );
+}
+
 function RequestList({ refused }) {
   const query = useRecentRequests();
+  const [issuesOnly, setIssuesOnly] = useState(false);
   if (query.isError || query.isPaused) {
     return <ReadFailed error={query.error} what="recent requests" onRetry={() => query.refetch()} />;
   }
   if (!query.data) return <CardBody><p role="status">Checking recent requests…</p></CardBody>;
-  const { events, windowSeconds } = query.data;
+  const { events, windowSeconds, summary } = query.data;
+  const shown = issuesOnly ? events.filter(e => e.signal !== 'ok') : events;
   return (
     <>
       <CardBody>
+        <RequestTotals summary={summary} />
         <p className="i-small">A sample of up to 80 requests from the last {windowSeconds / 60} minutes, newest first. Each IP reveal is audited and lasts up to 15 seconds.</p>
-        {!events.length && <p>No requests recorded in this period.</p>}
+        {(events.length > 0 || issuesOnly) && <Button variant="ghost" size="sm" style={{ minHeight: 48 }}
+          aria-pressed={issuesOnly} onClick={() => setIssuesOnly(value => !value)}>
+          {issuesOnly ? 'Show all sampled requests' : 'Show issues only'}
+        </Button>}
+        {!shown.length && <p>{issuesOnly ? 'No issues in the sample.' : 'No sampled requests in this period.'}</p>}
       </CardBody>
-      {events.length > 0 && <RequestRows events={events} refused={refused} />}
+      {shown.length > 0 && <RequestRows key={issuesOnly ? 'issues' : 'all'} events={shown} refused={refused} />}
     </>
   );
 }

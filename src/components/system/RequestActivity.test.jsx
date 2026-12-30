@@ -128,4 +128,41 @@ describe('recent requests', () => {
     await screen.findByText(/do not have access/i);
     expect(screen.queryByText('Orders')).toBeNull();
   });
+
+  it('separates process totals from sampled rows and closes a disclosure on filter change', async () => {
+    const body = list(events);
+    body.data.summary = {
+      since: '2026-12-30T09:48:00.000Z', until: '2026-12-30T10:03:00.000Z',
+      counts: { ok: 300, server_error: 93, denied: 70, interrupted: 1, rate_limited: 3,
+        invalid_json: 1, slow: 4, rejected: 7, address: '192.0.2.50' },
+    };
+    admin.recentRequests.mockResolvedValue(body);
+    render(page());
+    open();
+    await screen.findByText(/479 requests on this server/);
+    expect(screen.getByText('Server error · 93')).toBeTruthy();
+    expect(screen.getByText('Rate limited · 3')).toBeTruthy();
+    expect(JSON.stringify(client.getQueriesData({}))).not.toContain('192.0.2.50');
+    show();
+    await screen.findByText('192.0.2.12');
+    fireEvent.click(screen.getByText('Show issues only'));
+    expect(screen.queryByText('Orders')).toBeNull();
+    expect(screen.getByText('Accounts')).toBeTruthy();
+    expect(screen.queryByText('192.0.2.12')).toBeNull();
+    fireEvent.click(screen.getByText('Show all sampled requests'));
+    expect(screen.getByText('Orders')).toBeTruthy();
+    expect(screen.queryByText('192.0.2.12')).toBeNull();
+    expect(admin.recentRequests).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the sample without inventing totals from an incomplete summary', async () => {
+    const body = list(events);
+    body.data.summary = { counts: { ok: 30 } };
+    admin.recentRequests.mockResolvedValue(body);
+    render(page());
+    open();
+    await screen.findByText('Orders');
+    expect(screen.getByText(/Full counts unavailable/)).toBeTruthy();
+    expect(screen.queryByText(/requests on this server/)).toBeNull();
+  });
 });

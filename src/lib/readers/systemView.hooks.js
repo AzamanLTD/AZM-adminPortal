@@ -85,10 +85,20 @@ const live = /** @type {const} */ ({ retry: false, staleTime: 0, refetchInterval
 
 // Keep only the list fields. Even if a server adds an address to an event,
 // that value must never reach the shared query cache.
+const count = z.number().int().nonnegative();
+const requestSummary = z.object({
+  since: z.iso.datetime(), until: z.iso.datetime(),
+  counts: z.object({
+    ok: count, slow: count, denied: count, server_error: count, interrupted: count,
+    rate_limited: count, invalid_json: count, rejected: count,
+  }),
+}).refine(value => Date.parse(value.since) <= Date.parse(value.until));
+
 const recent = z.object({
   success: z.literal(true),
   data: z.object({
     windowSeconds: z.number().int().positive(),
+    summary: requestSummary.optional().catch(undefined),
     events: z.array(z.object({
       id: z.string().min(1), at: z.iso.datetime(), area: z.string().min(1), method: z.string().min(1),
       status: z.number().int().nullable(), durationMs: z.number().nonnegative().nullable(),
