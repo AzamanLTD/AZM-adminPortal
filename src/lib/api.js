@@ -13,6 +13,7 @@ import { askForProof, forgetProof, proofNow } from './adminProof';
 
 const REQUEST_TIMEOUT_MS = 30_000;
 let accessToken = null;
+let nextReadRenewal = Infinity;
 let refreshPromise = null;
 // A login starts a different session. Token rotation stays in the same one.
 let signedOut = false;
@@ -41,13 +42,40 @@ function pauseMonitoring(response) {
   resumeMonitoringAt = Math.max(resumeMonitoringAt, Date.now() + Math.max(1, Math.min(seconds, 120)) * 1000);
 }
 
+function endExpiredSession() {
+  clearAccessToken();
+  if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+    window.location.assign('/login');
+  }
+  throw new Error('Session expired. Please log in again.');
+}
+
 function requireSession(start) {
   if (start !== session) throw new Error('The signed-in account changed. Please try again.');
+}
+
+// This is only a scheduling hint. Only the server accepts credentials.
+// If the phone clock is ahead or this is an opaque credential, retain
+// the usual 401 path rather than rotating on every dashboard read.
+function readRenewalTime(token) {
+  try {
+    if (typeof token !== 'string') return Infinity;
+    const parts = token.split('.');
+    if (parts.length !== 3 || !parts[1] || parts[1].length > 8192) return Infinity;
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    const expires = payload.exp;
+    if (!Number.isSafeInteger(expires)) return Infinity;
+    const when = expires * 1000;
+    return Number.isSafeInteger(when) && when > Date.now() ? when : Infinity;
+  } catch {
+    return Infinity;
+  }
 }
 
 function rotateToken(token) {
   rotation += 1;
   accessToken = token || null;
+  nextReadRenewal = readRenewalTime(accessToken);
   if (accessToken) updateAdminSocketToken(accessToken);
 }
 
@@ -68,6 +96,7 @@ export function clearAccessToken() {
   resumeMonitoringAt = 0;
   refreshPromise = null;
   accessToken = null;
+  nextReadRenewal = Infinity;
   forgetProof();
   disconnectAdminSocket();
 }
@@ -191,11 +220,26 @@ async function request(path, options = {}) {
   }
 
   const start = session;
+  // A desk can wake with several panels due together. Join the same
+  // renewal before sending any of their reads. No timer runs while idle.
+  const ordinaryRead = !isSessionCall && !factorBearing && (fetchOptions.method || 'GET') === 'GET';
+  const renewing = ordinaryRead && accessToken && (refreshPromise || Date.now() >= nextReadRenewal)
+    && !(monitoring && Date.now() < resumeMonitoringAt);
+  if (renewing) {
+    try {
+      await refreshSession();
+    } catch (error) {
+      requireSession(start);
+      if ([401, 403].includes(error.statusCode)) endExpiredSession();
+      throw error;
+    }
+    requireSession(start);
+  }
   let sentAt = rotation;
   let res = await send(accessToken);
   requireSession(start);
 
-  if (res.status === 401 && !isLoginCall && !isSessionCall && !factorBearing) {
+  if (res.status === 401 && !isLoginCall && !isSessionCall && !factorBearing && !renewing) {
     // A slower 401 can arrive after a sibling request already finished
     // renewing this session. Reuse that token without rotating the cookie again.
     if (sentAt === rotation) {
@@ -255,11 +299,7 @@ async function request(path, options = {}) {
       throw error;
     }
     if (res.status === 401 && !isLoginCall && !isSessionCall && sentAt === rotation) {
-      clearAccessToken();
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        window.location.assign('/login');
-      }
-      throw new Error('Session expired. Please log in again.');
+      endExpiredSession();
     }
     /** @type {ApiRequestError} */
     const error = new Error(data.message || data.error || firstFieldError(data.errors) || 'Request failed');

@@ -37,6 +37,7 @@ import { Ago, Notice, sayEnum } from '@/components/ops/OpsBits';
 import { QueueRow } from '@/components/system/SystemParts';
 import { useAttention } from '@/lib/readers/systemView.hooks';
 import { queueLines } from '@/lib/systemView';
+import { usdcOn } from '@/lib/cryptoScope';
 import { momentText } from '@/lib/dates';
 
 const READ_KEY = 'admin_notifications_read';
@@ -162,6 +163,7 @@ export function ToDo({ items, failed, onRetry }) {
 
 export default function Notifications() {
   const navigate = useNavigate();
+  const legacy = usdcOn();
   const withdrawals = useWithdrawalFeed();
   const needsReview = useNeedsReviewFeed();
   const disputes = useDisputeQueue();
@@ -181,7 +183,7 @@ export default function Notifications() {
     { key: 'escrow', label: 'Escrow disputes', read: escrow },
     { key: 'susu', label: 'Susu incidents', read: susu },
     { key: 'kyc', label: 'Identity checks', read: kyc },
-    { key: 'vendors', label: 'Vendor applications', read: vendors },
+    ...(legacy ? [{ key: 'vendors', label: 'Vendor applications', read: vendors }] : []),
     { key: 'residency', label: 'Proof of residency', read: residency },
   ];
 
@@ -214,7 +216,9 @@ export default function Notifications() {
   const shown = feed
     .filter((n) => status === 'all' || n.status === status)
     .filter((n) => source === 'ALL' || n.source === source);
-  const sourceOptions = [{ value: 'ALL', label: 'Every source' }, ...Object.entries(SOURCE_META).map(([k, m]) => ({ value: k, label: m.label }))];
+  const sourceOptions = [{ value: 'ALL', label: 'Every source' }, ...Object.entries(SOURCE_META)
+    .filter(([key]) => legacy || key !== 'VENDOR')
+    .map(([k, m]) => ({ value: k, label: m.label }))];
 
   return (
     <div>
@@ -276,7 +280,8 @@ export default function Notifications() {
 
         {shown.length > 0 ? (
           <div className="grid gap-2" style={{ maxWidth: 860 }}>
-            {shown.map((n) => <NotificationRow key={n.id} n={n} onRead={markRead} onOpen={(r) => navigate(r)} />)}
+            {shown.map((n) => <NotificationRow key={n.id} n={n} onRead={markRead}
+              onOpen={(r) => navigate(n.source === 'VENDOR' ? '/users?tab=vendors' : r)} />)}
           </div>
         ) : loading ? (
           <div className="grid gap-2" style={{ maxWidth: 860 }}>{[0, 1, 2].map((i) => <div key={i} className="i-skel" style={{ height: 96, borderRadius: 'var(--r5)' }} />)}</div>
