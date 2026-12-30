@@ -49,6 +49,18 @@ describe('System', () => {
     expect(html).not.toContain('Everything is working');
   });
 
+  it('distinguishes a temporary rate limit from a server outage on first load and refresh', () => {
+    const calm = readSystemOverview(overviewBody({ calm: true }));
+    for (const data of [undefined, calm]) {
+      const html = draw({ overview: failed(429, data), attention: failed(429) });
+      expect(html).toContain('Updates are paused for a moment.');
+      expect(html).toContain(data ? 'system-stale' : 'system-failed');
+      expect(html).not.toContain('Admin permission required');
+      expect(html).not.toContain('The server is not answering');
+      expect(html).not.toContain('Everything is working');
+    }
+  });
+
   it('a failed update keeps the last figures, marked, and never says all is well', () => {
     const calm = readSystemOverview(overviewBody({ calm: true }));
     const html = draw({ overview: failed(500, calm), attention: read(readAttention(attentionBody({ calm: true }))) });

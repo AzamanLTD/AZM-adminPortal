@@ -141,6 +141,9 @@ export function adminMay(user, permission) {
  */
 export function failureOf(error, what) {
   const status = error?.statusCode;
+  if (status === 429) {
+    return { refused: false, title: 'Updates are paused for a moment.', body: 'Too many requests arrived at once. Please try again shortly.' };
+  }
   if (status === 403) {
     return { refused: true, title: `You do not have access to ${what}.`, body: error?.message || undefined };
   }

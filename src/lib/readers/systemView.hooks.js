@@ -154,8 +154,9 @@ export function useSystemView() {
   const active = usePaneActive();
   const overview = useQuery({ queryKey: ['ops', 'system-overview'], queryFn: () => fetchOverview(), ...live, enabled: active, refetchInterval: every(OVERVIEW_POLL_MS) });
   const attention = useAttention();
-  // Asked only while the overview fails for a reason that is not this admin's rights.
-  const broken = overview.isError && /** @type {any} */ (overview.error)?.statusCode !== 403;
+  // A rate limit or sign-in refusal already proves that a server replied.
+  // Do not make an extra readiness request or imply a database outage.
+  const broken = overview.isError && ![401, 403, 429].includes(/** @type {any} */ (overview.error)?.statusCode);
   const reach = useQuery({ queryKey: ['ops', 'readiness'], queryFn: () => admin.readiness(), ...live, enabled: active && broken, refetchInterval: OVERVIEW_POLL_MS });
   return { overview, attention, reach: broken ? reach.data ?? null : null };
 }

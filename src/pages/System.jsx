@@ -86,7 +86,7 @@ export function SystemView({ overview, attention, reach, tier, now, startOpen = 
 
       {systemLate && (
         <Notice tone="hold" icon={Clock} testId="system-stale">
-          <div className="i-banner__title">{overdue ? 'These figures are out of date' : 'The last update failed'}</div>
+          <div className="i-banner__title">{overview.error?.statusCode === 429 ? 'Updates are paused for a moment.' : overdue ? 'These figures are out of date' : 'The last update failed'}</div>
           They are from {clock(overview.dataUpdatedAt || 0)}. This page keeps trying.
         </Notice>
       )}
@@ -96,7 +96,7 @@ export function SystemView({ overview, attention, reach, tier, now, startOpen = 
         <RequestActivity />
         {!seen || refused ? (
           <Card className="ov-span-12">
-            {overview.isError ? <ReadFailed error={refused ? overview.error : { shape: overview.error?.shape }} what="how the system is doing" onRetry={() => overview.refetch()} testId="system-failed" />
+            {overview.isError ? <ReadFailed error={refused ? overview.error : { shape: overview.error?.shape, statusCode: overview.error?.statusCode }} what="how the system is doing" onRetry={() => overview.refetch()} testId="system-failed" />
               : <div className="i-skel" style={{ height: 260 }} role="img" aria-label="Checking the system" />}
           </Card>
         ) : (
