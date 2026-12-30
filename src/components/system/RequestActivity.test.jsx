@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { SystemView } from '@/pages/System';
 import { AuthContext } from '@/lib/AuthContext';
 import { admin } from '@/lib/api';
 import { PaneActiveContext } from '@/lib/paneActive';
@@ -72,6 +74,54 @@ describe('recent requests', () => {
     expect(screen.queryByText('192.0.2.12')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Show less/ }));
     await waitFor(() => expect(client.getQueryCache().getAll()).toHaveLength(0));
+  });
+
+  it('refreshes the visible sample once, preserves the filter and never renews an IP reveal', async () => {
+    const overview = { refetch: vi.fn() };
+    const attention = { refetch: vi.fn() };
+    const view = active => (
+      <AuthContext.Provider value={{ user: leader, isAuthenticated: true }}>
+        <QueryClientProvider client={client}>
+          <PaneActiveContext.Provider value={active}>
+            <MemoryRouter>
+              <SystemView tier="still" now={Date.now()} reach={null} overview={overview} attention={attention} />
+            </MemoryRouter>
+          </PaneActiveContext.Provider>
+        </QueryClientProvider>
+      </AuthContext.Provider>
+    );
+    const screenView = render(view(true));
+    const refresh = () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    refresh();
+    expect(admin.recentRequests).not.toHaveBeenCalled();
+    open();
+    await screen.findByText('Orders');
+    expect(screen.getByText(/Sample received at/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Show issues only'));
+    show();
+    await screen.findByText('192.0.2.12');
+    let finish;
+    admin.recentRequests.mockReturnValueOnce(new Promise(done => { finish = done; }));
+    refresh();
+    refresh();
+    await screen.findByText(/Refreshing sample/);
+    expect(admin.recentRequests).toHaveBeenCalledTimes(2);
+    await act(async () => finish(list([{ ...first, id: 'c', area: 'Stock' }, events[1]])));
+    await screen.findByText('Stock');
+    expect(screen.queryByText('Orders')).toBeNull();
+    expect(screen.queryByText('192.0.2.12')).toBeNull();
+    expect(admin.requestAddress).toHaveBeenCalledTimes(1);
+    admin.recentRequests.mockRejectedValueOnce({ statusCode: 403 });
+    refresh();
+    await screen.findByText(/do not have access/i);
+    refresh();
+    expect(admin.recentRequests).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText('Stock')).toBeNull();
+    screenView.rerender(view(false));
+    refresh();
+    expect(admin.recentRequests).toHaveBeenCalledTimes(3);
+    expect(overview.refetch).toHaveBeenCalledTimes(6);
+    expect(attention.refetch).toHaveBeenCalledTimes(6);
   });
 
   it('drops a late address when another event is selected and expires the disclosure', async () => {

@@ -80,7 +80,22 @@ export async function fetchAttention(api = { admin, opsReads, reconciliation }) 
 }
 
 /** A refusal cannot change by asking again; anything else is tried on the next turn. @param {number} ms */
-const every = (ms) => (/** @type {any} */ query) => (query.state.error?.statusCode === 403 ? false : ms);
+const every = (ms) => (/** @type {any} */ query) => (refused(query) ? false : ms);
+
+/** @param {any} query */
+function refused(query) {
+  return [401, 403].includes(query.state.error?.statusCode);
+}
+
+const sampleKey = ['ops', 'recent-requests'];
+
+/** Refresh only visible samples. Never start an address disclosure.
+ * @param {import('@tanstack/react-query').QueryClient} client */
+export function refreshRecentRequests(client) {
+  return client.refetchQueries({
+    queryKey: sampleKey, type: 'active', predicate: query => !refused(query),
+  }, { cancelRefetch: false });
+}
 const live = /** @type {const} */ ({ retry: false, staleTime: 0, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
 
 // Keep only the list fields. Even if a server adds an address to an event,
@@ -111,7 +126,7 @@ const recent = z.object({
 export function useRecentRequests() {
   const opening = useId();
   return useQuery({
-    queryKey: ['ops', 'recent-requests', opening],
+    queryKey: [...sampleKey, opening],
     queryFn: async ({ signal, client, queryKey }) => {
       try {
         const result = recent.safeParse(await admin.recentRequests());

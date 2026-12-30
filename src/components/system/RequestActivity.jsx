@@ -101,6 +101,8 @@ function RequestList({ refused }) {
   return (
     <>
       <CardBody>
+        <p className="i-small">{query.isFetching ? 'Refreshing sample…' :
+          `Sample received at ${new Date(query.dataUpdatedAt).toISOString().slice(11, 19)} UTC`}</p>
         <RequestTotals summary={summary} />
         <p className="i-small">A sample of up to 80 requests from the last {windowSeconds / 60} minutes, newest first. Each IP reveal is audited and lasts up to 15 seconds.</p>
         {(events.length > 0 || issuesOnly) && <Button variant="ghost" size="sm" style={{ minHeight: 48 }}

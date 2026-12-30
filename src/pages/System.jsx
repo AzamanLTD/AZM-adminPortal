@@ -10,6 +10,7 @@
  * Read only. A figure the server does not send is "—" with the reason. When
  * answers stop, the last ones stay, marked, and nothing says all is well.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Button, Card } from '@/components/forge';
 import { PageHead } from '@/components/kit';
@@ -24,7 +25,7 @@ import { useMotionTier } from '@/lib/motionTier';
 import { useSystemHealth } from '@/lib/useAdminData';
 import { useRead } from '@/lib/readers/ops.hooks';
 import { readHealth } from '@/lib/readers/ops';
-import { ATTENTION_POLL_MS, OVERVIEW_POLL_MS, useSystemView } from '@/lib/readers/systemView.hooks';
+import { ATTENTION_POLL_MS, OVERVIEW_POLL_MS, refreshRecentRequests, useSystemView } from '@/lib/readers/systemView.hooks';
 import { queueLines, systemNodes, systemProblems, verdict } from '@/lib/systemView';
 import { reveal } from '@/components/desk/pageParts';
 
@@ -48,6 +49,7 @@ function ServerAreas() {
  * }} props
  */
 export function SystemView({ overview, attention, reach, tier, now, startOpen = [] }) {
+  const client = useQueryClient();
   const [open, setOpen] = useState(() => new Set(startOpen));
   const toggle = (/** @type {string} */ key) => setOpen((was) => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; });
 
@@ -77,7 +79,7 @@ export function SystemView({ overview, attention, reach, tier, now, startOpen = 
   return (
     <div className="ov sys" data-testid="system" data-tier={tier}>
       <PageHead title="System" lede="How the whole platform is doing now, and what needs a person."
-        actions={<Button icon={RefreshCw} onClick={() => { overview.refetch(); attention.refetch(); }}>Refresh</Button>} />
+        actions={<Button icon={RefreshCw} onClick={() => { overview.refetch(); attention.refetch(); void refreshRecentRequests(client); }}>Refresh</Button>} />
 
       <SystemHead line={line} nodes={nodes} tier={tier} beat={late.length || down ? 0 : overview.dataUpdatedAt || 0} onNode={goTo}
         updated={readAt ? `Updated ${clock(readAt)}` : overview.isError && attention.isError ? 'Not updated yet' : 'Updating'} />
