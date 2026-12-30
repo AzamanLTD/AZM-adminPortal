@@ -3,7 +3,7 @@
  *
  *   GET  /api/admin/users?page=&search=&role=&kycStatus=&banStatus=   users.view
  *   GET  /api/admin/kyc/pending                         users.view
- *   POST /api/admin/kyc/approve   { userId }            users.kyc_approve  (also makes the person a vendor)
+ *   POST /api/admin/kyc/approve   { userId }            users.kyc_approve
  *   POST /api/admin/kyc/reject    { userId, reason? }   users.kyc_reject
  *   GET  /api/vendor/applications?status=PENDING        users.view (each carries the applicant's account)
  *   POST /api/vendor/applications/:id/review { decision: APPROVED|REJECTED, reason? }  admin
@@ -40,7 +40,8 @@ import {
 import { age } from '@/lib/readers/ops';
 import { refreshQueueBadges } from '@/lib/readers/queueCounts';
 
-const TABS = ['users', 'kyc', 'vendors', 'trade-accounts'];
+const TABS = ['users', 'kyc'];
+const LEGACY_TABS = [...TABS, 'vendors', 'trade-accounts'];
 const ROLE_LABEL = { USER: 'User', VENDOR: 'Vendor', ADMIN: 'Admin' };
 /** Server words a person reads that do not come out right as a sentence. */
 const SAID = {
@@ -248,7 +249,7 @@ function KycQueue({ query, rights }) {
         open={target?.decision === 'approve'}
         onClose={() => setTarget(null)}
         title={`Approve ${app?.legalName || `@${app?.username}`}`}
-        body="Their identity is marked verified and they become a vendor. They are signed out everywhere and sign in again with the new role."
+        body="Their identity is marked verified. They are signed out everywhere and will need to sign in again."
         confirmLabel="Approve KYC"
         pending={decide.isPending}
         error={error}
@@ -447,7 +448,7 @@ export function says({ everyone, ids, idsWords, vendors, accounts }) {
   ].filter(Boolean);
   const all = everyone == null ? '' : `${everyone.toLocaleString('en-US')} ${everyone === 1 ? 'person' : 'people'}. `;
   if (waiting.length) return `${all}Waiting on you: ${waiting.join(', ')}.`;
-  const known = ids != null && vendors != null && accounts != null;
+  const known = ids != null && (!usdcOn() || (vendors != null && accounts != null));
   return known ? `${all}Nothing is waiting on you.` : all.trim() || 'Find a person, and decide the checks waiting on you.';
 }
 
@@ -457,8 +458,11 @@ export default function Users() {
   const rights = useRights();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const legacy = usdcOn();
+  const available = legacy ? LEGACY_TABS : TABS;
   const asked = searchParams.get('tab');
-  const [tab, setTab] = useState(asked && TABS.includes(asked) ? asked : 'users');
+  const [selected, setTab] = useState(asked && available.includes(asked) ? asked : 'users');
+  const tab = available.includes(selected) ? selected : 'users';
   const [page, setPage] = useState(1);
   // A link can name the tab and the person (/users?tab=kyc, /users?q=ama).
   const wanted = searchParams.get('q') || '';
@@ -468,7 +472,7 @@ export default function Users() {
   const [open, setOpen] = useState(/** @type {any} */ (null));
 
   // The page may already lie on the desk when such a link is followed.
-  useEffect(() => { if (asked && TABS.includes(asked)) setTab(asked); }, [asked]);
+  useEffect(() => { if (asked) setTab(available.includes(asked) ? asked : 'users'); }, [asked, available]);
   useEffect(() => { if (wanted) { setTab('users'); setPage(1); setOnly(NO_FILTER); setSearch(wanted); } }, [wanted]);
 
   useEffect(() => {
@@ -484,13 +488,14 @@ export default function Users() {
     placeholderData: keepWhilePaging(usersKey, 2),
   });
   const kyc = useQuery({ queryKey: ['compliance', 'kyc'], queryFn: () => api.kyc.pending() });
-  const vendors = useQuery({ queryKey: ['compliance', 'vendor-apps'], queryFn: () => api.vendors.applications('PENDING') });
-  const accounts = useQuery({ queryKey: ['compliance', 'trade-accounts'], queryFn: () => api.tradeAccounts.pending() });
+  const vendors = useQuery({ queryKey: ['compliance', 'vendor-apps'], enabled: legacy, queryFn: () => api.vendors.applications('PENDING') });
+  const accounts = useQuery({ queryKey: ['compliance', 'trade-accounts'], enabled: legacy, queryFn: () => api.tradeAccounts.pending() });
 
   const people = readUsersPage(users.data);
   const kycRead = readKycPending(kyc.data);
-  const vendorRead = readVendorApplications(vendors.data);
-  const accountRows = readTradeAccounts(accounts.data);
+  // Disabled queries may still expose cached results from an older build.
+  const vendorRead = legacy ? readVendorApplications(vendors.data) : null;
+  const accountRows = legacy ? readTradeAccounts(accounts.data) : null;
   const kycCount = kycRead ? (kycRead.total ?? kycRead.rows.length) : null;
 
   const plain = !debounced && !Object.values(only).some(Boolean);
@@ -502,16 +507,28 @@ export default function Users() {
   const tabs = useMemo(() => [
     { value: 'users', label: 'People', count: everyone?.toLocaleString('en-US') },
     { value: 'kyc', label: 'IDs to check', count: idsWaiting },
-    { value: 'vendors', label: 'Vendors to be', count: vendorRead?.total },
-    { value: 'trade-accounts', label: 'Trade accounts', count: accountRows?.length },
-  ], [everyone, idsWaiting, vendorRead, accountRows]);
+    ...(legacy ? [
+      { value: 'vendors', label: 'Vendors to be', count: vendorRead?.total },
+      { value: 'trade-accounts', label: 'Trade accounts', count: accountRows?.length },
+    ] : []),
+  ], [everyone, idsWaiting, vendorRead, accountRows, legacy]);
+
+  const refresh = () => {
+    users.refetch();
+    kyc.refetch();
+    // Manual refetch bypasses the automatic query's enabled setting.
+    if (legacy) {
+      vendors.refetch();
+      accounts.refetch();
+    }
+  };
 
   return (
     <>
       <PageHead
         title="Users and KYC"
         lede={says({ everyone, ids: kycCount, idsWords: idsWaiting, vendors: vendorRead?.total, accounts: accountRows?.length })}
-        actions={<Button icon={RefreshCw} onClick={() => { users.refetch(); kyc.refetch(); vendors.refetch(); accounts.refetch(); }}>Refresh</Button>}
+        actions={<Button icon={RefreshCw} onClick={refresh}>Refresh</Button>}
       />
 
       <div className="i-stack">

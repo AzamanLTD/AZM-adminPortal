@@ -188,7 +188,10 @@ export function systemProblems(o) {
  * @param {ReturnType<typeof import('./readers/systemView').readAttention> | undefined} items
  */
 export function queueLines(items) {
-  return (items || []).map((q) => ({
+  // Old attention responses may include P2P onboarding. Keep real disputes
+  // and marketplace business approvals visible independently of this switch.
+  const queues = usdcOn() ? items : items?.filter((q) => q.key !== 'vendors');
+  return (queues || []).map((q) => ({
     ...q,
     to: QUEUE_PAGE[q.key] || null,
     state: !q.allowed ? 'refused' : !q.available ? 'absent' : q.count === null ? 'unread' : q.count > 0 ? 'waiting' : 'clear',

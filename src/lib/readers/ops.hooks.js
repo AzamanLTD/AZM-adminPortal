@@ -12,6 +12,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { admin, opsReads } from '@/lib/api';
+import { usdcOn } from '@/lib/cryptoScope';
 import { usePaneActive } from '@/lib/paneActive';
 import * as R from './ops';
 import { readManualReviewQueue } from './manualReview';
@@ -302,6 +303,7 @@ export function useKycFeed() {
 export function useVendorFeed() {
   return useRead(useQuery({
     queryKey: ['ops', 'vendor-applications'],
+    enabled: usdcOn(),
     queryFn: () => read(() => opsReads.vendorApplications({ status: 'PENDING', page: 1, limit: 50 }), R.readVendorApplications, 'the vendor applications'),
     refetchInterval: 60_000,
   }));

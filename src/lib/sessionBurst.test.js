@@ -152,3 +152,48 @@ it('a late rate limit cannot pause a different operator', async () => {
   await apiRequest(path);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it('wakes several panels with a single renewal before any out-of-date read', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(100000);
+  try {
+    const refresh = pending();
+    setAccessToken('header.' + btoa(JSON.stringify({ exp: 160 })) + '.fixture');
+    const fetch = vi.fn().mockReturnValueOnce(refresh.promise).mockResolvedValue(answer(200));
+    vi.stubGlobal('fetch', fetch);
+    now.mockReturnValue(161000);
+    const reads = ['/api/admin/stats', '/api/admin/system-health', '/api/admin/users'].map(p => apiRequest(p));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toMatch(/admin-session$/);
+    refresh.resolve(answer(200, { accessToken: 'fresh' }));
+    await Promise.all(reads);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    for (const [, options] of fetch.mock.calls.slice(1)) {
+      expect(options.headers.get('Authorization')).toBe('Bearer fresh');
+    }
+  } finally { now.mockRestore(); }
+});
+
+it('a panel waiting for renewal never switches to the next operator', async () => {
+  const refresh = pending();
+  const fetch = vi.fn().mockReturnValueOnce(refresh.promise);
+  vi.stubGlobal('fetch', fetch);
+  const pendingLogin = auth.restore();
+  const panel = apiRequest('/api/admin/users');
+  setAccessToken('new-operator');
+  refresh.resolve(answer(200, { accessToken: 'previous' }));
+  await expect(pendingLogin).rejects.toThrow(/account changed/);
+  await expect(panel).rejects.toThrow(/account changed/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(getAccessToken()).toBe('new-operator');
+});
+
+it('a failed renewal cannot release the queued requests or clear a valid operator on 429', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(answer(429));
+  vi.stubGlobal('fetch', fetch);
+  const restart = auth.restore();
+  const panel = apiRequest('/api/admin/users');
+  await expect(restart).rejects.toMatchObject({ statusCode: 429 });
+  await expect(panel).rejects.toMatchObject({ statusCode: 429 });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(getAccessToken()).toBe('first');
+});
