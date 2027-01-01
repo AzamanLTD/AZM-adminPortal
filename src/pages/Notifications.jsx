@@ -26,6 +26,7 @@ import {
   Bell, CheckCheck, ChevronDown, ChevronUp, ChevronRight, Wallet, Swords, Lock, PiggyBank,
   ShieldCheck, Store, Home, Circle, RefreshCw, CloudOff,
 } from '@/components/icons';
+import { AnnouncementAction } from '@/components/system/AnnouncementAction';
 import { PageHead, Empty, Failed } from '@/components/kit';
 import { Button, Card, CardBody, Tag, Segmented } from '@/components/forge';
 import {
@@ -227,6 +228,7 @@ export default function Notifications() {
         lede="Everything waiting on an operator, gathered from each queue, most urgent first."
         actions={(
           <>
+            <AnnouncementAction />
             <Button icon={RefreshCw} onClick={() => { attention.refetch(); sources.forEach((s) => s.read.refetch()); }}>Refresh</Button>
             <Button icon={CheckCheck} disabled={unread === 0} onClick={() => markRead(openItems.map((n) => n.id))}>Mark all read</Button>
           </>
