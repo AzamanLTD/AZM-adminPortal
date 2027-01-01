@@ -2,7 +2,7 @@
 // server that does not have its routes yet.
 import { describe, expect, it, vi } from 'vitest';
 import { attentionBody, overviewBody } from '../../e2e/standin/control.js';
-import { OLDER_SERVER, readAttention, readSystemOverview } from './readers/systemView';
+import { fromOlderServer, OLDER_SERVER, readAttention, readSystemOverview } from './readers/systemView';
 import { fetchAttention, fetchOverview } from './readers/systemView.hooks';
 import { DOMAINS } from './nav';
 import { QUEUE_PAGE, bytes, everyWords, jobWords, percent, queueLines, systemNodes, systemProblems, verdict } from './systemView';
@@ -77,6 +77,16 @@ describe('what the system needs a person for', () => {
     expect(found((d) => { d.queue.value.failedLastDay = 2; })).toEqual(['webhooks']);
   });
   it('Redis that was never set up is a choice, not a fault', () => expect(found((d) => { d.cache.state = 'not_configured'; })).toEqual([]));
+  it('missing business message delivery counts prevent an all-clear', () => {
+    for (const value of [null, { waiting: 0, failedLastDay: null }]) {
+      const data = overview((d) => { d.queue.value = value; });
+      expect(say({ overview: data })).toMatchObject({ kind: 'partial', detail: 'Could not check: business message delivery.' });
+    }
+  });
+  it('unavailable payout health prevents an all-clear', () => {
+    const data = overview((d) => { d.providers.value.items[1].state = 'unknown'; });
+    expect(systemProblems(data).map((p) => p.label)).toContain('Money out: health unavailable');
+  });
   it('one line for all the services not set up, and one for each that fails', () => {
     const list = systemProblems(overview((d) => { const p = d.providers.value.items; p[1].state = 'failing'; p[1].lastError = 'Refused.'; p[2].state = 'not_set_up'; p[3].state = 'not_set_up'; }));
     expect(list.map((p) => p.label)).toEqual(['Money out: the last try failed', 'Not set up: SMS and Email']);
@@ -141,4 +151,24 @@ describe('a server without the System routes', () => {
     expect(by.identity).toMatchObject({ allowed: true, count: null, reason: 'This queue could not be counted.' });
     expect(by.reconciliation).toMatchObject({ count: 1, stuckDeposits: 4 });
   });
+});
+
+it('an unrelated success cannot recover a payout service on an older server', () => {
+  const status = (first) => fromOlderServer({
+    health: { data: { engine: {} } },
+    payouts: { data: { first, second: { healthy: true, lastSuccessAt: '2026-12-02T00:00:00Z' } } },
+  }).providers.value.items[0];
+  expect(status({ healthy: false })).toMatchObject({ state: 'failing', lastSuccessAt: null });
+  const failed = { healthy: true, lastFailureAt: '2026-12-01T00:00:00Z' };
+  expect(status(failed).state).toBe('failing');
+  expect(status({ ...failed, lastSuccessAt: '2026-12-01T00:30:00+01:00' }).state).toBe('failing');
+  expect(status({ ...failed, lastSuccessAt: '2026-12-03T00:00:00Z' }).state).toBe('working');
+});
+
+it('malformed legacy payout evidence cannot support a working status', () => {
+  const result = fromOlderServer({
+    health: { data: { engine: {} } },
+    payouts: { data: { first: { healthy: true, lastFailureAt: 'unknown' } } },
+  });
+  expect(result.providers.value).toBeNull();
 });

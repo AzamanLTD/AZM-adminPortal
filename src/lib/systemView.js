@@ -175,8 +175,13 @@ export function systemProblems(o) {
 
   const providers = o.providers.value?.items || [];
   providers.filter((p) => p.state === 'failing').forEach((p) => {
-    say(`provider-${p.key}`, 'services', 'bad', `${p.label}: the last try failed`, p.lastError || 'The provider did not accept it.');
+    const warning = p.key === 'payouts' && p.reason ? 'needs attention' : 'the last try failed';
+    say(`provider-${p.key}`, 'services', 'bad', `${p.label}: ${warning}`, p.lastError || p.reason || 'The provider did not accept it.');
   });
+  const payouts = providers.find((p) => p.key === 'payouts');
+  if (payouts?.state === 'unknown') {
+    say('provider-payouts', 'services', 'warn', 'Money out: health unavailable', payouts.reason || 'Payout health could not be checked.');
+  }
   const missing = providers.filter((p) => p.state === 'not_set_up');
   if (missing.length) say('providers-missing', 'services', 'warn', `Not set up: ${names(missing.map((p) => p.label))}`, 'Open Outside services to see what each one stops.');
   // What is broken comes before what is worth a look.
@@ -222,6 +227,7 @@ export function verdict({ loading, reach, overview, overviewRefused, problems, q
   const unread = [
     ...late,
     ...(!overview && !overviewRefused ? ['the system'] : []),
+    ...(overview && overview.queue?.value?.failedLastDay == null ? ['business message delivery'] : []),
     ...(overview ? Object.keys(PART_WORDS).filter((k) => overview[k].value === null).map((k) => PART_WORDS[k]) : []),
     ...(queues ? queues.filter((q) => q.state === 'unread').map((q) => q.label.toLowerCase()) : ['the queues']),
   ];

@@ -133,9 +133,20 @@ function bytesOf(text) {
 
 /** The older payout health rows as the one provider they describe. */
 function payoutsOf(payouts) {
-  const rows = isObj(payouts?.data) ? Object.values(payouts.data).filter((r) => isObj(r) && typeof r.healthy === 'boolean') : [];
+  const records = isObj(payouts?.data) ? Object.values(payouts.data) : [];
+  const rows = records.filter((r) => isObj(r) && typeof r.healthy === 'boolean');
   if (rows.length === 0) return null;
-  const last = (key) => rows.map((r) => when(r[key])).filter(Boolean).sort().pop() || null;
+  const at = (value) => when(value) ? new Date(value).toISOString() : null;
+  const failing = rows.filter((row) => {
+    const failure = at(row.lastFailureAt);
+    return !row.healthy || (failure && failure >= (at(row.lastSuccessAt) || ''));
+  });
+  const incomplete = records.length !== rows.length || rows.some((row) =>
+    (row.lastFailureAt != null && !at(row.lastFailureAt)) ||
+    (row.lastSuccessAt != null && !at(row.lastSuccessAt)));
+  if (incomplete && !failing.length) return null;
+  const evidence = failing.length ? failing : rows;
+  const last = (key) => evidence.map((r) => at(r[key])).filter(Boolean).sort().pop() || null;
   const lastSuccessAt = last('lastSuccessAt');
   const lastFailureAt = last('lastFailureAt');
   const unused = !lastSuccessAt && !lastFailureAt;
@@ -143,8 +154,8 @@ function payoutsOf(payouts) {
     since: null,
     items: [{
       key: 'payouts', label: 'Money out', mode: null, service: null, lastSuccessAt, lastFailureAt, lastError: null,
-      state: unused ? 'unused' : lastFailureAt && lastFailureAt >= (lastSuccessAt || '') ? 'failing' : 'working',
-      reason: unused ? 'Not used since the server started.' : null,
+      state: failing.length ? 'failing' : unused ? 'unused' : 'working',
+      reason: failing.length ? 'At least one payout service needs attention.' : unused ? 'Not used since the server started.' : null,
     }],
   };
 }
