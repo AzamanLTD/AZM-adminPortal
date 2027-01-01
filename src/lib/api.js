@@ -420,6 +420,10 @@ export const admin = {
   stats: () => request('/api/admin/stats'),
   systemHealth: () => request('/api/admin/system-health'),
   serviceTraces: () => request('/api/admin/system-health/traces'),
+  smsDispatches: () => request('/api/admin/system-health/sms'),
+  smsReport: (body) => request('/api/admin/system-health/sms/check', {
+    method: 'POST', body: JSON.stringify(body),
+  }),
   serviceOperations: () => request('/api/admin/system-health/operations'),
   // The System page: the whole system in one answer (reports.view), and the
   // work waiting in each queue (every admin; each count needs its own right).
